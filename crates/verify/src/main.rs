@@ -51,6 +51,12 @@ fn lean_command(work: &Path) -> Command {
 }
 
 fn invoke_lean(work: &Path, file: &Path, flags: &[&str]) -> Result<String> {
+    #[cfg(test)]
+    if flags.is_empty() {
+        if let Some(output) = proof::library::test_cache::run(work, file)? {
+            return Ok(output);
+        }
+    }
     let output = lean_command(work).args(flags).arg(file).output()?;
     if !output.status.success() {
         return Err(format!(

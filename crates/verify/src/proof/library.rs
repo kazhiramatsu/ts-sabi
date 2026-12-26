@@ -1,10 +1,13 @@
 //! Assemble standalone certificates or share the exact same model sources
-//! between many checks in one private directory. No process-wide cache and
-//! no compiled module from a previous invocation enters the search path.
+//! between many checks in one private directory. The CLI has no process-wide
+//! cache. Even tests never load compiled modules from an earlier invocation.
 use super::{lean, Model, Result, ECMA_MODELS, EFFECT_MODELS, MODELS, OBJECT_MODELS, ROOT};
 use std::fmt::Write;
 use std::fs;
 use std::path::Path;
+
+#[cfg(test)]
+pub(crate) mod test_cache;
 
 pub(super) fn append(code: &mut String, name: &str, previous: &[&str]) -> Result<()> {
     let module = fs::read_to_string(ROOT.join(format!("proofs/{name}.lean")))?;
@@ -45,6 +48,10 @@ pub(super) fn probe_preamble(mode: Model, runtime: bool) -> Result<String> {
     if !matches!(mode, Model::Standalone) {
         return preamble(mode, runtime);
     }
+    sources(mode, &probe_models(runtime)?)
+}
+
+fn probe_models(runtime: bool) -> Result<Vec<&'static str>> {
     let mut roots = std::collections::BTreeSet::new();
     for name in ["Search", "EcmaSearch"] {
         if name == "EcmaSearch" && !runtime {
@@ -71,8 +78,7 @@ pub(super) fn probe_preamble(mode: Model, runtime: bool) -> Result<String> {
     if runtime {
         roots.insert("EcmaRead".into());
     }
-    let models = closure(core(runtime).into_iter(), roots)?;
-    sources(mode, &models)
+    closure(core(runtime).into_iter(), roots)
 }
 
 fn sources(mode: Model, models: &[&str]) -> Result<String> {

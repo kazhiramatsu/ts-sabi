@@ -1485,6 +1485,12 @@ target/debug/ts-verify --check
 ```
 
 The first command needs only Rust. The second includes Lean and CLI tests.
+Within the Rust test process, repeated proof and search files can share a
+library prefix built from the same bytes in that run. Lean still checks each
+generated body, including its axiom audit, in a fresh directory. This
+[test optimization](../crates/verify/src/proof/library/test_cache.rs) leaves
+standalone replay, the CLI and the `--check` path unchanged.
+
 The fixture checks in `--check` verify every successful program under both
 additional goals, including exact counts of ambiguous and partial contracts.
 For deliberately invalid programs they check the number of violated
