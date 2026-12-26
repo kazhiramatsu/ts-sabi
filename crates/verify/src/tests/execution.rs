@@ -1,0 +1,295 @@
+use super::*;
+use program::stateful;
+use proof::operations::Feature;
+use std::ffi::OsString;
+
+const UPDATE: &str = include_str!("../../../../proofs/state/update.ts");
+const TRANSFER: &str = include_str!("../../../../proofs/objects/transfer.ts");
+
+#[test]
+fn state_preflight_checks_lexical_identity_before_emission() -> Result<()> {
+    let info = stateful::inspect(UPDATE)?;
+    assert_eq!(info.cells, ["a", "b"]);
+    assert_eq!(
+        info.functions,
+        [("update", 1), ("update_ensures", 6), ("update_throws", 5)]
+    );
+    for text in [
+        format!("// @ts-nocheck\n{UPDATE}"),
+        format!("/// <reference path=\"other.ts\"/>\n{UPDATE}"),
+        format!("import './user';\n{UPDATE}"),
+        format!("{UPDATE}\nlet later = 1n;"),
+        UPDATE.replace("let a:", "export let a:"),
+        UPDATE.replace("let a:", "const a:"),
+        UPDATE.replace("let a: bigint = 0n;", "let a: number = 0;"),
+        UPDATE.replace("let a: bigint = 0n;", "let a = run();"),
+        UPDATE.replace("let b:", "let a:"),
+        UPDATE.replace("let b:", "let update:"),
+        UPDATE.replace("update(x:", "update(a:"),
+        UPDATE.replace("update(x:", "update(x?:"),
+        UPDATE.replace("update(x:", "update(x: bigint, x:"),
+        UPDATE.replace("update(x: bigint)", "update(...x: bigint[])"),
+        UPDATE.replace("update(x: bigint)", "update(x: bigint = 0n)"),
+        UPDATE.replace("update(x: bigint): bigint", "update(x: bigint): boolean"),
+        UPDATE.replace("update(x:", "update<T>(x:"),
+        UPDATE.replace("function update(x:", "async function update(x:"),
+        UPDATE.replace("function update(x:", "function* update(x:"),
+    ] {
+        assert!(stateful::inspect(&text).is_err(), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn heap_preflight_requires_an_export_with_matching_contract() -> Result<()> {
+    assert_eq!(stateful::inspect_heap(TRANSFER)?, "transfer");
+    for text in [
+        TRANSFER.replace("interface Cell", "interface Cash"),
+        TRANSFER.replace("interface Cell", "export interface Cell"),
+        TRANSFER.replace("interface Cell", "interface Cell extends Object"),
+        TRANSFER.replace("export function transfer", "function transfer"),
+        TRANSFER.replace(
+            "function transfer_ensures",
+            "export function transfer_ensures",
+        ),
+        TRANSFER.replace("transfer_ensures", "other_ensures"),
+        TRANSFER.replace("same: boolean,", ""),
+        TRANSFER.replace("right: Cell,", ""),
+        format!("{TRANSFER}\nfunction other() {{}}"),
+    ] {
+        assert!(stateful::inspect_heap(&text).is_err(), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn operation_modes_reject_extra_declarations_and_modifiers() -> Result<()> {
+    let samples = [
+        (Feature::Generator, "async/generator", "stream"),
+        (Feature::Yields, "async/yields", "values"),
+        (Feature::AsyncYields, "async/asyncYields", "values"),
+        (Feature::AsyncYields, "async/asyncYieldsBroken", "values"),
+        (Feature::Yields, "async/yieldsBroken", "values"),
+        (Feature::Collections, "objects/collection", "collect"),
+        (Feature::CollectionSpec, "objects/keys", "keys"),
+        (Feature::CollectionSpec, "objects/values", "values"),
+        (Feature::CollectionSpec, "objects/entries", "entries"),
+        (Feature::CollectionSpec, "objects/ownKeys", "ownKeys"),
+        (
+            Feature::CollectionSpec,
+            "objects/inheritedKeys",
+            "inheritedKeys",
+        ),
+        (Feature::CollectionSpec, "objects/spread", "copy"),
+        (Feature::CollectionSpec, "objects/ownKeysFault", "fault"),
+        (Feature::Delegate, "async/delegate", "relay"),
+        (Feature::AsyncGenerator, "async/async-generator", "stream"),
+        (Feature::ForAwait, "async/forAwait", "use"),
+        (Feature::ForOf, "control/forOf", "positives"),
+        (Feature::ForOf, "control/forOfProduct", "product"),
+        (Feature::ForOf, "control/forOfFault", "truncated"),
+        (Feature::Async, "async/await", "use"),
+        (Feature::AsyncChain, "async/returnAwait", "use"),
+        (Feature::AsyncChain, "async/returnBare", "use"),
+        (Feature::Class, "objects/class", "adjust"),
+        (Feature::Assign, "objects/assign", "copy"),
+        (Feature::Define, "objects/define", "define"),
+        (Feature::Delete, "objects/delete", "drop"),
+        (Feature::Delete, "objects/deleteReflect", "remove"),
+        (Feature::Define, "objects/defineAccessor", "accessor"),
+        (Feature::ForIn, "objects/forIn", "digits"),
+        (Feature::Proxy, "objects/proxy", "adjust"),
+        (Feature::Prototype, "objects/prototype", "adopt,attempt"),
+        (Feature::Promise, "async/then", "use"),
+        (Feature::Combinator, "async/all", "use"),
+        (Feature::Combinator, "async/allSettled", "use"),
+        (Feature::Combinator, "async/any", "use"),
+        (Feature::Combinator, "async/race", "use"),
+        (Feature::Combinator, "async/raceEmpty", "use"),
+        (Feature::Destructure, "objects/destructuring", "unpack"),
+        (Feature::Loop, "control/for", "bounded"),
+        (Feature::Loop, "control/switch", "dispatch"),
+        (Feature::Loop, "control/catchFinally", "recover"),
+        (Feature::Loop, "control/throwFault", "checked"),
+        (Feature::Loop, "control/loopFault", "misplaced"),
+    ];
+    for (feature, path, name) in samples {
+        let source = fs::read_to_string(ROOT.join(format!("proofs/{path}.ts")))?;
+        assert_eq!(feature.inspect(&source)?.join(","), name);
+        assert!(feature
+            .inspect(&format!("// @ts-nocheck\n{source}"))
+            .is_err());
+        assert!(feature
+            .inspect(&format!("{source}\nfunction unexpected(){{}}"))
+            .is_err());
+        assert!(feature
+            .inspect(&source.replacen("export ", "export default ", 1))
+            .is_err());
+        assert!(feature.inspect(&source.replace("export ", "")).is_err());
+        for (other, _, _) in samples {
+            if other != feature {
+                assert!(other.inspect(&source).is_err(), "{other:?} accepted {path}");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn args(dest: &Path, source: &Path, cert: &Path, replay: bool) -> Vec<OsString> {
+    vec![
+        if replay { "--match-js" } else { "--emit-js" }.into(),
+        dest.into(),
+        source.into(),
+        if replay { "--replay" } else { "--emit" }.into(),
+        cert.into(),
+    ]
+}
+
+#[test]
+fn publication_paths_are_new_and_distinct() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let src = tmp.path().join("not-present.ts");
+    let js = tmp.path().join("module.mjs");
+    let cert = tmp.path().join("proof.lean");
+    let run = |out: &Path| verify_execution(&args(&js, &src, out, false), Execution::State);
+    assert!(run(&js).unwrap_err().to_string().contains("new JavaScript"));
+    fs::write(&js, b"sentinel")?;
+    assert!(run(&cert)
+        .unwrap_err()
+        .to_string()
+        .contains("new JavaScript"));
+    assert_eq!(fs::read(&js)?, b"sentinel");
+    assert!(!cert.exists());
+    Ok(())
+}
+
+#[test]
+fn execution_emits_only_from_the_exact_snapshot() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    fs::write(tmp.path().join("input.ts"), format!("{UPDATE}\n"))?;
+    assert!(javascript::emit_stateful(tmp.path(), UPDATE)
+        .unwrap_err()
+        .to_string()
+        .contains("snapshot"));
+    assert!(javascript::emit_heap(tmp.path(), TRANSFER)
+        .unwrap_err()
+        .to_string()
+        .contains("snapshot"));
+    Ok(())
+}
+
+pub(super) fn client(work: &Path, file: &str, ns: &str, count: usize) -> Result<()> {
+    let cert = work.join(format!("{file}Certificate.lean"));
+    let module = cert.with_extension("olean");
+    lean(
+        work,
+        &cert,
+        &[
+            &format!("--root={}", work.display()),
+            "-o",
+            module.to_str().unwrap(),
+        ],
+    )?;
+    let mut text = fs::read_to_string(ROOT.join(format!("proofs/examples/{file}.lean")))?;
+    let names: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("theorem "))
+        .map(|line| format!("Example.{ns}.{}", line.split_whitespace().next().unwrap()))
+        .collect();
+    assert_eq!(names.len(), count);
+    for name in &names {
+        text.push_str(&format!("\n#print axioms {name}\n"));
+    }
+    let path = work.join("ClientExample.lean");
+    fs::write(&path, text)?;
+    let out = lean(work, &path, &[])?;
+    assert!(
+        out.lines()
+            .map(proof::audited_theorem)
+            .eq(names.iter().map(|s| Some(s.as_str()))),
+        "{out}"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Lean and the release tsc-rs CLI"]
+fn state_history_and_heap_clients_replay_without_search() -> Result<()> {
+    for (mode, path, name, ns, count, goal) in [
+        (
+            Execution::State,
+            "state/update",
+            "Stateful",
+            "Stateful",
+            16,
+            "state_clients",
+        ),
+        (
+            Execution::Heap,
+            "objects/transfer",
+            "Heap",
+            "HeapTransfer",
+            5,
+            "heap_properties",
+        ),
+    ] {
+        let tmp = tempfile::tempdir()?;
+        let work = tmp.path().canonicalize()?;
+        let js = work.join("module.mjs");
+        let src = ROOT.join(format!("proofs/{path}.ts"));
+        let cert = work.join(format!("{name}Certificate.lean"));
+        assert_eq!(
+            verify_execution(&args(&js, &src, &cert, false), mode)?,
+            ExitCode::SUCCESS
+        );
+        let text = fs::read_to_string(&cert)?;
+        assert!(text.contains(&format!("#print axioms {goal}\n")));
+        assert!(!text.contains("EffectSearch.lean"));
+        assert_eq!(
+            verify_execution(&args(&js, &src, &cert, true), mode)?,
+            ExitCode::SUCCESS
+        );
+        fs::write(&js, b"")?;
+        assert!(verify_execution(&args(&js, &src, &cert, true), mode)
+            .unwrap_err()
+            .to_string()
+            .contains("differs"));
+        client(&work, name, ns, count)?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Lean and the release tsc-rs CLI"]
+fn rejected_effects_and_async_contracts_never_publish_javascript() -> Result<()> {
+    for (mode, path, goal) in [
+        (Execution::State, "state/broken", "state_refuted"),
+        (Execution::Heap, "objects/aliasBug", "heap_refuted"),
+        (
+            Execution::Operation(Feature::Promise),
+            "async/thenBroken",
+            "promise_chain_witness",
+        ),
+        (
+            Execution::Operation(Feature::Async),
+            "async/reject",
+            "async_function_witness",
+        ),
+    ] {
+        let tmp = tempfile::tempdir()?;
+        let js = tmp.path().join("module.mjs");
+        let src = ROOT.join(format!("proofs/{path}.ts"));
+        let cert = tmp.path().join("Refuted.lean");
+        assert_eq!(
+            verify_execution(&args(&js, &src, &cert, false), mode)?,
+            ExitCode::FAILURE
+        );
+        assert!(!js.exists());
+        let text = fs::read_to_string(&cert)?;
+        assert!(text.contains(&format!("#print axioms {goal}\n")));
+        if path == "async/reject" {
+            assert!(text.contains("(-18446744073709551617) = some false"));
+        }
+    }
+    Ok(())
+}

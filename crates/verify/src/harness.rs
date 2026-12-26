@@ -1,0 +1,896 @@
+//! End-to-end evidence and latency measurements for a closed, versioned corpus.
+//! Only the opt-in Node lane executes JavaScript, using fixed local fixtures.
+pub(crate) mod batch;
+mod cases;
+mod catalog;
+pub(crate) mod lean_time;
+mod profile;
+mod report;
+mod syntax;
+mod witnesses;
+
+use crate::{
+    proof::{library::Groups, operations::Feature},
+    Result, ROOT, USAGE,
+};
+use cases::{micros, Observed, Run};
+use catalog::Expected;
+use std::{
+    collections::BTreeSet,
+    ffi::OsString,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    time::Instant,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Stage {
+    Syntax,
+    Types,
+    #[default]
+    Verify,
+    Node,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Goal {
+    Semantics,
+    Proved,
+    Refuted(&'static str),
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Suite {
+    Contract(usize, Expected),
+    Effect {
+        heap: bool,
+        count: usize,
+        bad: usize,
+    },
+    Project(bool),
+    Operation(Feature, Goal),
+    Unsupported(&'static str),
+    Probe,
+    Node(&'static str, usize, usize),
+}
+
+impl Suite {
+    // Count explicit contracts only. Operational laws, rejection checks
+    // and lexical probes have their own denominators.
+    fn contracts(self) -> usize {
+        match self {
+            Self::Contract(n, _) | Self::Effect { count: n, .. } => n,
+            Self::Project(_) => 4,
+            Self::Operation(_, Goal::Proved | Goal::Refuted(_)) => 1,
+            _ => 0,
+        }
+    }
+
+    fn uses_lean(self) -> bool {
+        matches!(
+            self,
+            Self::Contract(..) | Self::Effect { .. } | Self::Project(_) | Self::Operation(..)
+        )
+    }
+    fn label(self) -> &'static str {
+        match self {
+            Self::Contract(..) => "contract",
+            Self::Effect { heap: true, .. } => "heap",
+            Self::Effect { heap: false, .. } => "state",
+            Self::Project(_) => "project",
+            Self::Operation(f, _) => f.label(),
+            Self::Unsupported(_) => "unsupported-pure",
+            Self::Probe => "syntax",
+            Self::Node(..) => "node",
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Case {
+    id: String,
+    path: String,
+    suite: Suite,
+}
+
+impl Case {
+    fn module(id: &str, suite: Suite) -> Self {
+        Self {
+            id: id.to_owned(),
+            path: format!("{id}.ts"),
+            suite,
+        }
+    }
+}
+
+fn registry(stage: Stage) -> Vec<Case> {
+    if stage == Stage::Node {
+        return catalog::EXECUTABLE
+            .iter()
+            .map(|&(name, entry, n, partial)| Case {
+                id: name.into(),
+                path: format!("differential/{name}.mjs"),
+                suite: Suite::Node(entry, n, partial),
+            })
+            .collect();
+    }
+    let mut cases = Vec::new();
+    for &(name, count, expected) in catalog::CONTRACTS {
+        cases.push(Case::module(name, Suite::Contract(count, expected)));
+    }
+    for &(name, count, bad) in catalog::EFFECTS {
+        cases.push(Case::module(
+            name,
+            Suite::Effect {
+                heap: name.starts_with("objects/"),
+                count,
+                bad,
+            },
+        ));
+    }
+    for &(name, good) in catalog::PROJECTS {
+        cases.push(Case::module(
+            &format!("project/{name}"),
+            Suite::Project(good),
+        ));
+    }
+    for (name, feature) in [
+        ("harness/contracts/generator", Feature::Generator),
+        ("harness/contracts/asyncGenerator", Feature::AsyncGenerator),
+        ("async/generator", Feature::Generator),
+        ("async/delegate", Feature::Delegate),
+        ("async/async-generator", Feature::AsyncGenerator),
+        ("async/forAwait", Feature::ForAwait),
+        ("async/all", Feature::Combinator),
+        ("async/allSettled", Feature::Combinator),
+        ("async/any", Feature::Combinator),
+        ("async/race", Feature::Combinator),
+        ("async/raceEmpty", Feature::Combinator),
+        ("objects/assign", Feature::Assign),
+        ("objects/collection", Feature::Collections),
+        ("objects/define", Feature::Define),
+        ("objects/delete", Feature::Delete),
+        ("objects/deleteReflect", Feature::Delete),
+        ("objects/defineAccessor", Feature::Define),
+        ("objects/forIn", Feature::ForIn),
+        ("objects/class", Feature::Class),
+        ("objects/proxy", Feature::Proxy),
+        ("objects/prototype", Feature::Prototype),
+    ] {
+        cases.push(Case::module(
+            name,
+            Suite::Operation(feature, Goal::Semantics),
+        ));
+    }
+    let minus_one =
+        Goal::Refuted("use: counterexample (0n), fulfilled with -1n, postcondition false");
+    for (name, feature, expected) in [
+        ("objects/assignSpec", Feature::AssignSpec, Goal::Proved),
+        ("objects/assignSpecFault", Feature::AssignSpec, Goal::Refuted("merge: counterexample (#0 {x: 0n, y: 1n}, #1 {x: 2n, y: 3n}, #0 {x: 0n, y: 1n}), returned #0 {x: 2n, y: 3n}, postcondition false")),
+        ("async/consume", Feature::Consume, Goal::Proved),
+        ("async/consumeFirst", Feature::Consume, Goal::Proved),
+        ("async/consumeBroken", Feature::Consume, Goal::Refuted("sum: counterexample (0n), fulfilled with 1n, postcondition false")),
+        ("async/consumeReject", Feature::Consume, Goal::Refuted("first: counterexample (0n), rejected with 2n")),
+        ("arrays/pipelineFixed", Feature::ArrayMethods, Goal::Proved),
+        ("arrays/pipelineQuadratic", Feature::ArrayMethods, Goal::Proved),
+        ("arrays/pipelinePairFault", Feature::ArrayMethods, Goal::Refuted("secondStep: counterexample ([1n, 1n]), returned 3n, postcondition false")),
+        ("arrays/pipelineQuadraticFault", Feature::ArrayMethods, Goal::Refuted("forgottenRoot: counterexample ([123456789n]), returned 1n, postcondition false")),
+        ("arrays/pipeline", Feature::ArrayMethods, Goal::Proved),
+        ("arrays/pipelineChain", Feature::ArrayMethods, Goal::Proved),
+        ("arrays/pipelineSeed", Feature::ArrayMethods, Goal::Proved),
+        ("arrays/pipelineFault", Feature::ArrayMethods, Goal::Refuted("wrong: counterexample ([0n], 1n), returned 1n, postcondition false")),
+        ("arrays/pipelineSeedFault", Feature::ArrayMethods, Goal::Refuted("offByOne: counterexample ([]), returned 1n, postcondition false")),
+        ("arrays/arrayQuadratic", Feature::ArraySearch, Goal::Proved),
+        ("arrays/arrayParity", Feature::ArraySearch, Goal::Proved),
+        ("arrays/arraySquareFault", Feature::ArraySearch, Goal::Refuted("hiddenSquare: counterexample ([123456789n]), returned true, postcondition false")),
+        ("arrays/arrayResidueFault", Feature::ArraySearch, Goal::Refuted("hiddenResidue: counterexample ([101n], 5100n), returned true, postcondition false")),
+        ("arrays/arraySome", Feature::ArraySearch, Goal::Proved),
+        ("arrays/arrayEvery", Feature::ArraySearch, Goal::Proved),
+        ("arrays/arrayFind", Feature::ArraySearch, Goal::Proved),
+        ("arrays/arrayLastMatch", Feature::ArraySearch, Goal::Proved),
+        ("arrays/arrayQueryFault", Feature::ArraySearch, Goal::Refuted("mismatch: counterexample ([0n], 0n), returned true, postcondition false")),
+        ("arrays/arrayEmptyFault", Feature::ArraySearch, Goal::Refuted("emptyCase: counterexample ([]), returned true, postcondition false")),
+        ("objects/prototypeSpec", Feature::PrototypeSpec, Goal::Proved),
+        ("objects/prototypeSpecFault", Feature::PrototypeSpec, Goal::Refuted("adopt: counterexample (parent same, extensible false, own false, inherited false, branded false), accepted true, repeated true, matched false, returned false, postcondition false")),
+        ("arrays/indexedMap", Feature::ArrayIndexed, Goal::Proved),
+        ("arrays/indexedChain", Feature::ArrayIndexed, Goal::Proved),
+        ("arrays/indexedBranch", Feature::ArrayIndexed, Goal::Proved),
+        ("arrays/indexedFault", Feature::ArrayIndexed, Goal::Refuted("omitIndex: counterexample ([0n, 0n], 0n), returned [0n, 0n], postcondition false")),
+        ("arrays/indexedOrderFault", Feature::ArrayIndexed, Goal::Refuted("offset: counterexample ([0n, 0n]), returned [0n, 2n], postcondition false")),
+        ("objects/staticSpec", Feature::StaticSpec, Goal::Proved),
+        ("objects/staticSpecFault", Feature::StaticSpec, Goal::Refuted("tick: counterexample (1n) then (0n), initial 9n, base 5n, before 10n, after 10n, returned 15n, baseBrand false, ownBrand true, postcondition false")),
+        ("closures/local", Feature::Closure, Goal::Proved),
+        ("closures/factory", Feature::Closure, Goal::Proved),
+        ("closures/lexical", Feature::Closure, Goal::Proved),
+        ("closures/factoryBroken", Feature::Closure, Goal::Refuted("use: counterexample (0n), returned 33n, postcondition false")),
+        ("arrays/sparseWrite", Feature::ArraySparse, Goal::Proved),
+        ("arrays/sparseResize", Feature::ArraySparse, Goal::Proved),
+        ("arrays/sparseDelete", Feature::ArraySparse, Goal::Proved),
+        ("arrays/sparseBoundary", Feature::ArraySparse, Goal::Proved),
+        ("arrays/sparseFault", Feature::ArraySparse, Goal::Refuted("missing: counterexample ([], 0n, 3), length 4, own true, value undefined, postcondition false")),
+        ("arrays/sparseLengthFault", Feature::ArraySparse, Goal::Refuted("deleteLength: counterexample ([], 0n, -0), length 2, own false, value undefined, postcondition false")),
+        ("objects/localLiteral", Feature::Local, Goal::Proved),
+        ("objects/localAssign", Feature::Local, Goal::Proved),
+        ("objects/localPrototype", Feature::Local, Goal::Proved),
+        ("objects/graphSpec", Feature::Graph, Goal::Proved),
+        ("objects/graphArray", Feature::Graph, Goal::Proved),
+        ("objects/graphCopy", Feature::Graph, Goal::Proved),
+        ("objects/graphVector", Feature::Graph, Goal::Proved),
+        ("objects/graphIdentity", Feature::Graph, Goal::Proved),
+        ("objects/graphFault", Feature::Graph, Goal::Refuted("shallow: counterexample (1n), returned 2n, postcondition false")),
+        ("objects/graphBindings", Feature::Graph, Goal::Proved),
+        ("objects/graphBindingLiteral", Feature::Graph, Goal::Proved),
+        ("objects/graphBindingArray", Feature::Graph, Goal::Proved),
+        ("objects/graphBindingFault", Feature::Graph, Goal::Refuted("capture: counterexample (1n), returned 1n, postcondition false")),
+        ("objects/graphSpread", Feature::Graph, Goal::Proved),
+        ("objects/graphArraySpread", Feature::Graph, Goal::Proved),
+        ("objects/graphRest", Feature::Graph, Goal::Proved),
+        ("objects/graphSpreadIndices", Feature::Graph, Goal::Proved),
+        ("objects/graphSpreadFault", Feature::Graph, Goal::Refuted("shared: counterexample (1n), returned 2n, postcondition false")),
+        ("objects/graphArrayRest", Feature::Graph, Goal::Proved),
+        ("objects/graphArrayRestFault", Feature::Graph, Goal::Refuted("detach: counterexample (1n), returned 2n, postcondition false")),
+        ("objects/graphBound", Feature::Graph, Goal::Refuted("limit: counterexample (1000000000000000000000000000000n), returned 1000000000000000000000000000001n, postcondition false")),
+        ("objects/localProxy", Feature::Local, Goal::Proved),
+        ("objects/localAccessor", Feature::Local, Goal::Proved),
+        ("objects/localInheritance", Feature::Local, Goal::Proved),
+        ("objects/localConstant", Feature::Local, Goal::Proved),
+        ("objects/localFault", Feature::Local, Goal::Refuted("increase: counterexample (12n), returned 13n, postcondition false")),
+        ("async/returns", Feature::Returns, Goal::Proved),
+        ("async/returnsFinally", Feature::Returns, Goal::Proved),
+        ("async/returnsBroken", Feature::Returns, Goal::Refuted("use: counterexample (0n), next(1n), returned 0n, postcondition false")),
+        ("async/asyncReturns", Feature::AsyncReturns, Goal::Proved),
+        ("async/asyncReturnsFinally", Feature::AsyncReturns, Goal::Proved),
+        ("async/asyncReturnsBroken", Feature::AsyncReturns, Goal::Refuted("use: counterexample (0n), next(1n), returned 0n, postcondition false")),
+        ("arrays/forEachFill", Feature::ArrayForEach, Goal::Proved),
+        ("arrays/forEachSnapshot", Feature::ArrayForEach, Goal::Proved),
+        ("arrays/forEachShrink", Feature::ArrayForEach, Goal::Proved),
+        ("arrays/forEachEmpty", Feature::ArrayForEach, Goal::Proved),
+        ("arrays/forEachFault", Feature::ArrayForEach, Goal::Refuted("lateWrite: counterexample ([], 1n, 2), length 2, own false, value undefined, postcondition false")),
+        ("arrays/forEachHoleFault", Feature::ArrayForEach, Goal::Refuted("skipHole: counterexample ([], 1n, 0), length 2, own true, value 1n, postcondition false")),
+        ("harness/contracts/accessor", Feature::Local, Goal::Proved),
+        ("harness/contracts/assign", Feature::Local, Goal::Proved),
+        ("harness/contracts/await", Feature::Async, Goal::Proved),
+        ("harness/contracts/destructuring", Feature::Destructure, Goal::Proved),
+        ("harness/contracts/inheritance", Feature::Local, Goal::Proved),
+        ("harness/contracts/promise", Feature::Promise, Goal::Proved),
+        ("harness/contracts/prototype", Feature::Local, Goal::Proved),
+        ("harness/contracts/proxy", Feature::Local, Goal::Proved),
+        ("objects/constructorSpec", Feature::Constructor, Goal::Proved),
+        ("objects/constructorEarly", Feature::Constructor, Goal::Proved),
+        ("objects/constructorFault", Feature::Constructor, Goal::Refuted("score: counterexample (0n), threw TypeError, seed 0n, base 1n, step absent, delta absent, postcondition false")),
+        ("async/gap", Feature::AsyncSpec, Goal::Proved),
+        ("async/gapBroken", Feature::AsyncSpec, Goal::Refuted("gap: counterexample (0n, 1n), rejected with -1n, rejection contract violated")),
+        ("async/combine", Feature::AsyncSpec, Goal::Proved),
+        ("async/zero", Feature::AsyncSpec, Goal::Proved),
+        ("async/gapResultFault", Feature::AsyncSpec, Goal::Refuted("shift: counterexample (0n, 1n), fulfilled with 1n, postcondition false")),
+        ("blocks/finally", Feature::Blocks, Goal::Proved),
+        ("blocks/restore", Feature::Blocks, Goal::Proved),
+        ("blocks/override", Feature::Blocks, Goal::Proved),
+        ("blocks/throw", Feature::Blocks, Goal::Proved),
+        ("blocks/nested", Feature::Blocks, Goal::Proved),
+        ("blocks/fault", Feature::Blocks, Goal::Refuted("wrong: counterexample (0n), returned 1n, postcondition false")),
+        ("blocks/error", Feature::Blocks, Goal::Refuted("broken: counterexample (0n), threw RangeError, unexpected completion")),
+        ("blocks/specError", Feature::Blocks, Goal::Refuted("partial: counterexample (0n), returned 0n, postcondition threw RangeError")),
+        ("blocks/unhandled", Feature::Blocks, Goal::Refuted("bubble: counterexample (1n), threw -42n, unexpected completion")),
+        ("objects/computedSpec", Feature::Computed, Goal::Proved),
+        ("objects/computedHidden", Feature::Computed, Goal::Proved),
+        ("objects/computedFault", Feature::Computed, Goal::Refuted("collect: counterexample (0n), returned 1033n, total 1025n, left 6n, right 2n, calls [2,get,value,right,left,get], postcondition false")),
+        ("closures/construct", Feature::Construct, Goal::Proved),
+        ("closures/boundConstruct", Feature::Construct, Goal::Proved),
+        ("closures/constructBroken", Feature::Construct, Goal::Refuted("use: counterexample (1n), returned 7n, postcondition false")),
+        ("closures/arrowConstruct", Feature::Construct, Goal::Proved),
+        ("arrays/sortAscending", Feature::ArraySort, Goal::Proved),
+        ("arrays/sortDescending", Feature::ArraySort, Goal::Proved),
+        ("arrays/sortSquared", Feature::ArraySort, Goal::Proved),
+        ("arrays/sortCapture", Feature::ArraySort, Goal::Proved),
+        ("arrays/sortDirectionFault", Feature::ArraySort, Goal::Refuted("wrongDirection: counterexample ([0n, 1n]), returned [0n, 1n], postcondition false")),
+        ("arrays/sortTiesFault", Feature::ArraySort, Goal::Refuted("wrongTies: counterexample ([1n, -1n]), returned [1n, -1n], postcondition false")),
+        ("arrays/stackReplace", Feature::ArrayStack, Goal::Proved),
+        ("arrays/stackUpdate", Feature::ArrayStack, Goal::Proved),
+        ("arrays/stackDouble", Feature::ArrayStack, Goal::Proved),
+        ("arrays/stackDefaultFault", Feature::ArrayStack, Goal::Refuted("wrongEmpty: counterexample ([], 0n), returned [0n], postcondition false")),
+        ("arrays/stackUpdateFault", Feature::ArrayStack, Goal::Refuted("wrongLast: counterexample ([1n], 0n), returned [1n], postcondition false")),
+        ("objects/factorySpec", Feature::Factory, Goal::Proved),
+        ("objects/factoryLocal", Feature::Factory, Goal::Proved),
+        ("objects/factoryShared", Feature::Factory, Goal::Proved),
+        ("objects/factoryFault", Feature::Factory, Goal::Refuted("make: counterexample (0n) then (0n), value 1n, same true, owns true, reverseSame true, reverseOwns true, postcondition false")),
+        ("async/resources", Feature::Resources, Goal::Proved),
+        ("async/suppressed", Feature::Resources, Goal::Proved),
+        ("async/resourcesBroken", Feature::Resources, Goal::Refuted("use: counterexample (0n), fulfilled with 321n, postcondition false")),
+        ("async/resourcesUncaught", Feature::Resources, Goal::Refuted("release: counterexample (0n), rejected with 1n")),
+        ("objects/receiverSpec", Feature::Receiver, Goal::Proved),
+        ("objects/receiverDefault", Feature::Receiver, Goal::Proved),
+        ("objects/receiverHidden", Feature::Receiver, Goal::Proved),
+        ("objects/receiverFault", Feature::Receiver, Goal::Refuted("peek: counterexample (0n, false), value undefined, target 1n, same true, owns false, postcondition false")),
+        ("arrays/spliceReplace", Feature::ArraySplice, Goal::Proved),
+        ("arrays/splicePair", Feature::ArraySplice, Goal::Proved),
+        ("arrays/spliceDelete", Feature::ArraySplice, Goal::Proved),
+        ("arrays/spliceIdentity", Feature::ArraySplice, Goal::Proved),
+        ("arrays/spliceValueFault", Feature::ArraySplice, Goal::Refuted("badValue: counterexample ([], 0n), returned [0n], postcondition false")),
+        ("arrays/spliceStartFault", Feature::ArraySplice, Goal::Refuted("badStart: counterexample any input array of length 1, returned length 0, expected length 1, postcondition false")),
+        ("arrays/spliceCountFault", Feature::ArraySplice, Goal::Refuted("badCount: counterexample any input array of length 2, returned length 0, expected length 1, postcondition false")),
+        ("arrays/spliceBoundaryFault", Feature::ArraySplice, Goal::Refuted("trimLast: counterexample any input array of length 4294967295, returned length 4294967294, expected length 4294967295, postcondition false")),
+        ("objects/setterSpec", Feature::Setter, Goal::Proved),
+        ("objects/setterDefault", Feature::Setter, Goal::Proved),
+        ("objects/setterFalse", Feature::Setter, Goal::Proved),
+        ("objects/setterFault", Feature::Setter, Goal::Refuted("write: counterexample (0n, false, false), assigned undefined, accepted false, threw false, value 2n, attempts 1n, postcondition false")),
+        ("decorators/basic", Feature::Decorators, Goal::Proved),
+        ("decorators/stacked", Feature::Decorators, Goal::Proved),
+        ("decorators/broken", Feature::Decorators, Goal::Refuted("use: counterexample (1n), returned 137n, postcondition false")),
+        ("arrays/rangeDouble", Feature::ArrayRange, Goal::Proved),
+        ("arrays/rangeEnds", Feature::ArrayRange, Goal::Proved),
+        ("arrays/rangeShift", Feature::ArrayRange, Goal::Proved),
+        ("arrays/rangePaint", Feature::ArrayRange, Goal::Proved),
+        ("arrays/rangeOrderFault", Feature::ArrayRange, Goal::Refuted("wrongOrder: counterexample zero array of length 2 with [0] = 1n, capture 0n, index 1 returned 0n, expected 1n, postcondition false")),
+        ("arrays/rangeReverseFault", Feature::ArrayRange, Goal::Refuted("wrongReverse: counterexample zero array of length 2 with [1] = 1n, index 0 returned 1n, expected 0n, postcondition false")),
+        ("arrays/rangeBoundaryFault", Feature::ArrayRange, Goal::Refuted("wrongBoundary: counterexample zero array of length 4294967295 with [4294967294] = 1n, capture 0n, index 4294967294 returned 0n, expected 1n, postcondition false")),
+        ("objects/visibilitySpec", Feature::Visibility, Goal::Proved),
+        ("objects/visibilityFixed", Feature::Visibility, Goal::Proved),
+        ("objects/visibilityInherited", Feature::Visibility, Goal::Proved),
+        ("objects/visibilityFault", Feature::Visibility, Goal::Refuted("inspect: counterexample (0n, false, false), stopped undefined, before false, removed false, after false, own false, extensible true, value undefined, postcondition false")),
+        ("async/thenable", Feature::Thenable, Goal::Proved),
+        ("async/thenableGetter", Feature::Thenable, Goal::Proved),
+        ("async/thenableReject", Feature::Thenable, Goal::Proved),
+        ("async/thenableBroken", Feature::Thenable, Goal::Refuted("use: counterexample (0n), fulfilled with 3142n, contract false")),
+        ("async/thenableStatusBroken", Feature::Thenable, Goal::Refuted("use: counterexample (0n), rejected with 3142n, contract false")),
+        ("arrays/rangePolynomial", Feature::ArrayRange, Goal::Proved),
+        ("arrays/rangePolynomialFault", Feature::ArrayRange, Goal::Refuted("missedRoot: counterexample zero array of length 123456790 with [0] = 0n, capture 5n, index 123456789 returned 2520n, expected 0n, postcondition false")),
+        ("arrays/splicePolynomial", Feature::ArraySplice, Goal::Proved),
+        ("arrays/spliceInsertFault", Feature::ArraySplice, Goal::Refuted("oneMissing: counterexample any input array of length 0, returned length 1, expected length 2, postcondition false")),
+        ("arrays/splicePolynomialFault", Feature::ArraySplice, Goal::Refuted("badPolynomial: counterexample ([], 5n), returned [2520n], postcondition false")),
+        ("arrays/stackPolynomial", Feature::ArrayStack, Goal::Proved),
+        ("arrays/stackPolynomialFault", Feature::ArrayStack, Goal::Refuted("hiddenProduct: counterexample ([2n], 9n), returned [110880n], postcondition false")),
+        ("async/adoption", Feature::Adoption, Goal::Proved),
+        ("async/adoptionReject", Feature::Adoption, Goal::Proved),
+        ("async/adoptionThrow", Feature::Adoption, Goal::Proved),
+        ("async/adoptionBroken", Feature::Adoption, Goal::Refuted("use: counterexample (1n), fulfilled with 2n, contract false")),
+        ("async/adoptionStatusBroken", Feature::Adoption, Goal::Refuted("use: counterexample (-1n), rejected with -1n, contract false")),
+        ("objects/scriptSpec", Feature::Script, Goal::Proved),
+        ("objects/scriptPartial", Feature::Script, Goal::Proved),
+        ("objects/scriptFinally", Feature::Script, Goal::Proved),
+        ("objects/scriptReadonly", Feature::Script, Goal::Proved),
+        ("objects/scriptOverride", Feature::Script, Goal::Proved),
+        ("objects/scriptDrop", Feature::Script, Goal::Proved),
+        ("objects/scriptFault", Feature::Script, Goal::Refuted("wrong: counterexample (1n), threw 2n, state = 2n, postcondition false")),
+        ("arrays/indexedPolynomial", Feature::ArrayIndexed, Goal::Proved),
+        ("arrays/indexedBoundaries", Feature::ArrayIndexed, Goal::Proved),
+        ("arrays/indexedPolynomialFault", Feature::ArrayIndexed, Goal::Refuted("missedFourth: counterexample ([1n, 1n, 1n, 1n], 1n), returned [1n, 1n, 1n, 7n], postcondition false")),
+        ("arrays/indexedBoundaryFault", Feature::ArrayIndexed, Goal::Refuted("wrongLast: counterexample array of length 4294967295 filled with 0n, capture 1n, index 4294967294 returned 1n, expected 0n, postcondition false")),
+        ("async/stack", Feature::Disposable, Goal::Proved),
+        ("async/stackSync", Feature::Disposable, Goal::Proved),
+        ("async/stackFallback", Feature::Disposable, Goal::Proved),
+        ("async/stackReject", Feature::Disposable, Goal::Proved),
+        ("async/stackBroken", Feature::Disposable, Goal::Refuted("use: counterexample (0n), fulfilled with 333n, contract false")),
+        ("async/stackStatusBroken", Feature::Disposable, Goal::Refuted("use: counterexample (0n), rejected with 333n, contract false")),
+        ("async/usingIteration", Feature::AsyncUsing, Goal::Proved),
+        ("async/usingIterationFallback", Feature::AsyncUsing, Goal::Proved),
+        ("async/usingIterationSync", Feature::AsyncUsing, Goal::Proved),
+        ("async/usingIterationBroken", Feature::AsyncUsing, Goal::Refuted("use: counterexample (0n), fulfilled with 12462n, contract false")),
+        ("async/usingIterationStatusBroken", Feature::AsyncUsing, Goal::Refuted("use: counterexample (0n), rejected with 12356n, contract false")),
+        ("async/iteration", Feature::AsyncIteration, Goal::Proved),
+        ("async/iterationReject", Feature::AsyncIteration, Goal::Proved),
+        ("async/iterationPull", Feature::AsyncIteration, Goal::Proved),
+        ("async/iterationClose", Feature::AsyncIteration, Goal::Proved),
+        ("async/iterationBroken", Feature::AsyncIteration, Goal::Refuted("use: counterexample (0n), rejected with 1235n, contract false")),
+        ("async/iterationStatusBroken", Feature::AsyncIteration, Goal::Refuted("use: counterexample (0n), rejected with 1235n, contract false")),
+        ("regex/binaryWord", Feature::RegExp, Goal::Proved),
+        ("regex/decimalToken", Feature::RegExp, Goal::Proved),
+        ("regex/oneUnit", Feature::RegExp, Goal::Proved),
+        ("regex/lacksPair", Feature::RegExp, Goal::Proved),
+        ("regex/dotFault", Feature::RegExp, Goal::Refuted("dotFault: counterexample (\"\\n\"), returned false, expected true, postcondition false")),
+        ("regex/surrogateFault", Feature::RegExp, Goal::Refuted("surrogateFault: counterexample (\"\\ud83d\"), returned false, expected true, postcondition false")),
+        ("regex/emptyFault", Feature::RegExp, Goal::Refuted("emptyFault: counterexample (\"\"), returned true, expected false, postcondition false")),
+        ("regex/suffixFault", Feature::RegExp, Goal::Refuted("suffixFault: counterexample (\"\\0ab\"), returned false, expected true, postcondition false")),
+        ("objects/graphMerge", Feature::Graph, Goal::Proved),
+        ("objects/graphMergeArray", Feature::Graph, Goal::Proved),
+        ("objects/graphMergeFault", Feature::Graph, Goal::Refuted("overwrite: counterexample (1n), returned 1n, postcondition false")),
+        ("async/arrayFold", Feature::AsyncArrayFold, Goal::Proved),
+        ("async/arrayFoldBroken", Feature::AsyncArrayFold, Goal::Refuted("arrayFoldBroken: counterexample ([1n, 1n]), returned 3n, postcondition false")),
+        ("regex/emojiPoint", Feature::RegExp, Goal::Proved),
+        ("regex/emojiRange", Feature::RegExp, Goal::Proved),
+        ("regex/lineToken", Feature::RegExp, Goal::Proved),
+        ("regex/singlePoint", Feature::RegExp, Goal::Proved),
+        ("regex/pointFault", Feature::RegExp, Goal::Refuted(r#"pointFault: counterexample ("𐀀"), returned true, expected false, postcondition false"#)),
+        ("regex/loneFault", Feature::RegExp, Goal::Refuted(r#"loneFault: counterexample ("𐀀"), returned false, expected true, postcondition false"#)),
+        ("regex/lineFault", Feature::RegExp, Goal::Refuted(r#"lineFault: counterexample ("\na"), returned true, expected false, postcondition false"#)),
+        ("objects/graphLiteral", Feature::Graph, Goal::Proved),
+        ("objects/graphLiteralPattern", Feature::Graph, Goal::Proved),
+        ("objects/graphLiteralFault", Feature::Graph, Goal::Refuted("detach: counterexample (1n), returned 1n, postcondition false")),
+        ("objects/graphValue", Feature::Graph, Goal::Proved),
+        ("objects/graphValueAssign", Feature::Graph, Goal::Proved),
+        ("objects/graphValueFault", Feature::Graph, Goal::Refuted("capture: counterexample (1n), returned 1n, postcondition false")),
+        ("async/arrayFind", Feature::AsyncArrayFind, Goal::Proved),
+        ("async/arrayBreak", Feature::AsyncArrayFind, Goal::Proved),
+        ("async/arrayFindBroken", Feature::AsyncArrayFind, Goal::Refuted("arrayFindBroken: counterexample ([0n, 1n]), returned 1n, postcondition false")),
+        ("regex/repeatGlobal", Feature::RegExpIndex, Goal::Proved),
+        ("regex/greedyGlobal", Feature::RegExpIndex, Goal::Proved),
+        ("regex/stickyPair", Feature::RegExpIndex, Goal::Proved),
+        ("regex/globalIndexFault", Feature::RegExpIndex, Goal::Refuted("globalIndexFault: counterexample (\"\", 0), returned 0, postcondition false")),
+        ("regex/stickyBoundFault", Feature::RegExpIndex, Goal::Refuted("stickyBoundFault: counterexample (\"\", 0), returned 0, postcondition false")),
+        ("objects/graphFresh", Feature::Graph, Goal::Proved),
+        ("objects/graphFreshAssign", Feature::Graph, Goal::Proved),
+        ("objects/graphFreshIndices", Feature::Graph, Goal::Proved),
+        ("objects/graphFreshFault", Feature::Graph, Goal::Refuted("independent: counterexample (1n), returned 1n, postcondition false")),
+        ("objects/graphFreshAssignFault", Feature::Graph, Goal::Refuted("same: counterexample (1n), returned 3n, postcondition false")),
+        ("objects/graphPattern", Feature::Graph, Goal::Proved),
+        ("objects/graphPatternArray", Feature::Graph, Goal::Proved),
+        ("objects/graphPatternRest", Feature::Graph, Goal::Proved),
+        ("objects/graphPatternFault", Feature::Graph, Goal::Refuted("forward: counterexample (1n), returned 1n, postcondition false")),
+        ("regex/nextWord", Feature::RegExpIndex, Goal::Proved),
+        ("regex/hasWord", Feature::RegExp, Goal::Proved),
+        ("regex/wordToken", Feature::RegExp, Goal::Proved),
+        ("regex/insideWord", Feature::RegExp, Goal::Proved),
+        ("regex/lineWord", Feature::RegExp, Goal::Proved),
+        ("regex/wordFault", Feature::RegExp, Goal::Refuted("wordFault: counterexample (\"0cat\"), returned false, expected true, postcondition false")),
+        ("regex/innerPairFault", Feature::RegExp, Goal::Refuted("innerPairFault: counterexample (\"0𐀀0\"), returned false, expected true, postcondition false")),
+        ("arrays/arrayRead", Feature::ArrayRead, Goal::Proved),
+        ("arrays/arrayLast", Feature::ArrayRead, Goal::Proved),
+        ("arrays/arrayLength", Feature::ArrayRead, Goal::Proved),
+        ("arrays/arrayReadFault", Feature::ArrayRead, Goal::Refuted("relative: counterexample ([0n, 1n, 2n], -2), returned 1n, postcondition false")),
+        ("arrays/arrayBoundsFault", Feature::ArrayRead, Goal::Refuted("head: counterexample ([]), returned undefined, out of bounds in implementation")),
+        ("arrays/arraySpecFault", Feature::ArrayRead, Goal::Refuted("first: counterexample ([]), returned undefined, out of bounds in contract")),
+        ("objects/proxySpec", Feature::ProxySpec, Goal::Proved),
+        ("objects/proxySpecFault", Feature::ProxySpec, Goal::Refuted("adjust: counterexample ({x: 2n, y: 2n}, 1n), frozenX true, writableY true, threw TypeError, after {x: 2n, y: 3n}, calls set, postcondition false")),
+        ("objects/classSpec", Feature::ClassSpec, Goal::Proved),
+        ("objects/classSpecFault", Feature::ClassSpec, Goal::Refuted("adjust: counterexample (-1000000000000000000000004n), returned -1000000000000000000000001n, base -1000000000000000000000002n, child 1n, calls child.get,base.get,child.set,base.set,child.get,base.get, postcondition false")),
+        ("async/yieldsEmpty", Feature::Yields, Goal::Refuted("values: counterexample (0n), no legal request history yields a value")),
+        ("async/asyncYieldsEmpty", Feature::AsyncYields, Goal::Refuted("values: counterexample (0n), no legal request history yields a value")),
+        ("async/asyncYields", Feature::AsyncYields, Goal::Proved),
+        ("async/asyncYieldsBroken", Feature::AsyncYields, Goal::Refuted("values: counterexample (-2n), yielded [-2n, -1n, 4n], yield condition false for 4n")),
+        ("async/yields", Feature::Yields, Goal::Proved),
+        ("async/yieldsBroken", Feature::Yields, Goal::Refuted("values: counterexample (-2n), yielded [-2n, -1n, 4n], yield condition false for 4n")),
+        ("objects/keys", Feature::CollectionSpec, Goal::Proved),
+        ("objects/values", Feature::CollectionSpec, Goal::Proved),
+        ("objects/entries", Feature::CollectionSpec, Goal::Proved),
+        ("objects/ownKeys", Feature::CollectionSpec, Goal::Proved),
+        ("objects/inheritedKeys", Feature::CollectionSpec, Goal::Proved),
+        ("objects/spread", Feature::CollectionSpec, Goal::Proved),
+        ("objects/ownKeysFault", Feature::CollectionSpec, Goal::Refuted("fault: counterexample (Object.keys length 0, Reflect.ownKeys length 1), result length 1, postcondition false")),
+        ("control/forOf", Feature::ForOf, Goal::Proved),
+        ("control/forOfProduct", Feature::ForOf, Goal::Proved),
+        ("control/forOfFault", Feature::ForOf, Goal::Refuted("truncated: counterexample ([0n, 1n]), returned 0n, postcondition false")),
+        ("control/for", Feature::Loop, Goal::Proved),
+        ("control/switch", Feature::Loop, Goal::Proved),
+        ("control/switchLoop", Feature::Loop, Goal::Proved),
+        ("control/catchFinally", Feature::Loop, Goal::Proved),
+        ("control/throwFault", Feature::Loop, Goal::Refuted("checked: counterexample (-1n), threw 7n")),
+        ("control/doWhile", Feature::Loop, Goal::Proved),
+        ("control/while", Feature::Loop, Goal::Proved),
+        ("control/loopFault", Feature::Loop, Goal::Refuted("misplaced: counterexample (3n), returned 2n, postcondition false")),
+        ("objects/destructuring", Feature::Destructure, Goal::Proved),
+        ("objects/destructuringFault", Feature::Destructure, Goal::Refuted("twice: counterexample (1n), returned 2n, postcondition false")),
+        ("async/await", Feature::Async, Goal::Proved),
+        ("async/returnAwait", Feature::AsyncChain, Goal::Proved),
+        ("async/returnBare", Feature::AsyncChain, Goal::Refuted("use: counterexample (-1n), rejected with 1n")),
+        ("async/recover", Feature::Async, Goal::Proved),
+        ("async/broken", Feature::Async, minus_one),
+        ("async/reject", Feature::Async, Goal::Refuted("normalize: counterexample (-18446744073709551617n), rejected with -18446744073709551617n")),
+        ("async/then", Feature::Promise, Goal::Proved),
+        ("async/finally", Feature::Promise, Goal::Proved),
+        ("async/finallyBroken", Feature::Promise, Goal::Refuted("reset: counterexample (1n), fulfilled with 1n, postcondition false")),
+        ("async/thenBroken", Feature::Promise, minus_one),
+        ("async/thenReject", Feature::Promise, Goal::Refuted("check: counterexample (340282366920938463463374607431768211457n), rejected with -340282366920938463463374607431768211457n")),
+    ] {
+        cases.push(Case::module(name, Suite::Operation(feature, expected)));
+    }
+    for &(name, reason) in catalog::UNSUPPORTED {
+        cases.push(Case {
+            id: format!("unsupported/{name}"),
+            path: format!("harness/unsupported/{name}.ts"),
+            suite: Suite::Unsupported(reason),
+        });
+    }
+    for &name in catalog::PROBES {
+        cases.push(Case {
+            id: format!("syntax/{name}"),
+            path: format!("harness/syntax/{name}"),
+            suite: Suite::Probe,
+        });
+    }
+    cases
+}
+
+#[derive(Debug)]
+struct Options {
+    stage: Stage,
+    ids: BTreeSet<String>,
+    repeat: usize,
+    jobs: usize,
+    json: bool,
+    strict: bool,
+    baseline: Option<PathBuf>,
+}
+
+fn worker_count(count: &std::ffi::OsStr) -> Result<usize> {
+    let n = count
+        .to_str()
+        .ok_or("invalid worker count")?
+        .parse::<usize>()?;
+    if !(1..=64).contains(&n) {
+        return Err("expected --jobs 1..64".into());
+    }
+    Ok(n)
+}
+
+impl Options {
+    fn parse(mut args: &[OsString]) -> Result<Self> {
+        let mut stage = Stage::Verify;
+        let mut ids = BTreeSet::new();
+        let mut repeat = None;
+        let mut jobs = None;
+        let mut json = false;
+        let mut strict = false;
+        let mut baseline = None;
+        while !args.is_empty() {
+            match args {
+                [flag, rest @ ..] if flag == "--strict" && !strict => {
+                    strict = true;
+                    args = rest;
+                }
+                [flag, rest @ ..] if flag == "--json" && !json => {
+                    json = true;
+                    args = rest;
+                }
+                [flag, path, rest @ ..] if flag == "--baseline" && baseline.is_none() => {
+                    baseline = Some(PathBuf::from(path));
+                    args = rest;
+                }
+                [flag, id, rest @ ..] if flag == "--case" => {
+                    if !ids.insert(id.to_str().ok_or("invalid case name")?.to_owned()) {
+                        return Err("duplicate case, use --repeat N instead".into());
+                    }
+                    args = rest;
+                }
+                [flag, count, rest @ ..] if flag == "--jobs" && jobs.is_none() => {
+                    jobs = Some(worker_count(count)?);
+                    args = rest;
+                }
+                [flag, times, rest @ ..] if flag == "--repeat" && repeat.is_none() => {
+                    let n = times
+                        .to_str()
+                        .ok_or("invalid repeat count")?
+                        .parse::<usize>()?;
+                    if !(1..=1000).contains(&n) {
+                        return Err("expected --repeat 1..1000".into());
+                    }
+                    repeat = Some(n);
+                    args = rest;
+                }
+                [flag, rest @ ..] if stage == Stage::Verify => {
+                    stage = match flag.to_str() {
+                        Some("--syntax") => Stage::Syntax,
+                        Some("--types") => Stage::Types,
+                        Some("--node") => Stage::Node,
+                        _ => return Err(USAGE.into()),
+                    };
+                    args = rest;
+                }
+                _ => return Err(USAGE.into()),
+            }
+        }
+        if strict && stage != Stage::Node {
+            return Err("--strict requires --node".into());
+        }
+        Ok(Self {
+            stage,
+            strict,
+            ids,
+            repeat: repeat.unwrap_or(1),
+            jobs: jobs.unwrap_or(1),
+            json,
+            baseline,
+        })
+    }
+    fn select(&self) -> Result<Vec<Case>> {
+        let mut cases = registry(self.stage);
+        let mut seen = BTreeSet::new();
+        for case in &cases {
+            if !seen.insert(case.id.clone()) {
+                return Err(format!("duplicate fixture {}", case.id).into());
+            }
+        }
+        if !self.ids.is_empty() {
+            if let Some(id) = self.ids.difference(&seen).next() {
+                return Err(format!("unregistered case {id:?} in {:?} lane", self.stage).into());
+            }
+            cases.retain(|c| self.ids.contains(&c.id));
+        }
+        if cases.is_empty() {
+            return Err("empty harness selection".into());
+        }
+        Ok(cases)
+    }
+}
+
+#[derive(Default)]
+struct Row {
+    seen: syntax::Seen,
+    result: Observed,
+    fingerprint: String,
+    elapsed_us: u64,
+    lean: lean_time::Times,
+    error: Option<String>,
+}
+
+struct Sample<'a> {
+    case: &'a Case,
+    iteration: usize,
+    row: Row,
+}
+
+fn measure_one<'a>(run: &Run<'_>, case: &'a Case, iteration: usize, repeat: usize) -> Sample<'a> {
+    if run.verbose {
+        println!("Verifying {}", case.path);
+    }
+    let mut row = Row::default();
+    let started = Instant::now();
+    let (result, lean) = lean_time::measure(|| run.check(case, &mut row));
+    row.lean = lean;
+    row.elapsed_us = micros(started);
+    if let Err(error) = result {
+        row.error = Some(error.to_string());
+        eprintln!("{}: {error}", case.path);
+    } else if run.verbose && matches!(case.suite, Suite::Effect { .. }) {
+        println!(
+            "{}: {} verified, {} refuted",
+            case.path, row.result.proved, row.result.refuted
+        );
+    } else if !run.verbose
+        && matches!(run.stage, Stage::Verify | Stage::Node)
+        && !matches!(case.suite, Suite::Probe)
+    {
+        eprintln!(
+            "{iteration}/{repeat} {} {} {:.3}s",
+            case.id,
+            row.result.status,
+            row.elapsed_us as f64 / 1e6
+        );
+    }
+    Sample {
+        case,
+        iteration,
+        row,
+    }
+}
+
+fn measure<'a>(run: &Run<'_>, cases: &'a [Case], repeat: usize) -> Vec<Sample<'a>> {
+    let mut rows = Vec::new();
+    for iteration in 1..=repeat {
+        for case in cases {
+            rows.push(measure_one(run, case, iteration, repeat));
+        }
+    }
+    rows
+}
+
+// The parent directory is private and contains only the just-built library
+// and, in the differential lane, fixed Lean entry points. Writable inputs,
+// probes, compiler outputs and certificates never cross worker boundaries.
+fn worker_dirs(work: &Path, count: usize) -> Result<Vec<PathBuf>> {
+    let modules = std::fs::read_dir(work)?.collect::<std::io::Result<Vec<_>>>()?;
+    let mut workers = Vec::with_capacity(count);
+    for id in 0..count {
+        let dir = work.join(format!("worker-{id}"));
+        std::fs::create_dir(&dir)?;
+        for file in &modules {
+            let from = file.path();
+            let to = dir.join(file.file_name());
+            if !file.file_type()?.is_file() {
+                return Err("unexpected item in private Lean build".into());
+            }
+            // Only the immutable compiled library is shared.
+            if !from.extension().is_some_and(|ext| ext == "olean")
+                || std::fs::hard_link(&from, &to).is_err()
+            {
+                std::fs::copy(from, to)?;
+            }
+        }
+        workers.push(dir);
+    }
+    Ok(workers)
+}
+
+// Dynamic scheduling with ordered results. Do not let different completion
+// times change input order or which files contribute to a measurement.
+fn ordered<'a, T: Sync, U: Send>(
+    workers: &[PathBuf],
+    items: &'a [T],
+    check: impl Fn(&Path, &'a T) -> U + Sync,
+) -> Result<Vec<U>> {
+    use std::{
+        sync::atomic::{AtomicUsize, Ordering},
+        thread,
+    };
+    if let [work] = workers {
+        return Ok(items.iter().map(|item| check(work, item)).collect());
+    }
+    let next = AtomicUsize::new(0);
+    let mut round = thread::scope(|scope| -> Result<Vec<_>> {
+        let mut handles = Vec::new();
+        for work in workers {
+            let next = &next;
+            let check = &check;
+            handles.push(thread::Builder::new().spawn_scoped(scope, move || {
+                let mut measured = Vec::new();
+                loop {
+                    let id = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(id) else { break };
+                    measured.push((id, check(work, item)));
+                }
+                measured
+            })?);
+        }
+        let mut round = Vec::with_capacity(items.len());
+        for handle in handles {
+            round.extend(handle.join().map_err(|_| "verification worker panicked")?);
+        }
+        Ok(round)
+    })?;
+    round.sort_unstable_by_key(|(id, _)| *id);
+    if round.len() != items.len() {
+        return Err("incomplete verification batch".into());
+    }
+    Ok(round.into_iter().map(|(_, sample)| sample).collect())
+}
+
+fn parallel<'a>(
+    run: &Run<'_>,
+    cases: &'a [Case],
+    repeat: usize,
+    jobs: usize,
+) -> Result<Vec<Sample<'a>>> {
+    let workers = worker_dirs(run.work, jobs.min(cases.len()))?;
+    let mut rows = Vec::with_capacity(cases.len() * repeat);
+    for iteration in 1..=repeat {
+        rows.extend(ordered(&workers, cases, |work, case| {
+            measure_one(&Run { work, ..*run }, case, iteration, repeat)
+        })?);
+    }
+    Ok(rows)
+}
+
+// --check also runs the compiler matrices, equivalence and refinement pairs.
+// Its program expectations use exactly the same witnesses and counts.
+pub(crate) fn check_all(work: &Path, proofs: &Path, reference: &Path) -> Result<()> {
+    let run = Run {
+        work,
+        proofs,
+        reference,
+        stage: Stage::Verify,
+        verbose: true,
+        model: crate::proof::Model::FreshModules,
+    };
+    let cases = registry(run.stage);
+    let rows = measure(&run, &cases, 1);
+    let mut totals = report::Totals::default();
+    for s in &rows {
+        if matches!(s.case.suite, Suite::Contract(..)) {
+            totals.include(&s.row.result);
+        }
+    }
+    println!(
+        "Direct source contracts: {}, proved: {}, counterexamples: {}",
+        totals.proved + totals.refuted,
+        totals.proved,
+        totals.refuted
+    );
+    println!(
+        "Specifications checked for uniqueness: {} unique, {} ambiguous",
+        totals.quality - totals.ambiguous,
+        totals.ambiguous
+    );
+    println!(
+        "Specifications checked for totality: {} total, {} faults",
+        totals.quality - totals.partial,
+        totals.partial
+    );
+    let bad: Vec<_> = rows
+        .iter()
+        .filter(|r| r.row.error.is_some())
+        .map(|r| r.case.id.as_str())
+        .collect();
+    if !bad.is_empty() {
+        return Err(format!("verification failed for {}", bad.join(", ")).into());
+    }
+    Ok(())
+}
+
+fn collect(opts: &Options) -> Result<serde_json::Value> {
+    let cases = opts.select()?;
+    let baseline = opts
+        .baseline
+        .as_ref()
+        .map(|p| -> Result<serde_json::Value> { Ok(serde_json::from_slice(&std::fs::read(p)?)?) })
+        .transpose()?;
+    let temp = tempfile::tempdir()?;
+    let work = temp.path().canonicalize()?;
+    let proofs = ROOT.join("proofs");
+    let reference = ROOT.join("target/typescript7/bin/tsc");
+    let run = Run {
+        work: &work,
+        proofs: &proofs,
+        reference: &reference,
+        stage: opts.stage,
+        verbose: false,
+        model: crate::proof::Model::Batch,
+    };
+    let cold = if opts.stage == Stage::Node {
+        let start = Instant::now();
+        crate::compare::compile_differential(
+            &work,
+            &proofs,
+            cases.iter().filter_map(|c| match c.suite {
+                Suite::Node(entry, ..) => Some(entry),
+                _ => None,
+            }),
+        )?;
+        Some(micros(start))
+    } else if opts.stage == Stage::Verify && cases.iter().any(|case| case.suite.uses_lean()) {
+        eprintln!("Building fresh Lean modules");
+        let start = Instant::now();
+        let mut groups = Groups::default();
+        for case in &cases {
+            match case.suite {
+                Suite::Contract(..) => {
+                    groups.contracts = true;
+                    groups.runtime |= catalog::runtime(&case.id);
+                }
+                Suite::Project(_) => {
+                    groups.contracts = true;
+                    groups.runtime = true;
+                }
+                Suite::Operation(f, _) => {
+                    groups.readers.insert(f.model().to_owned());
+                }
+                Suite::Effect { heap: true, .. } => groups.objects = true,
+                Suite::Effect { heap: false, .. } => groups.state = true,
+                _ => {}
+            }
+        }
+        groups.prepare(&work)?;
+        Some(micros(start))
+    } else {
+        None
+    };
+    let start = Instant::now();
+    let rows = if opts.jobs == 1 {
+        measure(&run, &cases, opts.repeat)
+    } else {
+        parallel(&run, &cases, opts.repeat, opts.jobs)?
+    };
+    report::build(opts, &rows, cold, micros(start), baseline.as_ref())
+}
+
+pub(crate) fn run(args: &[OsString]) -> Result<ExitCode> {
+    let result = Options::parse(args).and_then(|opts| collect(&opts).map(|r| (opts.json, r)));
+    let (json, report) = match result {
+        Ok(value) => value,
+        Err(error) => {
+            // No complete batch is available. Avoid a misleading zero-claim run
+            // while still giving CI one parseable object on stdout.
+            if args.iter().any(|arg| arg == "--json") {
+                let failed = serde_json::json!({
+                    "schema":report::SCHEMA,
+                    "ok":false,
+                    "failures":1,
+                    "error":error.to_string(),
+                });
+                println!("{failed}");
+            }
+            return Err(error);
+        }
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        report::print(&report);
+    }
+    Ok(if report["ok"] == true {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+#[cfg(test)]
+mod tests;

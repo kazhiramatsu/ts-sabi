@@ -21,6 +21,7 @@ members = [
     "crates/ls",
     "crates/lsp",
     "crates/cli",
+    "crates/verify",
 ]
 resolver = "2"
 

@@ -1,0 +1,27 @@
+[package]
+name = "tsc-rs-verify"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.tsc-rs]
+role = "verify"
+
+[[bin]]
+name = "ts-verify"
+path = "src/main.rs"
+
+[dependencies]
+tsc-diagnostics.workspace = true
+tsc-syntax.workspace = true
+tsc-types.workspace = true
+tempfile = "3"
+serde_json = "1.0"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.26.4", default-features = false, features = ["resource"] }
+
+[lints]
+workspace = true

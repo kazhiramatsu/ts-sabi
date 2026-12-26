@@ -1057,6 +1057,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "tsc-rs-verify"
+version = "0.1.0"
+dependencies = [
+ "nix",
+ "serde_json",
+ "tempfile",
+ "tsc-rs-diagnostics",
+ "tsc-rs-syntax",
+ "tsc-rs-types",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "tsc-rs-xtask"
 version = "0.1.0"
 

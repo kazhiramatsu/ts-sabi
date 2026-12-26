@@ -1,0 +1,361 @@
+//! One set of expected verdicts for the full check and the focused harness.
+use crate::Mode;
+use std::process::ExitCode;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Expected {
+    // Exact counts of ambiguous and partial postconditions, respectively.
+    Specifications(usize, usize),
+    Violations(usize),
+}
+
+impl Expected {
+    pub(super) fn mode(self) -> Mode {
+        match self {
+            Self::Specifications(..) => Mode::Exact,
+            _ => Mode::Source,
+        }
+    }
+
+    pub(super) fn exit_code(self) -> ExitCode {
+        match self {
+            Self::Specifications(0, 0) => ExitCode::SUCCESS,
+            _ => ExitCode::FAILURE,
+        }
+    }
+}
+
+use Expected::{Specifications, Violations};
+
+pub(super) const CONTRACTS: &[(&str, usize, Expected)] = &[
+    ("unique", 5, Specifications(0, 0)),
+    ("runtime/quality", 2, Specifications(1, 1)),
+    ("uniqueData", 4, Specifications(0, 0)),
+    ("uniqueArrays", 5, Specifications(0, 0)),
+    ("partialSpec", 4, Specifications(0, 3)),
+    ("partialLimits", 4, Specifications(0, 3)),
+    ("ambiguousLimits", 4, Specifications(3, 0)),
+    ("ambiguous", 4, Specifications(3, 0)),
+    ("looseData", 4, Specifications(4, 0)),
+    ("valid", 4, Specifications(0, 0)),
+    ("program", 8, Specifications(1, 0)),
+    ("direct", 6, Specifications(1, 0)),
+    ("calls", 5, Specifications(0, 0)),
+    ("arrows", 4, Specifications(0, 0)),
+    ("annotated", 3, Specifications(0, 0)),
+    ("flow", 5, Specifications(0, 0)),
+    ("presence", 6, Specifications(0, 0)),
+    ("source", 2, Specifications(1, 0)),
+    ("quoted", 3, Specifications(0, 0)),
+    ("guards", 4, Specifications(0, 0)),
+    ("truth", 6, Specifications(0, 0)),
+    ("decision", 6, Specifications(2, 0)),
+    ("membership", 4, Specifications(0, 0)),
+    ("codePoint", 8, Specifications(0, 0)),
+    ("codePointFaults", 5, Violations(5)),
+    ("lastIndex", 8, Specifications(0, 0)),
+    ("lastIndexFaults", 5, Violations(5)),
+    ("textBoundary", 6, Specifications(0, 0)),
+    ("textBoundaryFaults", 5, Violations(5)),
+    ("textUnit", 9, Specifications(0, 0)),
+    ("stepValues", 4, Specifications(0, 0)),
+    ("stepValueFaults", 2, Violations(2)),
+    ("localSteps", 3, Specifications(0, 0)),
+    ("localStepFaults", 2, Violations(2)),
+    ("localWrites", 4, Specifications(0, 0)),
+    ("localWriteFaults", 3, Violations(3)),
+    ("sequence", 5, Specifications(0, 0)),
+    ("sequenceFaults", 3, Violations(3)),
+    ("assertions", 5, Specifications(0, 0)),
+    ("assertionFaults", 5, Violations(5)),
+    ("bitwise", 7, Specifications(0, 0)),
+    ("compoundBits", 3, Specifications(0, 0)),
+    ("bitwiseNumber", 4, Specifications(0, 0)),
+    ("bitwiseFaults", 4, Violations(4)),
+    ("textOptional", 5, Specifications(0, 0)),
+    ("textOptionalFaults", 2, Violations(2)),
+    ("textTemplate", 4, Specifications(0, 0)),
+    ("textTemplateFaults", 3, Violations(3)),
+    ("textUnitFaults", 5, Violations(5)),
+    ("textSearch", 8, Specifications(0, 0)),
+    ("textSearchFaults", 5, Violations(5)),
+    ("arrayMembership", 7, Specifications(0, 0)),
+    ("arrayMembershipFaults", 5, Violations(5)),
+    ("find", 5, Specifications(1, 0)),
+    ("at", 3, Specifications(1, 0)),
+    ("slice", 4, Specifications(2, 0)),
+    ("concat", 5, Specifications(3, 1)),
+    ("switch", 2, Specifications(0, 0)),
+    ("interfaces", 2, Specifications(0, 0)),
+    ("mappedTypes", 4, Specifications(0, 0)),
+    ("mappedTypeFault", 1, Violations(1)),
+    ("indexedTypes", 5, Specifications(0, 0)),
+    ("indexedTypeFaults", 2, Violations(2)),
+    ("genericData", 4, Specifications(0, 0)),
+    ("genericDataFault", 1, Violations(1)),
+    ("interfaceFault", 1, Violations(1)),
+    ("records", 3, Specifications(0, 0)),
+    ("results", 5, Specifications(0, 0)),
+    ("structural", 4, Specifications(0, 0)),
+    ("booleanProjection", 3, Specifications(0, 0)),
+    ("discriminated", 4, Specifications(0, 0)),
+    ("variants", 3, Specifications(0, 0)),
+    ("flags", 2, Specifications(0, 0)),
+    ("fieldFlow", 3, Specifications(0, 0)),
+    ("intersections", 4, Specifications(0, 0)),
+    ("recursion", 4, Specifications(0, 0)),
+    ("arrays", 4, Specifications(2, 0)),
+    ("lookup", 1, Specifications(0, 0)),
+    ("nullish", 5, Specifications(0, 0)),
+    ("invariants", 3, Specifications(2, 0)),
+    ("indexLoops", 6, Specifications(0, 0)),
+    ("conditionalLoops", 3, Specifications(0, 0)),
+    ("loopSteps", 4, Specifications(0, 0)),
+    ("capturedLoops", 6, Specifications(0, 0)),
+    ("positionLoops", 4, Specifications(0, 0)),
+    ("whileLoops", 4, Specifications(0, 0)),
+    ("whileExit", 3, Specifications(0, 0)),
+    ("loopGuards", 2, Specifications(0, 0)),
+    ("earlyReturn", 4, Specifications(0, 0)),
+    ("guardedSearch", 2, Specifications(1, 0)),
+    ("extrema", 3, Specifications(1, 0)),
+    ("division", 2, Specifications(0, 0)),
+    ("arithmetic", 5, Specifications(5, 0)),
+    ("literals", 6, Specifications(0, 0)),
+    ("radix", 3, Specifications(0, 0)),
+    ("text", 6, Specifications(2, 0)),
+    ("collections", 4, Specifications(0, 0)),
+    ("range", 1, Specifications(0, 0)),
+    ("transform", 5, Specifications(2, 0)),
+    ("inline", 5, Specifications(0, 0)),
+    ("inlineReduce", 4, Specifications(0, 0)),
+    ("indexedReduce", 4, Specifications(0, 0)),
+    ("aggregates", 3, Specifications(0, 0)),
+    ("positions", 3, Specifications(0, 0)),
+    ("indexedSelection", 4, Specifications(0, 0)),
+    ("ledger", 2, Specifications(1, 0)),
+    ("reduce", 4, Specifications(0, 0)),
+    ("initial", 6, Specifications(0, 0)),
+    ("signed", 2, Specifications(0, 0)),
+    ("ratios", 4, Specifications(0, 0)),
+    ("conversion", 4, Specifications(2, 1)),
+    ("integral", 4, Specifications(2, 0)),
+    ("math", 5, Specifications(0, 0)),
+    ("discriminatedFault", 2, Violations(2)),
+    ("loss", 5, Violations(5)),
+    ("overflow", 2, Violations(2)),
+    ("evaluation", 5, Violations(5)),
+    ("rounding", 4, Violations(4)),
+    ("invalid", 2, Violations(2)),
+    ("broken", 4, Violations(3)),
+    ("callFault", 4, Violations(3)),
+    ("inlineFaults", 4, Violations(4)),
+    ("reduceFaults", 4, Violations(4)),
+    ("indexedReduceFaults", 4, Violations(4)),
+    ("positionFaults", 4, Violations(4)),
+    ("indexFault", 2, Violations(2)),
+    ("loopStepFaults", 3, Violations(3)),
+    ("capturedLoopFaults", 4, Violations(4)),
+    ("positionLoopFaults", 4, Violations(4)),
+    ("whileFaults", 4, Violations(4)),
+    ("earlyFaults", 4, Violations(4)),
+    ("textLimit", 7, Violations(7)),
+];
+pub(super) const EFFECTS: &[(&str, usize, usize)] = &[
+    ("state/update", 1, 0),
+    ("state/counter", 3, 0),
+    ("state/transfer", 1, 0),
+    ("state/broken", 1, 1),
+    ("state/errors", 3, 3),
+    ("objects/transfer", 1, 0),
+    ("objects/aliasBug", 1, 1),
+];
+pub(super) const PROJECTS: &[(&str, bool)] = &[("main", true), ("broken", false)];
+
+pub(super) fn runtime(name: &str) -> bool {
+    matches!(
+        name,
+        "runtime/quality"
+            | "direct"
+            | "program"
+            | "unique"
+            | "valid"
+            | "invalid"
+            | "broken"
+            | "division"
+            | "callFault"
+            | "nullish"
+            | "math"
+            | "integral"
+            | "arithmetic"
+            | "signed"
+            | "rounding"
+            | "loss"
+            | "guards"
+            | "calls"
+            | "literals"
+            | "ratios"
+            | "text"
+            | "codePoint"
+            | "stepValues"
+            | "stepValueFaults"
+            | "localSteps"
+            | "localStepFaults"
+            | "localWrites"
+            | "localWriteFaults"
+            | "sequence"
+            | "sequenceFaults"
+            | "assertions"
+            | "assertionFaults"
+            | "bitwise"
+            | "bitwiseNumber"
+            | "bitwiseFaults"
+            | "textOptional"
+            | "textOptionalFaults"
+            | "flow"
+            | "truth"
+            | "presence"
+            | "quoted"
+            | "textTemplate"
+            | "textUnit"
+            | "textBoundary"
+            | "textSearch"
+            | "lastIndex"
+            | "lastIndexFaults"
+    )
+}
+
+// A refusal by the pure translator may now be handled by a dedicated model.
+pub(super) const UNSUPPORTED: &[(&str, &str)] = &[];
+
+#[cfg(test)]
+pub(super) const PURE_BOUNDARIES: &[(&str, &str)] = &[
+    ("finally", "use: expected return, found TryStatement"),
+    ("accessor", "statement 1: unsupported ClassDeclaration"),
+    ("assign", "use: expected a single method argument"),
+    (
+        "asyncGenerator",
+        "statement 1: expected a plain or exported function",
+    ),
+    (
+        "await",
+        "statement 1: expected a plain or exported function",
+    ),
+    ("closure", "use: unsupported expression ArrowFunction"),
+    ("destructuring", "use: missing or unsupported syntax"),
+    (
+        "generator",
+        "statement 1: expected a plain or exported function",
+    ),
+    ("inheritance", "statement 1: unsupported ClassDeclaration"),
+    ("promise", "use: unknown generic type Promise"),
+    (
+        "prototype",
+        "use: unsupported expression ObjectLiteralExpression",
+    ),
+    ("proxy", "use: unsupported expression NewExpression"),
+];
+
+pub(super) const PROBES: &[&str] = &[
+    "ambient.d.ts",
+    "annotations.js",
+    "classes.ts",
+    "components.jsx",
+    "expressions.js",
+    "modules.ts",
+    "resources.ts",
+    "statements.js",
+    "types.ts",
+    "views.tsx",
+];
+
+pub(super) const EXECUTABLE: &[(&str, &str, usize, usize)] = &[
+    ("check", "Execute", 18204, 2362),
+    ("strings", "Execute", 39098, 0),
+    ("expressions", "Execute", 17939, 0),
+    ("optional", "Execute", 14966, 0),
+    ("lexical-edges", "Execute", 2045, 90),
+    ("classes", "ClassCases", 16, 0),
+    ("promises", "PromiseCases", 17, 0),
+    ("generators", "GeneratorCases", 5832, 0),
+    (
+        "async-generator-yields",
+        "AsyncGeneratorYieldCases",
+        17532,
+        0,
+    ),
+    ("generator-yields", "GeneratorYieldCases", 14640, 0),
+    ("combinators", "PromiseCombinatorCases", 22, 0),
+    ("combinator-source", "CombinatorSourceCases", 119, 0),
+    ("async-generators", "AsyncGeneratorCases", 6987, 0),
+    ("objects", "ObjectCases", 2331, 0),
+    ("define", "DefineCases", 15360, 0),
+    ("delete", "DeleteCases", 8568, 0),
+    ("collections", "CollectionCases", 5775, 0),
+    // Total observations, including independently checked known differences.
+    ("spread-order", "SpreadOrderCases", 9, 0),
+    ("async-functions", "AsyncFunctionCases", 32, 0),
+    ("async-chains", "AsyncChainCases", 168, 0),
+    ("delegation", "DelegationCases", 6640, 0),
+    ("assign-spec", "AssignSpecCases", 12682, 0),
+    ("bitwise", "Execute", 9811, 0),
+    ("blocks", "BlockCases", 693, 0),
+    ("decorators", "DecoratorCases", 128, 0),
+    ("promise-adoptions", "PromiseAdoptionCases", 128, 0),
+    ("array-decisions", "ArrayDecisionCases", 2640, 0),
+    ("regexp-boundary", "RegExpBoundaryCases", 36, 0),
+    ("regexp-index", "RegExpIndexCases", 33768, 0),
+    ("regexp", "RegExpCases", 60750, 0),
+    ("graphs", "GraphCases", 12546, 0),
+    ("disposable-stacks", "DisposableStackCases", 192, 0),
+    ("async-array-fold", "AsyncArrayFoldCases", 234, 0),
+    ("async-using", "AsyncUsingCases", 320, 0),
+    ("async-iteration", "AsyncIterationCases", 128, 0),
+    ("thenables", "ThenableCases", 128, 0),
+    ("scripts", "ScriptCases", 4024, 0),
+    ("visibility", "VisibilityCases", 3378, 0),
+    ("setters", "SetterCases", 4178, 0),
+    ("receivers", "ReceiverCases", 3949, 0),
+    ("factory", "FactoryCases", 7150, 0),
+    ("array-range", "ArrayRangeCases", 32380, 0),
+    ("array-splice", "ArraySpliceCases", 30023, 0),
+    ("array-stack", "ArrayStackCases", 10242, 0),
+    ("resources", "ResourceCases", 224, 0),
+    ("computed", "ComputedCases", 2546, 0),
+    ("closure-construct", "ClosureConstructCases", 128, 0),
+    ("array-sort", "ArraySortCases", 8750, 0),
+    ("constructors", "ConstructorCases", 4690, 0),
+    ("async-contracts", "AsyncContractCases", 1176, 0),
+    ("local", "LocalCases", 7176, 0),
+    ("generator-returns", "GeneratorReturnCases", 1296, 0),
+    ("array-foreach", "ArrayForEachCases", 20160, 0),
+    ("array-traversal", "ArrayTraversalCases", 22500, 0),
+    ("array-sparse", "ArraySparseCases", 20640, 0),
+    ("array-indexed", "ArrayIndexedCases", 9625, 0),
+    ("closures", "ClosureCases", 192, 0),
+    ("static-spec", "StaticSpecCases", 6517, 0),
+    ("prototype-spec", "PrototypeSpecCases", 16392, 0),
+    ("array-search", "ArraySearchCases", 16750, 0),
+    (
+        "async-generator-consumers",
+        "AsyncGeneratorConsumerCases",
+        168,
+        0,
+    ),
+    ("array-methods", "ArrayMethodsCases", 8875, 0),
+    ("array-read", "ArrayReadCases", 15596, 0),
+    ("proxies-spec", "ProxySpecCases", 5130, 0),
+    ("classes-spec", "ClassSpecCases", 896, 0),
+    ("classes-read", "ClassReadCases", 209, 0),
+    ("proxies", "ProxyCases", 16000, 0),
+    ("promise-chains", "PromiseSourceCases", 90, 0),
+    ("destructuring", "DestructuringCases", 5180, 0),
+    ("loops", "LoopCases", 3770, 0),
+    ("for-of", "ForOfCases", 13362, 0),
+    ("for-in", "ForInCases", 1920, 0),
+    // The async-from-sync comparison validates every case and reports exact
+    // known engine differences separately. Here 53 is the total, not matches.
+    ("for-await", "ForAwaitCases", 53, 0),
+    ("async-array-find", "AsyncArrayFindCases", 528, 0),
+    ("delegate-source", "DelegateSourceCases", 15309, 0),
+];

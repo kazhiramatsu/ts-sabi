@@ -1,0 +1,35 @@
+# Optional JavaScript differential check
+
+From the repository root, build the compiler and verifier and run the registered differential suites.
+
+```sh
+cargo build --locked --release -j 2 -p tsc-rs-cli -p tsc-rs-verify
+export LEAN_NUM_THREADS=2
+target/release/ts-verify --harness --node --json > target/node-comparison.json
+target/release/ts-verify --harness --node --strict --json > target/node-strict.json
+target/release/ts-verify --harness --node --case for-await --case spread-order --json
+```
+
+The catalog covers primitive calculations, UTF-16 strings, optional chains, templates, lexical boundaries, loops, properties, classes, proxies, promises, iterators and generators. Each suite uses fixed inputs or a fixed generator. Run only in a trusted checkout. Regular verification and `--batch` never send a submitted program to Node.
+
+The [KPI report](../harness/README.ja.md) separates exact model comparisons (`node_matches`), known differences (`node_differences`), syntax rejected by both sides (`node_syntax_rejections`) and unsupported inputs (`node_unsupported`). Some suites compare contract judgments or event traces. These finite observations do not add to proved contracts. All suites reject unexpected observations. In addition, `--strict` returns nonzero for any remaining known difference. See [async iterator cleanup](for-await.md) and [spread getter order](spread-order.md) for complete reproductions.
+
+## Checking effects and completion order
+
+Run a subset with `--harness --node --case receivers --case factory --case blocks --case resources`. [receivers](receivers.mjs) checks proxy receiver identity, private getters and prototype traps. [factory](factory.mjs) observes object histories. [blocks](blocks.mjs) checks which completion survives cleanup. [resources](resources.mjs) records disposal, nested errors, and promise turns using a runtime that supports explicit resource management. The array suites include [changes during iteration](array-foreach.mjs), [stable sorting](array-sort.mjs) and [stack operations](array-stack.mjs). Each runner reports its finite test count separately from the corresponding universal proofs.
+
+[graphs](graphs.mjs) checks object and array identity, initial and final heaps, detached references, descriptors, key order and return values. [async-iteration](async-iteration.mjs) covers early exits from a single iterator pull. [async-using](async-using.mjs) adds disposal before close, the pending state between jobs and suppressed errors. Run these with `--harness --node --case graphs --case async-iteration --case async-using`.
+
+[async-array-fold](async-array-fold.mjs) checks the return value, predicate and timing of iterator steps and fulfillment with both plain arrays and instrumented iterators. [disposable-stacks](disposable-stacks.mjs) exercises synchronous and asynchronous disposal, transfer and errors.
+
+[array-decisions](array-decisions.mjs) replays callback witnesses and checks additional arrays. [regexp](regexp.mjs) compares Boolean results and shortest counterexamples using UTF-16 code units, including lone surrogates. These runtime observations supplement the Lean proofs.
+
+## Primitive expression suite
+
+For the standalone primitive suite, run `node proofs/differential/check.mjs` with Node.js and the Lean toolchain pinned in [lean-toolchain](../lean-toolchain). It takes no arguments and needs no package installation beyond those tools.
+
+The script compiles the required Lean modules from this checkout into a temporary directory. Node executes only fixed, locally generated test functions in strict mode. [Execute.lean](Execute.lean) reads those same functions as data, then compares the small-step interpreter at its computed cost bound with the compositional evaluator. A different value, exception, rejected program or exhausted bound fails the check. Known unsupported coercions, such as mixed BigInt and Number comparisons, are counted separately. Numeric results distinguish signed zeros and preserve binary64 bits except for NaN payloads. String results preserve UTF-16 code units.
+
+The 20,566 distinct cases cover arithmetic, precedence, short-circuiting, lexical scope and evaluation order when two subexpressions throw different errors. The test is finite and does not prove engine conformance. Node.js and this script are outside the proof checker.
+
+[ESMeta's interpreter](https://github.com/es-meta/esmeta/blob/8a9c0f22685fc6a9e121946c0d95a1b5486da2f2/src/main/scala/esmeta/interpreter/Interpreter.scala#L588-L698) is a useful reference for separating specification operations from language operators. Its [IR modulo](https://github.com/es-meta/esmeta/blob/8a9c0f22685fc6a9e121946c0d95a1b5486da2f2/src/main/scala/esmeta/interpreter/package.scala#L13-L19) differs from JavaScript [BigInt remainder](https://tc39.es/ecma262/2025/multipage/ecmascript-data-types-and-values.html#sec-numeric-types-bigint-remainder) for inputs such as `-7n % 3n`. The latter returns `-1n`. [EvaluateCall](https://tc39.es/ecma262/2025/multipage/ecmascript-language-expressions.html#sec-evaluatecall) specifies when argument evaluation can throw. No ESMeta installation is needed.

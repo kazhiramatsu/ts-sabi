@@ -1,0 +1,181 @@
+//! A proposal contains only two Boolean results and individual UTF-16
+//! units. The verified search proves minimal length even for a lone
+//! surrogate, so no round trip through Rust's Unicode scalar type is used.
+use super::{natural, Feature, Proposal, Result};
+use crate::proof::samples::display_text;
+use std::fmt::Write;
+
+const PROBE: &str = r#"  let f := regexp_file
+  match f.findExact with
+  | none => IO.println "none"
+  | some xs =>
+    IO.println (String.intercalate " " ([toString (f.returned xs), toString (f.wanted xs)] ++
+      xs.map (fun (u : UInt16) => toString u.toNat)))"#;
+
+#[derive(Debug, PartialEq, Eq)]
+struct Witness {
+    input: Vec<u16>,
+    returned: bool,
+    wanted: bool,
+}
+
+fn parse(answer: &str) -> Result<Option<Witness>> {
+    let mut fields = answer.split_ascii_whitespace();
+    let (returned, wanted) = match (fields.next(), fields.next()) {
+        (Some("none"), None) => return Ok(None),
+        (Some("true"), Some("false")) => (true, false),
+        (Some("false"), Some("true")) => (false, true),
+        _ => return Err("invalid regexp observation".into()),
+    };
+    let input = fields
+        .map(|v| {
+            if !natural(v) {
+                return Err("expected a decimal UTF-16 unit".into());
+            }
+            Ok(v.parse::<u16>()?)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Some(Witness {
+        input,
+        returned,
+        wanted,
+    }))
+}
+
+pub(super) fn verify(
+    proposal: &Proposal<'_>,
+    name: &str,
+    code: &mut String,
+    audits: &mut Vec<String>,
+) -> Result<(String, usize)> {
+    writeln!(code, "\nopen ECMA.RegExp")?;
+    if let Some(Witness {
+        input,
+        returned,
+        wanted,
+    }) = parse(&proposal.run(PROBE)?)?
+    {
+        writeln!(code,"
+def regexp_units : JSText.Units := {input:?}
+
+theorem regexp_witness : ShortestFailure sourceText emittedText regexp_file regexp_units :=
+  exact_failure (Option.some_get regexp_read).symm (by decide +kernel)
+
+theorem regexp_output :
+    regexp_file.returned regexp_units = {returned} ∧ regexp_file.wanted regexp_units = {wanted} := by
+  decide +kernel
+
+theorem regexp_program : ¬ ProgramCorrect sourceText emittedText := regexp_witness.refutes")?;
+        audits.extend(["regexp_witness".into(), "regexp_output".into()]);
+        return Ok((format!("{name}: counterexample ({}), returned {returned}, expected {wanted}, postcondition false",display_text(&input)),1));
+    }
+    writeln!(
+        code,
+        "
+theorem regexp_program : ProgramCorrect sourceText emittedText :=
+  proved_all (Option.some_get regexp_read).symm (by decide +kernel)"
+    )?;
+    Ok((format!("{name}: {}", Feature::RegExp.note()), 0))
+}
+
+pub(super) fn index(
+    source: &str,
+    name: &str,
+    code: &mut String,
+    audits: &mut Vec<String>,
+) -> Result<(String, usize)> {
+    writeln!(
+        code,
+        "
+open ECMA.RegExp.Index
+
+theorem regexp_index_execution (xs : JSText.Units) (start : JSNumber) :
+    (readTS sourceText).map (fun source => source.execute xs start) =
+    (readJS emittedText).map (fun target => target.execute xs start) :=
+  regexp_index_pair.execution xs start
+
+open ECMA.Objects in
+theorem regexp_index_heap (xs : JSText.Units) (start : JSNumber)
+    (s : Heap) (x : Ref) (hooks : Hooks)
+    (initial : (s x).own ECMA.RegExp.Index.indexKey =
+      some (ECMA.RegExp.Index.Cell.descriptor ⟨start,true⟩)) :
+    ∃ final b events,
+      regexp_index_file.matcher.invokeMany hooks x xs regexp_index_file.moreCalls s =
+        some ⟨final, .ok b, events⟩ ∧
+      (regexp_index_file.execute xs start).result = .ok b ∧
+      events.length = regexp_index_file.moreCalls + 1 ∧
+      ordinaryGet hooks 1 x ECMA.RegExp.Index.indexKey (.ref x) final =
+        some ⟨final,.ok (.prim (.num (regexp_index_file.returned xs start))),[]⟩ ∧
+      (∀ y, y ≠ x → final y = s y) ∧
+      (∀ k, k ≠ ECMA.RegExp.Index.indexKey → (final x).own k = (s x).own k) :=
+  regexp_index_pair.heap xs start s x hooks initial"
+    )?;
+    audits.extend(["regexp_index_execution".into(), "regexp_index_heap".into()]);
+    if super::inspect::strict_index_bound(source)? {
+        writeln!(
+            code,
+            "
+theorem regexp_index_witness :
+    ShortestFailure sourceText emittedText regexp_index_file [] (.ord 0) :=
+  exact_failure (Option.some_get regexp_index_read).symm (by decide +kernel)
+
+theorem regexp_index_output : regexp_index_file.returned [] (.ord 0) = .ord 0 :=
+  regexp_index_witness.returned
+
+theorem regexp_index_program : ¬ ProgramCorrect sourceText emittedText :=
+  regexp_index_witness.refutes"
+        )?;
+        audits.extend(["regexp_index_witness".into(), "regexp_index_output".into()]);
+        return Ok((
+            format!("{name}: counterexample (\"\", 0), returned 0, postcondition false"),
+            1,
+        ));
+    }
+    writeln!(
+        code,
+        "
+theorem regexp_index_program : ProgramCorrect sourceText emittedText :=
+  proved_all (Option.some_get regexp_index_read).symm (by decide +kernel)
+
+open ECMA.Objects in
+theorem regexp_index_heap_post (xs : JSText.Units) (legal : JSText.Valid xs)
+    (start : JSNumber) (num : start.Valid) (s : Heap) (x : Ref) (hooks : Hooks)
+    (initial : (s x).own ECMA.RegExp.Index.indexKey =
+      some (ECMA.RegExp.Index.Cell.descriptor ⟨start,true⟩)) :
+    ∃ final b events out,
+      regexp_index_file.matcher.invokeMany hooks x xs regexp_index_file.moreCalls s =
+        some ⟨final,.ok b,events⟩ ∧
+      ordinaryGet hooks 1 x ECMA.RegExp.Index.indexKey (.ref x) final =
+        some ⟨final,.ok (.prim (.num out)),[]⟩ ∧
+      regexp_index_file.post xs out = true ∧ events.length = regexp_index_file.moreCalls + 1 ∧
+      (∀ y, y ≠ x → final y = s y) ∧
+      (∀ k, k ≠ ECMA.RegExp.Index.indexKey → (final x).own k = (s x).own k) :=
+  regexp_index_pair.heap_post regexp_index_program xs legal start num s x hooks initial"
+    )?;
+    audits.push("regexp_index_heap_post".into());
+    Ok((format!("{name}: {}", Feature::RegExpIndex.note()), 0))
+}
+
+#[test]
+fn only_utf16_units_and_opposite_results_enter_the_certificate() -> Result<()> {
+    assert_eq!(parse("true false")?.unwrap().input, Vec::<u16>::new());
+    assert_eq!(parse("false true 55357")?.unwrap().input, [0xd83d]);
+    assert_eq!(parse("true false 0 65535")?.unwrap().input, [0, u16::MAX]);
+    assert_eq!(parse("none")?, None);
+    for s in [
+        "",
+        "none 0",
+        "true true",
+        "false false 1",
+        "true",
+        "true false -1",
+        "true false +1",
+        "false true 01",
+        "true false 65536",
+        "false true 97]",
+        "true false 99\n#eval",
+    ] {
+        assert!(parse(s).is_err(), "{s}");
+    }
+    Ok(())
+}

@@ -16,6 +16,8 @@ preserved at tag `v1-final`.
   mappers, the language server, the API server and the Rust API.
 - [compatibility.md](compatibility.md): how tsc-rs is checked against `tsgo`
   (conformance, real projects, the language server), and its limitations.
+- [Lean verification](../proofs/README.md) of whole-file contracts and
+  user-defined type predicates, with differential checks against both compilers.
 - [performance.md](performance.md): the measured compile times, memory use
   and output comparisons on real projects against `tsgo` (TypeScript 7.1);
   [performance-6.0.3.md](performance-6.0.3.md): the earlier measurement of
