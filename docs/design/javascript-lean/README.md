@@ -1,6 +1,6 @@
 # JavaScript の実行を Lean で証明する
 
-独立プロジェクト向け初期設計案 v0.1 · 2026-12-27 · [意味論](semantics.md) · [JSCert との対応](jscert.md) · [ハーネス](harness.md) · [KPI](kpi.md) · [CI](ci.md)
+[次のセッションで始める](START-HERE.md) · 独立プロジェクト向け初期設計案 v0.1 · 2026-12-27 · [意味論](semantics.md) · [JSCert との対応](jscert.md) · [ハーネス](harness.md) · [KPI](kpi.md) · [CI](ci.md)
 
 最初に答える問いは、**与えられた JavaScript 関数は、仕様が許す全入力で、外部状態に触れず、指定した結果を返すか**。対象を厳格モードの小さな純粋関数から広げる。定理が扱う入力領域、正常終了と例外、誰がソースを解釈したかを証明書ごとに明記する。
 
