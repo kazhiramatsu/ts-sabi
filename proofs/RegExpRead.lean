@@ -67,7 +67,7 @@ def testCall (arg : Ident) (raw : List Nat) : Option (Query × List Nat) := do
   let after ← keyword "test" (← punct 46 tail)
   let (name, more) ← word (← punct 40 after)
   _root_.guard (name == arg)
-  return (⟨p,false,flags.unicode,flags.multiline⟩, ← punct 41 more)
+  return (⟨p,false,flags.unicode,flags.multiline,flags.projectWord⟩, ← punct 41 more)
 
 def readQuery (arg : Ident) : Nat → List Nat → Option (Query × List Nat)
   | 0, _ => none

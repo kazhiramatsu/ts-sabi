@@ -28,7 +28,7 @@ example : readJS (moduleJS "/a/.test(s)" "y === /a/.test(y)") = none := by decid
 example : readJS (moduleJS "/a/.test(s)" "\ny === /a/.test(s)") = none := by decide +kernel
 
 example :
-    ["/a/g", "/a/y", "/a/i", "/a/mm", "/a/d", "/a/uu", "/a/v", "/a/ss",
+    ["/a/g", "/a/y", "/a/ii", "/a/mm", "/a/d", "/a/uu", "/a/v", "/a/ss",
      "/(?=a)+/", "/(?<!b){3}a/", "/(a)\\1/", "/\\b+/", "/\\p{L}/u",
      "/[a-\\d]/", "/[z-a]/", "/[/", "/(a/", "/a)/", "/a{3,1}/", "/a{1,x}/",
      "/a{500000000}/", "/a**/", "/^+/", "/\\012/", "/\\xQ0/", "/\\u{1F600}/",

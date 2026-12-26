@@ -238,6 +238,48 @@ add("/(?<=((a)|(b))+)c/", "/[ab]c/");
 add("/(?:a|(b))(?<=b)c/", "/bc/");
 add("/(?<=a)b(?<=b)c/", "/abc/");
 
+// Legacy case matching cannot map a non-ASCII character to ASCII. With
+// /iu only U+017F and U+212A extend ASCII letter and word classes.
+add("/^ab+$/i", "/^[Aa][bB]+$/");
+add("/^[a-z]+$/iu", "/^[a-zA-ZſK]+$/u");
+add("/\\b/iu", "/[a-zA-ZſK_0-9]/u");
+add("/s/i", "/s/iu", 1);
+add("/k/iu", "/k/i", 1);
+add("/K/i", "/\\u212a/");
+add("/ſ/i", "/\\u017f/");
+add("/K/iu", "/[kKK]/u");
+add("/ſ/ui", "/[Ssſ]/u");
+add("/[A-Z]/i", "/[a-zA-Z]/");
+add("/[a-z]/i", "/[a-zA-Z]/");
+add("/[B-Z]/ui", "/[b-zB-ZſK]/u");
+add("/[A-z]/ui", "/[A-zſK]/u");
+add("/[V-f]/i", "/[A-FV-fv-z]/");
+add("/[a-k]/iu", "/[A-Ka-kK]/u");
+add("/[^A-Z]/iu", "/[^a-zA-ZſK]/u");
+add("/[\\w]/iu", "/[a-zA-ZſK_0-9]/u");
+add("/\\w/i", "/\\w/iu", 1);
+add("/\\W/iu", "/[^a-zA-ZſK_0-9]/u");
+add("/[^\\W]/iu", "/\\w/iu");
+add("/[\\Wk]/iu", "/[^a-jl-zA-JL-Zſ_0-9]/u");
+add("/^\\bs\\b$/iu", "/^[sSſ]$/u");
+add("/s\\Bk/iu", "/[Ssſ][kKK]/u");
+add("/^\\B.$/iu", "/^[^a-zA-ZſK_0-9\\n\\r\\u2028\\u2029]$/u");
+add("/(?<=s)k/iu", "/[Ssſ][kKK]/u");
+add("/s(?=k)/iu", "/[Ssſ][kKK]/u");
+add("/^k$/ium", "/^[kKK]$/um");
+add("/\\s/ui", "/\\s/u");
+add("/\\S/ui", "/\\S/u");
+add("/\\d/ui", "/\\d/u");
+add("/./ius", "/./su");
+add("/./i", "/./");
+add("/[😀-🙏]/iu", "/[😀-🙏]/u");
+add("/\\uD800/ui", "/\\uD800/u");
+add("/\\x4b/iu", "/[kKK]/u");
+add("/\\u{17f}/iu", "/[Ssſ]/u");
+add("/^I$/ui", "/^[Ii]$/u");
+add("/^ss$/ui", "/^[sSſ][sSſ]$/u");
+add("/^ss$/ui", "/^ss$/i", 2);
+
 const inputs = [[]];
 for (const n of [0, 1, 7, 8, 9, 10, 11, 12, 13, 14, 26, 32, 33, 36, 45, 46, 47, 48, 49, 57,
     58, 64, 65, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 120, 121, 122, 123, 133, 160, 0x1680,
@@ -273,7 +315,7 @@ for (const s of ["cat", "cats", "acat", "a cat!", "!cat", "acatb", "_cat_", "_a"
 
 for (const s of ["abc", "abc ", "abcx", "a b", "abcc", "abx", "aab", "xay", "12_3", "1a2", "xyz", "foobar"])
   inputs.push(Array.from({ length: s.length }, (_, i) => s.charCodeAt(i)));
-for (const s of ["bc", "abcd", "aac", "aabc", "ababc", "😀x", "x😀x", "a\nb", "\naaab\n"])
+for (const s of ["A", "AB", "Abb", "B", "s", "S", "ſ", "k", "K", "K", "ſK", "SK", "😀ſK", "ſ\nK", "ı", "İ", "I", "ß", "ẞ", "ſſ", "bc", "abcd", "aac", "aabc", "ababc", "😀x", "x😀x", "a\nb", "\naaab\n"])
   inputs.push(Array.from({ length: s.length }, (_, i) => s.charCodeAt(i)));
 const dir = mkdtempSync(join(tmpdir(), "ts-verify-regexp-"));
 try {

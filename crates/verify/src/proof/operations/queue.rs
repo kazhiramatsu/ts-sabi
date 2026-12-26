@@ -118,15 +118,37 @@ theorem {prefix}_program : ¬ {ns}.ProgramCorrect sourceText emittedText :=
             1,
         ));
     }
+    // Prefer definitional equality on simple queues. A symbolic branch
+    // can block the next resume, so keep reducing after each case split.
+    let reductions = format!(
+        "Source.letters, Numeral.digit, {ns}.File.output, {ns}.File.required, {ns}.File.inputs,
+        {ns}.environment, {ns}.Call.eval, {ns}.Claim.eval, {ns}.decode, {ns}.readValue,
+        ECMA.Generators.drive, ECMA.Generators.resume, ECMA.Generators.enter,
+        ECMA.Generators.advance, ECMA.Generators.Segment.step, ECMA.Generators.Batch.push,
+        ECMA.Generators.Exit.reply, ECMA.Generators.closed, ECMA.Generators.File.start,
+        ECMA.Generators.Code.body, ECMA.Generators.Operand.eval, ECMA.Generators.Arithmetic.eval,
+        ECMA.Generators.Body.yield, ECMA.Generators.Body.done, ECMA.Generators.Body.ret,
+        ECMA.Generators.Body.raise, ECMA.Generators.Body.branch, ECMA.Generators.Body.followedBy,
+        ECMA.Generators.Body.tryFinally, ECMA.Generators.Body.restore, ECMA.Generators.Body.bindExit,
+        ECMA.Objects.Val.big, ECMA.Objects.Val.undef, ECMA.Objects.Val.truth, ECMA.truthy,
+        ECMA.AsyncFunctions.Arithmetic.eval, Source.Item.named, Option.any, ECMA.Effect.put,
+        List.mapM_cons"
+    );
     writeln!(
         code,
         "
+set_option linter.unusedSimpArgs false in
 theorem {prefix}_program : {ns}.ProgramCorrect sourceText emittedText := by
   apply {ns}.verify
   · rfl'
   · intro x
     rw [{ns}.File.judge,decide_eq_true_eq]
-    rfl'"
+    first
+    | rfl'
+    | simp [{reductions}]
+      all_goals
+        repeat' (split <;> simp [*, {reductions}])
+      all_goals grind"
     )?;
     Ok((format!("{name}: {}", feature.note()), 0))
 }

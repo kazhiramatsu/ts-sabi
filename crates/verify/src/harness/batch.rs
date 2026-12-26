@@ -6,7 +6,7 @@ use crate::{
     program::{self, stateful, Program},
     project::Project,
     proof::{self, effects, Model, Summary},
-    read_ts, Mode, Result, USAGE,
+    Mode, Result, USAGE,
 };
 use serde_json::{json, Value};
 use std::{
@@ -85,14 +85,23 @@ enum Input {
 
 impl Input {
     // Retain this exact snapshot for emission and for both Lean readers. Never
-    // run user JavaScript and never route according to the input filename.
+    // run user JavaScript. The extension selects the language, then the
+    // declarations and contracts determine which proof is appropriate.
     fn read(path: &Path, opts: &Options) -> Result<Self> {
         if opts.project {
             let project = Project::load(path)?;
             let program = project.translate()?;
             return Ok(Self::Project(project, Box::new(program)));
         }
-        let source = read_ts(path)?;
+        let language = crate::Language::from_path(path)?;
+        let source = language.read(path)?;
+        if language == crate::Language::Tsx {
+            if opts.mode != Mode::Source || opts.runtime {
+                return Err("requested proof requires a direct TypeScript program".into());
+            }
+            let exports = Feature::Jsx.inspect(&source)?;
+            return Ok(Self::Operation(source, Feature::Jsx, exports));
+        }
         let file = program::parse_checked(&source)?;
         let reason = match program::translate_file(&file, &source) {
             Ok(program) => {
@@ -171,8 +180,12 @@ impl Input {
         };
         // emit_checked runs the strict compiler with noEmitOnError, isolates
         // type roots, checks the snapshot again and validates the JS syntax.
-        fs::write(work.join("input.ts"), source)?;
-        let js = javascript::emit_checked(work, source)?;
+        let language = match self {
+            Self::Operation(_, feature, _) => feature.language(),
+            _ => crate::Language::Ts,
+        };
+        fs::write(work.join(language.snapshot()), source)?;
+        let js = javascript::emit_language(work, source, language)?;
         if let Self::Direct(_, p, callback) = self {
             // The specialized path can prove equivalence via reachable
             // states or produce a shortest witness. Retain general contracts
@@ -535,7 +548,7 @@ mod tests {
                     _,
                 ) = case.suite
                 {
-                    let source = read_ts(&path)?;
+                    let source = crate::read_ts(&path)?;
                     let file = program::parse_checked(&source)?;
                     assert_eq!(
                         Feature::contract(&file).map(|(f, _)| f),
@@ -601,6 +614,7 @@ mod tests {
     fn extra_requirements_never_fall_back_to_a_different_proof() -> Result<()> {
         for flag in ["--require-ecma", "--require-unique", "--require-total-spec"] {
             let opts = Options::parse(&[flag.into(), "f.ts".into()])?;
+            assert!(Input::read(&ROOT.join("proofs/jsx/render.tsx"), &opts).is_err());
             for id in [
                 "state/update",
                 "control/for",

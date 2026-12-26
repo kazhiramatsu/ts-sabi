@@ -618,7 +618,16 @@ impl Lower<'_> {
             K::StringLiteral | K::NoSubstitutionTemplateLiteral => {
                 Ok(Term::ret(Text, self.quoted(required(id)?)?))
             }
-            K::TemplateExpression => self.template(required(id)?, env),
+            K::TemplateExpression => self.template(required(id)?, env, false),
+            K::TaggedTemplateExpression => {
+                // Token collection has checked the tag and the binding of String.
+                let tag = required(n.as_tagged_template_expression())?;
+                let literal = required(tag.template)?;
+                if a.node(literal).kind == K::NoSubstitutionTemplateLiteral {
+                    return Ok(Term::ret(Text, self.quoted(literal)?));
+                }
+                self.template(literal, env, true)
+            }
             K::NumericLiteral => self.number(required(id)?),
             K::BigIntLiteral => Ok(Term::ret(Big, self.big_literal(required(id)?)?)),
             K::TrueKeyword | K::FalseKeyword => {
@@ -1069,7 +1078,19 @@ impl Lower<'_> {
 }
 
 pub(super) fn parse_checked(source: &str) -> Result<tsc_syntax::SourceFile> {
-    let file = parse_source_file("input.ts", source, ParseOptions::default(), None);
+    parse_language(source, crate::Language::Ts)
+}
+
+pub(super) fn parse_language(
+    source: &str,
+    language: crate::Language,
+) -> Result<tsc_syntax::SourceFile> {
+    let filename = language.snapshot();
+    let options = ParseOptions {
+        script_kind: tsc_syntax::ScriptKind::ensure_from_file_name(filename),
+        ..ParseOptions::default()
+    };
+    let file = parse_source_file(filename, source, options, None);
     if !file.parse_diagnostics.is_empty() {
         return Err("parse error".into());
     }

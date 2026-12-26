@@ -58,6 +58,54 @@ fn compiler() -> PathBuf {
     ROOT.join("target/release/tsc-rs")
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Language {
+    Ts,
+    Tsx,
+}
+
+impl Language {
+    fn from_path(path: &Path) -> Result<Self> {
+        match path.extension().and_then(|ext| ext.to_str()) {
+            Some("ts") if !path.to_string_lossy().ends_with(".d.ts") => Ok(Self::Ts),
+            Some("tsx") if !path.to_string_lossy().ends_with(".d.tsx") => Ok(Self::Tsx),
+            _ => Err("expected a .ts or .tsx implementation file".into()),
+        }
+    }
+
+    fn snapshot(self) -> &'static str {
+        match self {
+            Self::Ts => "input.ts",
+            Self::Tsx => "input.tsx",
+        }
+    }
+
+    fn flags(self) -> &'static [&'static str] {
+        match self {
+            Self::Ts => &[],
+            Self::Tsx => &[
+                "--jsx",
+                "react",
+                "--jsxFactory",
+                "h",
+                "--jsxFragmentFactory",
+                "Fragment",
+            ],
+        }
+    }
+
+    fn read(self, path: &Path) -> Result<String> {
+        if Self::from_path(path).ok() != Some(self) {
+            return Err(match self {
+                Self::Ts => "expected a .ts implementation file",
+                Self::Tsx => "expected a .tsx implementation file",
+            }
+            .into());
+        }
+        Ok(fs::read_to_string(path)?)
+    }
+}
+
 fn tsc(binary: &Path, source: &Path) -> Result<Output> {
     Command::new(binary)
         .current_dir(source.parent().unwrap())
@@ -79,6 +127,11 @@ fn tsc(binary: &Path, source: &Path) -> Result<Output> {
             "--moduleDetection",
             "force",
         ])
+        .args(if source.extension().is_some_and(|x| x == "tsx") {
+            Language::Tsx.flags()
+        } else {
+            &[]
+        })
         .arg(source.file_name().unwrap())
         .output()
         .map_err(|e| format!("cannot run {}: {e}", binary.display()).into())
@@ -112,10 +165,7 @@ impl Mode {
 }
 
 fn read_ts(path: &Path) -> Result<String> {
-    if path.extension().is_none_or(|ext| ext != "ts") || path.to_string_lossy().ends_with(".d.ts") {
-        return Err("expected a .ts implementation file".into());
-    }
-    Ok(fs::read_to_string(path)?)
+    Language::Ts.read(path)
 }
 
 fn read_program(path: &Path, work: &Path, filename: &str) -> Result<(String, program::Program)> {
@@ -464,10 +514,14 @@ fn verify_execution(args: &[std::ffi::OsString], execution: Execution) -> Result
         }
     }
     let path = Path::new(path);
-    let source = read_ts(path)?;
+    let language = match &execution {
+        Execution::Operation(feature) => feature.language(),
+        _ => Language::Ts,
+    };
+    let source = language.read(path)?;
     let temp = tempfile::tempdir()?;
     let work = temp.path().canonicalize()?;
-    fs::write(work.join("input.ts"), &source)?;
+    fs::write(work.join(language.snapshot()), &source)?;
     let format = proof::Model::Standalone;
     let (js, report, scope, note) = if let Execution::Operation(feature) = execution {
         let (name, js) = feature.emit(&work, &source)?;
@@ -530,7 +584,7 @@ fn verify_execution(args: &[std::ffi::OsString], execution: Execution) -> Result
     }
 }
 
-const USAGE: &str = "Usage: ts-verify [--require-ecma] [--require-js | --emit-js NEW.js | --match-js FILE.js] [--require-source | --allow-translation | [--require-unique] [--require-total-spec]] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --project [--require-ecma] [--require-js | --emit-js-dir NEW_DIR | --match-js-dir DIR] [--require-unique] [--require-total-spec] ENTRY.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify [--project] [--require-js] (--equivalent | --refines) BEFORE.ts AFTER.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify (--stateful | --heap | --async | --async-spec | --resources | --async-chain | --generator | --yields | --returns | --delegate | --async-generator | --async-yields | --async-returns | --async-queue | --for-await | --async-iteration | --async-array-fold | --async-array-find | --async-using | --disposable-stack | --consume | --for-of | --regexp | --regexp-index | --regexp-position | --array-read | --array-methods | --array-search | --array-indexed | --array-sort | --array-stack | --array-splice | --array-range | --array-sparse | --array-foreach | --for-in | --object-assign | --object-script | --object-graph | --assign-spec | --define | --delete | --collections | --collection-spec | --class | --class-spec | --static-spec | --local | --constructor | --computed | --factory | --receiver | --setter | --visibility | --decorators | --construct | --blocks | --closure | --proxy | --proxy-spec | --prototype | --prototype-spec | --promise | --thenable | --deferred | --adoption | --combinator | --destructure | --loop) [--emit-js NEW.js | --match-js FILE.js] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --proof-only | --check\n       ts-verify --batch [--json] [--jobs N] [--project] [--require-ecma] [--require-unique] [--require-total-spec] FILE.ts...\n       ts-verify --harness [--syntax | --types | --node [--strict]] [--case NAME]... [--repeat N] [--jobs N] [--json] [--baseline REPORT.json]";
+const USAGE: &str = "Usage: ts-verify [--require-ecma] [--require-js | --emit-js NEW.js | --match-js FILE.js] [--require-source | --allow-translation | [--require-unique] [--require-total-spec]] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --project [--require-ecma] [--require-js | --emit-js-dir NEW_DIR | --match-js-dir DIR] [--require-unique] [--require-total-spec] ENTRY.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify [--project] [--require-js] (--equivalent | --refines) BEFORE.ts AFTER.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify (--stateful | --heap | --async | --async-spec | --resources | --async-chain | --generator | --yields | --returns | --delegate | --async-generator | --async-yields | --async-returns | --async-queue | --for-await | --async-iteration | --async-array-fold | --async-array-find | --async-using | --disposable-stack | --consume | --for-of | --regexp | --regexp-index | --regexp-position | --array-read | --array-methods | --array-search | --array-indexed | --array-sort | --array-stack | --array-splice | --array-range | --array-sparse | --array-foreach | --for-in | --object-assign | --object-script | --object-graph | --fluent | --enum | --assign-spec | --define | --delete | --collections | --collection-spec | --class | --class-spec | --static-spec | --local | --constructor | --computed | --factory | --receiver | --setter | --visibility | --decorators | --construct | --blocks | --closure | --proxy | --proxy-spec | --prototype | --prototype-spec | --promise | --thenable | --deferred | --adoption | --combinator | --destructure | --loop) [--emit-js NEW.js | --match-js FILE.js] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --jsx [--emit-js NEW.js | --match-js FILE.js] FILE.tsx [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --proof-only | --check\n       ts-verify --batch [--json] [--jobs N] [--project] [--require-ecma] [--require-unique] [--require-total-spec] FILE...\n       ts-verify --harness [--syntax | --types | --node [--strict]] [--case NAME]... [--repeat N] [--jobs N] [--json] [--baseline REPORT.json]";
 fn run() -> Result<ExitCode> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let [flag, input @ ..] = args.as_slice() {

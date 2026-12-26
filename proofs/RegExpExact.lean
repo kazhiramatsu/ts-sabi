@@ -35,7 +35,7 @@ theorem File.post_iff (f : File) (xs : Units) (out : Bool) :
     f.Post xs out ↔ out = f.wanted xs := by
   simp only [Post, Query.executes, wanted, expected, Query.test]
   cases out <;> cases f.spec.negated <;> cases f.unequal <;>
-    cases f.spec.pattern.testWith f.spec.unicode f.spec.multiline xs <;> decide
+    cases f.spec.pattern.testWith f.spec.unicode f.spec.multiline (Case.input f.spec.project xs) <;> decide
 
 theorem File.judge_iff (f : File) (xs : Units) :
     f.judge xs = true ↔ ∃ out, f.body.Executes xs out ∧ f.Post xs out := by

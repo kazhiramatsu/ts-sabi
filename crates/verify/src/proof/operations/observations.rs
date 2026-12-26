@@ -467,24 +467,24 @@ theorem factory_output : Counterexample sourceText emittedText factory_file fact
     Ok(Some(display))
 }
 
-fn graph_evidence(code: &mut String, answer: &str) -> Result<Option<String>> {
+fn scalar_evidence(prefix: &str, code: &mut String, answer: &str) -> Result<Option<String>> {
     let fields = answer.split_ascii_whitespace().collect::<Vec<_>>();
     if fields == ["none"] {
         return Ok(None);
     }
     let [x, result] = fields.as_slice() else {
-        return Err("missing object graph observation".into());
+        return Err("missing bigint observation".into());
     };
     if !integer(x) || !integer(result) {
-        return Err("invalid object graph observation".into());
+        return Err("invalid bigint observation".into());
     }
     writeln!(code,"
-def object_graph_observation : Observation := ⟨{x}, {result}⟩
+def {prefix}_observation : Observation := ⟨{x}, {result}⟩
 
-theorem object_graph_witness : object_graph_file.counterexample = some object_graph_observation := by rfl'
+theorem {prefix}_witness : {prefix}_file.counterexample = some {prefix}_observation := by rfl'
 
-theorem object_graph_output : Counterexample sourceText emittedText object_graph_file object_graph_observation :=
-  object_graph_pair.exposes object_graph_witness")?;
+theorem {prefix}_output : Counterexample sourceText emittedText {prefix}_file {prefix}_observation :=
+  {prefix}_pair.exposes {prefix}_witness")?;
     Ok(Some(format!("({x}n), returned {result}n")))
 }
 
@@ -548,7 +548,7 @@ pub(super) fn verify(
        (o.left.map toString).getD "_", toString o.right, o.calls]"#,
         Feature::Constructor => r#"[toString o.input, (o.result.map toString).getD "_",
        toString o.seed, toString o.base, (o.step.map toString).getD "_", (o.delta.map toString).getD "_"]"#,
-        Feature::Graph => "[toString o.input, toString o.result]",
+        Feature::Enum | Feature::Jsx | Feature::Fluent | Feature::Graph => "[toString o.input, toString o.result]",
         Feature::Local => r#"[if local_object_file.input.isSome then "arg" else "empty", toString o.input, toString o.result]"#,
         Feature::ClassSpec => "[toString o.input, toString o.result, toString o.baseValue, toString o.childValue, o.calls]",
         Feature::AssignSpec => r#"[if assign_spec_file.third.isSome then "3" else "2",
@@ -574,6 +574,17 @@ pub(super) fn verify(
   | some o => IO.println (String.intercalate " " {fields})"#
     ))?;
     writeln!(code, "\nopen {}", feature.scope())?;
+    if feature == Feature::Jsx {
+        writeln!(
+            code,
+            "
+theorem jsx_order (x : Int) :
+    (readTS sourceText).map (fun source => source.root.events attributes x) =
+    (readJS emittedText).map (fun target => target.root.events properties x) :=
+  jsx_pair.order x"
+        )?;
+        audits.push("jsx_order".into());
+    }
     if feature == Feature::Script {
         writeln!(code, "
 theorem object_script_replay (x : Int) :
@@ -592,7 +603,9 @@ theorem object_script_replay (x : Int) :
         Feature::Factory => factory_evidence(code, &answer)?,
         Feature::Computed => computed_evidence(code, &answer)?,
         Feature::Constructor => constructor_evidence(code, &answer)?,
-        Feature::Graph => graph_evidence(code, &answer)?,
+        Feature::Enum | Feature::Jsx | Feature::Fluent | Feature::Graph => {
+            scalar_evidence(prefix, code, &answer)?
+        }
         Feature::Local => local_evidence(code, &answer)?,
         Feature::ClassSpec => class_evidence(code, &answer)?,
         Feature::ProxySpec => proxy_evidence(code, &answer)?,
@@ -607,21 +620,10 @@ theorem object_script_replay (x : Int) :
             "
 theorem {prefix}_program : ¬ ProgramCorrect sourceText emittedText :=
   {}",
-            match feature {
-                Feature::Script => "object_script_pair.refuted object_script_witness",
-                Feature::Visibility => "visibility_pair.refuted visibility_witness",
-                Feature::Setter => "setter_pair.refuted setter_witness",
-                Feature::Receiver => "receiver_pair.refuted receiver_witness",
-                Feature::Factory => "factory_pair.refuted factory_witness",
-                Feature::Computed => "computed_pair.refuted computed_witness",
-                Feature::Constructor => "constructor_pair.refuted constructor_witness",
-                Feature::Graph => "object_graph_pair.refuted object_graph_witness",
-                Feature::Local => "local_object_pair.refuted local_object_witness",
-                Feature::StaticSpec => "static_spec_pair.refuted static_spec_witness",
-                Feature::PrototypeSpec => "prototype_spec_pair.refuted prototype_spec_witness",
-                Feature::ProxySpec => "proxy_spec_pair.refuted proxy_spec_witness",
-                Feature::AssignSpec => "assign_spec_pair.refuted assign_spec_witness",
-                _ => "by\n    intro ok\n    have accepted := program_iff.mpr ok\n    exact Bool.noConfusion (show false = true from accepted)",
+            if feature == Feature::ClassSpec {
+                "by\n    intro ok\n    have accepted := program_iff.mpr ok\n    exact Bool.noConfusion (show false = true from accepted)".to_owned()
+            } else {
+                format!("{prefix}_pair.refuted {prefix}_witness")
             }
         )?;
         if feature == Feature::Script {

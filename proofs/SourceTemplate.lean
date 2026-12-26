@@ -1,4 +1,4 @@
-import SourceTokens
+import RawTemplate
 
 /- ECMA-262 §§12.9.6 and 13.2.8.6. Lower an untagged template to
    ordinary *tokens*, with one String.prototype.concat call per
@@ -153,15 +153,46 @@ private def untagged : List Token → Bool
     [33, 37, 38, 40, 42, 43, 44, 45, 47, 58, 60, 61, 62, 63, 91, 124].contains n
   | _ => false
 
-private def expand : Nat → List Token → List Nat → Option (List Token)
-  | 0, _, _ => none
-  | fuel + 1, out, input => do
+-- String.raw receives all substitutions before concatenating any of
+-- them. Only string arguments enter the scalar reader, so a single
+-- concat call models the final, ordered concatenation and capacity test.
+private def rawSubstitutions : Nat → List Nat → Option (List Token × List Nat)
+  | 0, _ => none
+  | fuel + 1, input => do
+    let (expression, some rest) ← chunk true .code 0 [] input.length input | none
+    let grouped ← group [] [] expression
+    _root_.guard (!grouped.isEmpty)
+    let (piece, more, tail) ← RawTemplate.segment [] rest
+    let arg := [.punct 40] ++ expression ++ [.punct 41, .punct 44, piece]
+    if !more then return (arg, tail)
+    let (args, rest) ← rawSubstitutions fuel tail
+    return (arg ++ .punct 44 :: args, rest)
+
+private def rawLiteral (input : List Nat) : Option (List Token × List Nat) := do
+  let (head, more, tail) ← RawTemplate.segment [] input
+  if !more then return ([head],tail)
+  let (args, rest) ← rawSubstitutions input.length tail
+  return ([.punct 40,head,.punct 46,.word (letters "concat"),.punct 40] ++
+          args ++ [.punct 41,.punct 41],rest)
+
+private def expand : Nat → Bool → List Token → List Nat → Option (List Token)
+  | 0, _, _, _ => none
+  | fuel + 1, raw, out, input => do
     let (front, rest) ← chunk false .code 0 [] input.length input
     let before := front.reverse ++ out
-    let some body := rest | return before.reverse
+    let some body := rest | do
+      -- The only String identifier allowed in this mode is the builtin
+      -- at a tag site. Reject any other use, including a shadowing binder.
+      if raw then _root_.guard (!(before.contains (.word (letters "String"))))
+      return before.reverse
+    if let .word tag :: .punct 46 :: .word name :: base := before then
+      if tag == letters "raw" && name == letters "String" then
+        _root_.guard (untagged base)
+        let (tokens, tail) ← rawLiteral body
+        return ← expand fuel true (tokens.reverse ++ base) tail
     _root_.guard (untagged before)
     let (tokens, tail) ← literal body
-    expand fuel (tokens.reverse ++ before) tail
+    expand fuel raw (tokens.reverse ++ before) tail
 
 -- Hashbang comments are recognized only at the beginning of the file.
 private def sourceText : List Nat → List Nat
@@ -204,9 +235,9 @@ private def tokenize (text : List Nat) : Option (List Token) :=
   match Source.lex text with
   | some tokens => do
     if checkTrivia text then
-      let _ ← expand (text.length + 1) [] (sourceText text)
+      let _ ← expand (text.length + 1) false [] (sourceText text)
     return tokens
-  | none => if text.contains 96 then expand (text.length + 1) [] (sourceText text) else none
+  | none => if text.contains 96 then expand (text.length + 1) false [] (sourceText text) else none
 
 def lex (text : List Nat) : Option (List Token) := do
   let tokens ← tokenize text

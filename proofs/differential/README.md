@@ -24,6 +24,8 @@ Run a subset with `--harness --node --case receivers --case factory --case block
 
 [array-decisions](array-decisions.mjs) replays callback witnesses and checks additional arrays. [regexp](regexp.mjs) compares Boolean results and shortest counterexamples using UTF-16 code units, including lone surrogates. [regexp-index](regexp-index.mjs) checks repeated calls with a shared `lastIndex`. [regexp-boundary](regexp-boundary.mjs) isolates matches at a surrogate boundary. These runtime observations supplement the Lean proofs.
 
+[jsx](jsx.mjs) compares the order of attribute and child evaluation and the resulting factory calls. [raw-template](raw-template.mjs) compares UTF-16 output, including backslashes, normalized line endings and lone surrogates. [enums](enums.mjs) checks numeric reverse mappings and string members. [const-enums](const-enums.mjs) checks inlined constants in emitted branches. [fluent](fluent.mjs) follows mutations through a chain of methods returning the receiver. [regexp-position](regexp-position.mjs) compares first-match offsets and equality of offsets from two searches. [async-generator-queue](async-generator-queue.mjs) submits requests without waiting for earlier ones to finish.
+
 ## Primitive expression suite
 
 For the standalone primitive suite, run `node proofs/differential/check.mjs` with Node.js and the Lean toolchain pinned in [lean-toolchain](../lean-toolchain). It takes no arguments and needs no package installation beyond those tools.

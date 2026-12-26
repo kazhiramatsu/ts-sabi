@@ -36,8 +36,11 @@ target/release/ts-verify --harness --node --case for-await --strict --json > tar
 
 ```sh
 target/release/ts-verify --batch --jobs 2 --json proofs/valid.ts proofs/invalid.ts proofs/state/counter.ts
+target/release/ts-verify --batch --json proofs/jsx/render.tsx proofs/objects/enumSpec.ts proofs/rawTemplate.ts
 target/release/ts-verify --batch --project --require-ecma --require-unique --require-total-spec --json proofs/project/main.ts
 ```
+
+`.tsx` には JSX 用の読み取り規則を適用します。`--project` と追加条件 `--require-ecma`、`--require-unique`、`--require-total-spec` は `.ts` 用です。未対応の組み合わせは未判定として報告します。
 
 `--batch` は利用者のファイルに対し、[明示された仕様とオプションの条件](../Operations.ja.md) がすべて成立したときだけ成功します。1 つ目は意図的に反例を含めているので終了コードは 1 です。
 

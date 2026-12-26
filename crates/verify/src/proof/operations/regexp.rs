@@ -187,13 +187,15 @@ const POSITION_PROBE: &str = r#"  let f := regexp_position_file
   match f.findExact with
   | none => IO.println "none"
   | some xs =>
-    IO.println (String.intercalate " " ([toString (f.returned xs), toString f.atStart, toString (f.wanted xs)] ++
+    let comparison := ((f.other xs).map toString).getD (toString f.atStart)
+    IO.println (String.intercalate " " ([toString (f.returned xs), comparison, toString (f.wanted xs)] ++
       xs.map (fun (u : UInt16) => toString u.toNat)))"#;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Position {
     input: Vec<u16>,
     returned: i64,
+    other: Option<i64>,
     at_start: bool,
     wanted: bool,
 }
@@ -203,31 +205,37 @@ fn parse_position(answer: &str) -> Result<Option<Position>> {
         return Ok(None);
     }
     let mut fields = answer.split_ascii_whitespace();
-    let returned = fields
-        .next()
-        .filter(|s| *s == "-1" || natural(s))
-        .ok_or("invalid first match offset")?
-        .parse::<i64>()?;
-    let at_start = fields
-        .next()
-        .ok_or("missing position condition")?
-        .parse::<bool>()?;
+    let offset = |s: &str| -> Result<i64> {
+        if s != "-1" && !natural(s) {
+            return Err("invalid first match offset".into());
+        }
+        Ok(s.parse::<i64>()?)
+    };
+    let returned = offset(fields.next().ok_or("missing first match offset")?)?;
+    let (at_start, other) = match fields.next().ok_or("missing position condition")? {
+        "true" => (true, None),
+        "false" => (false, None),
+        n => (false, Some(offset(n)?)),
+    };
     let wanted = fields
         .next()
         .ok_or("missing position postcondition")?
         .parse::<bool>()?;
     let input = units(fields)?;
-    let actual = if at_start {
+    let actual = if let Some(target) = other {
+        returned == target
+    } else if at_start {
         returned == 0
     } else {
         returned >= 0
     };
-    if returned > input.len() as i64 || actual == wanted {
+    if returned.max(other.unwrap_or(-1)) > input.len() as i64 || actual == wanted {
         return Err("invalid position witness".into());
     }
     Ok(Some(Position {
         input,
         returned,
+        other,
         at_start,
         wanted,
     }))
@@ -261,10 +269,12 @@ theorem regexp_position_earliest (xs : JSText.Units) (legal : JSText.Valid xs) :
     if let Some(Position {
         input,
         returned,
+        other,
         at_start,
         wanted,
     }) = parse_position(&proposal.run(POSITION_PROBE)?)?
     {
+        let rhs = other.map_or_else(|| "none".into(), |n| format!("some ({n})"));
         writeln!(code,"
 def regexp_units : JSText.Units := {input:?}
 
@@ -273,6 +283,7 @@ theorem regexp_position_witness : ShortestFailure sourceText emittedText regexp_
 
 theorem regexp_position_output :
     regexp_position_file.returned regexp_units = ({returned}) ∧
+    regexp_position_file.other regexp_units = {rhs} ∧
     regexp_position_file.atStart = {at_start} ∧
     regexp_position_file.wanted regexp_units = {wanted} := by
   decide +kernel
@@ -283,11 +294,13 @@ theorem regexp_position_program : ¬ ProgramCorrect sourceText emittedText :=
             "regexp_position_witness".into(),
             "regexp_position_output".into(),
         ]);
-        let expected = match (at_start, wanted) {
-            (true, true) => "position 0",
-            (true, false) => "a result other than 0",
-            (false, true) => "a match",
-            (false, false) => "no match",
+        let expected = match (other, at_start, wanted) {
+            (Some(n), _, true) => format!("position {n}"),
+            (Some(n), _, false) => format!("a result other than {n}"),
+            (None, true, true) => "position 0".into(),
+            (None, true, false) => "a result other than 0".into(),
+            (None, false, true) => "a match".into(),
+            (None, false, false) => "no match".into(),
         };
         return Ok((format!("{name}: counterexample ({}), returned {returned}, expected {expected}, postcondition false",display_text(&input)),1));
     }
@@ -303,6 +316,8 @@ theorem regexp_position_program : ProgramCorrect sourceText emittedText :=
 #[test]
 fn position_witnesses_validate_the_offset_and_the_observation() -> Result<()> {
     assert_eq!(parse_position("none")?, None);
+    assert_eq!(parse_position("-1 0 true")?.unwrap().other, Some(0));
+    assert_eq!(parse_position("1 1 false 97")?.unwrap().other, Some(1));
     assert_eq!(parse_position("-1 false true")?.unwrap().returned, -1);
     assert_eq!(
         parse_position("1 true true 55296")?.unwrap().input,
@@ -311,6 +326,10 @@ fn position_witnesses_validate_the_offset_and_the_observation() -> Result<()> {
     for bad in [
         "",
         "none 0",
+        "0 00 true",
+        "-1 -1 true",
+        "-1 1 true",
+        "1 -2 true 97",
         "00 false false",
         "-0 false false",
         "-2 true true",

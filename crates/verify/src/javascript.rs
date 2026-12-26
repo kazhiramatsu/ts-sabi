@@ -158,7 +158,8 @@ impl<'a> Target<'a> {
 
 fn check_input(input: &Path, source: &str) -> Result<()> {
     if !input.symlink_metadata()?.is_file() || fs::read(input)? != source.as_bytes() {
-        return Err("JavaScript emission requires the exact input.ts snapshot".into());
+        let name = input.file_name().unwrap_or_default().to_string_lossy();
+        return Err(format!("JavaScript emission requires the exact {name} snapshot").into());
     }
     Ok(())
 }
@@ -205,7 +206,15 @@ pub(super) fn emit_heap(work: &Path, source: &str) -> Result<(String, &'static s
 }
 
 pub(super) fn emit_checked(work: &Path, source: &str) -> Result<String> {
-    let input = work.join("input.ts");
+    emit_language(work, source, crate::Language::Ts)
+}
+
+pub(super) fn emit_language(
+    work: &Path,
+    source: &str,
+    language: crate::Language,
+) -> Result<String> {
+    let input = work.join(language.snapshot());
     check_input(&input, source)?;
     let out = tempfile::tempdir_in(work)?;
     let types = tempfile::tempdir_in(work)?;
@@ -236,7 +245,8 @@ pub(super) fn emit_checked(work: &Path, source: &str) -> Result<String> {
         .arg(types.path().file_name().expect("temporary directory name"))
         .arg("--outDir")
         .arg(out.path())
-        .arg("input.ts")
+        .args(language.flags())
+        .arg(language.snapshot())
         .output()
         .map_err(|e| format!("cannot run {}: {e}", binary.display()))?;
     if !output.status.success() || !output.stdout.is_empty() || !output.stderr.is_empty() {

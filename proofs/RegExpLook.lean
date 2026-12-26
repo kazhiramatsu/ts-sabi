@@ -51,7 +51,7 @@ def Look.compile : Look → Tracker → Tracker
 def Look.search (p : Look) : Tracker := link Pattern.skip (p.compile anySuffix)
 
 def Look.initialWith (p : Look) (unicode multiline : Bool) : State :=
-  Core.lift ⟨outside,p.search,multiline⟩ unicode
+  Core.lift ⟨outside,.regular p.search,multiline⟩ unicode
 
 def Look.testWith (p : Look) (unicode multiline : Bool) (xs : Units) : Bool :=
   ((p.initialWith unicode multiline).walk xs).accept

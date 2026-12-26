@@ -1,4 +1,5 @@
 import RegExpPositionCondition
+import RegExpPositionOrder
 import RegExpGroups
 import RegExpIndexParse
 import RegExpRead
@@ -8,8 +9,13 @@ open JSText Index
 
 /- The whole module is decoded independently in both languages. The
    implementation observes only the first index. A specification compares
-   success or an absolute-start check with a fresh literal test. Parentheses
-   around the numeric comparison are mandatory. -/
+   success or an absolute-start check with a fresh literal test, or the
+   returned position directly with another exec or match result. -/
+inductive Requirement where
+  | test (condition : Condition) (expected : Query)
+  | index (method : Method) (plan : Ordered)
+  deriving DecidableEq, Repr
+
 structure File where
   name : Ident
   input : Ident
@@ -18,9 +24,8 @@ structure File where
   names : List Ident
   postInput : Ident
   result : Ident
-  condition : Condition
+  requirement : Requirement
   unequal : Bool
-  spec : Query
   postNames : List Ident
   deriving DecidableEq, Repr
 
@@ -35,7 +40,7 @@ def literal (raw : Codes) : Option (Literal × List Ident × Codes) := do
   let (flags,rest) ← readFlags {} after
   let chars := if flags.unicode then groups.chars else groups.chars.flatMap unitCodes
   let p ← Index.Parser.parseBody flags (chars.length + 1) {} [] chars
-  return (⟨p,flags.unicode,flags.multiline⟩,groups.names,rest)
+  return (⟨p,flags.unicode,flags.multiline,flags.projectWord⟩,groups.names,rest)
 
 def named (id : Ident) (raw : Codes) : Option Codes := do
   let (actual,tail) ← word raw
@@ -88,6 +93,23 @@ def testCall (id : Ident) (raw : Codes) : Option (Query × List Ident × Codes) 
   let close ← named id (← punct 40 args)
   return ({r.query with negated := negative},names,← punct 41 close)
 
+def requirement (r : Literal) (id result : Ident) (raw : Codes) :
+    Option (Requirement × Bool × List Ident × Codes) := do
+  match trivia raw with
+  | 40 :: tail => do
+      let (check,close) ← condition (← named result tail)
+      let (unequal,rhs) ← comparison (← punct 41 close)
+      let (spec,names,after) ← testCall id rhs
+      return (.test check spec,unequal,names,after)
+  | _ => do
+      let (unequal,rhs) ← comparison (← named result raw)
+      -- Without parentheses, the nullish fallback would apply to the
+      -- result of the strict comparison, changing the specification.
+      let (method,other,names,prop) ← methodCall id (← punct 40 rhs)
+      _root_.guard (r.unicode == other.unicode && r.multiline == other.multiline &&
+        r.project == other.project)
+      return (.index method other.plan,unequal,names,← punct 41 (← selectIndex prop))
+
 def read (typed : Bool) (text : Codes) : Option File := do
   let (name,tail) ← word (← keyword "function" (← keyword "export" text))
   _root_.guard (Effect.Reader.binding name && !Effect.specName name)
@@ -98,12 +120,9 @@ def read (typed : Bool) (text : Codes) : Option File := do
   let (postInput,more) ← param typed "string" (← punct 40 args)
   let (result,header) ← param typed "number" (← punct 44 more)
   _root_.guard (result != postInput)
-  let cond ← named result (← punct 40 (← openBody typed header))
-  let (check,close) ← condition cond
-  let (unequal,rhs) ← comparison (← punct 41 close)
-  let (spec,postNames,after) ← testCall postInput rhs
+  let (check,unequal,postNames,after) ← requirement r postInput result (← openBody typed header)
   _root_.guard (trivia (← closeBody after)).isEmpty
-  return ⟨name,input,method,r,names,postInput,result,check,unequal,spec,postNames⟩
+  return ⟨name,input,method,r,names,postInput,result,check,unequal,postNames⟩
 
 end Parser
 

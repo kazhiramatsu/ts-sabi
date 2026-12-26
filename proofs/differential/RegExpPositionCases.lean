@@ -18,7 +18,8 @@ private def observe (f : File) (xs : Units) : Option String := do
   _root_.guard (number.toBig? == some idx)
   let pass := f.post xs number
   _root_.guard (pass == (f.actual xs == f.wanted xs))
-  return s!"{idx}:{f.actual xs}:{f.wanted xs}:{pass}"
+  let reference := (f.other xs).map toString |>.getD "-"
+  return s!"{idx}:{reference}:{f.actual xs}:{f.wanted xs}:{pass}"
 
 def inspect (stem : String) (inputs : List Units) : IO Unit := do
   let ts := Source.letters (← IO.FS.readFile (stem ++ ".ts"))

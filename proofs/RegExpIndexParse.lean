@@ -18,6 +18,8 @@ structure Mode where
 def modifiers (mode : Mode) : List Nat → Option (Mode × List Nat)
   | 103 :: tail => if mode.global then none else modifiers {mode with global := true} tail
   | 121 :: tail => if mode.sticky then none else modifiers {mode with sticky := true} tail
+  | 105 :: tail => if mode.common.ignoreCase then none else
+      modifiers {mode with common.ignoreCase := true} tail
   | 109 :: tail => if mode.common.multiline then none else
       modifiers {mode with common.multiline := true} tail
   | 115 :: tail => if mode.common.dotAll then none else
@@ -142,7 +144,7 @@ def literal (src : List Nat) : Option (Matcher × List Nat) := do
   let (mode, rest) ← modifiers {} after
   let chars := if mode.common.unicode then body else body.flatMap Reader.unitCodes
   let plan ← parseBody mode.common (chars.length + 1) {} [] chars
-  return (⟨plan,mode.common.unicode,mode.common.multiline,mode.global,mode.sticky⟩, rest)
+  return (⟨plan,mode.common.unicode,mode.common.multiline,mode.global,mode.sticky,mode.common.projectWord⟩, rest)
 
 end Parser
 

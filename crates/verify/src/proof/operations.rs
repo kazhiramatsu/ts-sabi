@@ -202,9 +202,20 @@ impl Feature {
         }
     }
 
+    pub(crate) fn language(self) -> crate::Language {
+        if self == Self::Jsx {
+            crate::Language::Tsx
+        } else {
+            crate::Language::Ts
+        }
+    }
+
     pub(crate) fn emit(self, work: &Path, source: &str) -> Result<(Vec<&'static str>, String)> {
         let name = self.inspect(source)?;
-        Ok((name, javascript::emit_checked(work, source)?))
+        Ok((
+            name,
+            javascript::emit_language(work, source, self.language())?,
+        ))
     }
 
     pub(crate) fn verify(
@@ -309,6 +320,9 @@ theorem {prefix}_export : {bindings} := by rfl'"
                 | Self::Factory
                 | Self::Constructor
                 | Self::Local
+                | Self::Enum
+                | Self::Jsx
+                | Self::Fluent
                 | Self::Graph
                 | Self::ProxySpec
                 | Self::AssignSpec

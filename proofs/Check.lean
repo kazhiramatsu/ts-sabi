@@ -767,6 +767,30 @@ import ObjectGraphFold
 import ObjectGraphFoldReadTests
 import ObjectGraphFilter
 import ObjectGraphFilterReadTests
+import ObjectFluent
+import ObjectFluentRead
+import ObjectFluentReadTests
+import RegExpBefore
+import RegExpPositionOrder
+import RegExpPositionOrderTests
+import RawTemplate
+import RawTemplateLaws
+import Jsx
+import JsxRead
+import JsxReadTests
+import JsxOrder
+import ObjectEnum
+import ObjectEnumSyntax
+import ObjectEnumRead
+import ObjectEnumReadTests
+import RegExpCase
+import RegExpFold
+import RegExpCaseTests
+import JsxText
+import ObjectEnumErase
+import ObjectEnumEraseRead
+import ObjectEnumMode
+import ObjectEnumEraseReadTests
 
 open Primitive
 
@@ -6403,6 +6427,210 @@ open Primitive
 #print axioms ECMA.Objects.Graph.ArrayOps.Each.logged
 #print axioms ECMA.Objects.Graph.ArrayOps.Fold.visit_logged
 #print axioms ECMA.Objects.Graph.ArrayOps.Fold.logged
+#print axioms ECMA.Objects.Fluent.receiver_error
+#print axioms ECMA.Objects.Fluent.lookup_error
+#print axioms ECMA.Objects.Fluent.argument_error
+#print axioms ECMA.Objects.Fluent.not_callable
+#print axioms ECMA.Objects.Fluent.invoke_order
+#print axioms ECMA.Objects.Fluent.constructed
+#print axioms ECMA.Objects.Fluent.read_state
+#print axioms ECMA.Objects.Fluent.inherited
+#print axioms ECMA.Objects.Fluent.own_method
+#print axioms ECMA.Objects.Fluent.add_body
+#print axioms ECMA.Objects.Fluent.add_call
+#print axioms ECMA.Objects.Fluent.twice_body
+#print axioms ECMA.Objects.Fluent.evaluate_at
+#print axioms ECMA.Objects.Fluent.argument_at
+#print axioms ECMA.Objects.Fluent.linear_at
+#print axioms ECMA.Objects.Fluent.Step.update_at
+#print axioms ECMA.Objects.Fluent.Step.executed
+#print axioms ECMA.Objects.Fluent.summarize_at
+#print axioms ECMA.Objects.Fluent.run_at
+#print axioms ECMA.Objects.Fluent.preserves_this
+#print axioms ECMA.Objects.Fluent.state_frame
+#print axioms ECMA.Objects.Fluent.wrong_receiver
+#print axioms ECMA.Objects.Fluent.result_at
+#print axioms ECMA.Objects.Fluent.Program.executed
+#print axioms ECMA.Objects.Fluent.Program.frame
+#print axioms ECMA.Objects.Fluent.Program.final_private
+#print axioms ECMA.Objects.Fluent.File.verify_iff
+#print axioms ECMA.Objects.Fluent.File.counterexample_correct
+#print axioms ECMA.Objects.Fluent.File.observation
+#print axioms ECMA.Objects.Fluent.Reader.empty_elements
+#print axioms ECMA.Objects.Fluent.readPair_iff
+#print axioms ECMA.Objects.Fluent.Corresponds.run_eq
+#print axioms ECMA.Objects.Fluent.Corresponds.private_name
+#print axioms ECMA.Objects.Fluent.Corresponds.executed
+#print axioms ECMA.Objects.Fluent.Corresponds.correct
+#print axioms ECMA.Objects.Fluent.Corresponds.exposes
+#print axioms ECMA.Objects.Fluent.Corresponds.refuted
+#print axioms ECMA.Objects.Fluent.program_iff
+#print axioms ECMA.RegExp.Before.congr
+#print axioms ECMA.RegExp.Before.earliest
+#print axioms ECMA.RegExp.Tracker.guaranteed_true
+#print axioms ECMA.RegExp.Pending.guaranteed_true
+#print axioms ECMA.RegExp.before_next
+#print axioms ECMA.RegExp.Pending.empty_iff
+#print axioms ECMA.RegExp.Pending.step_iff
+#print axioms ECMA.RegExp.Engine.empty_iff
+#print axioms ECMA.RegExp.Engine.step_iff
+#print axioms ECMA.RegExp.Position.earlier_iff
+#print axioms ECMA.RegExp.Position.position_iff
+#print axioms ECMA.RegExp.Position.earlier_state
+#print axioms ECMA.RegExp.Position.opposite
+#print axioms ECMA.RegExp.Position.Literal.lower_bound
+#print axioms ECMA.RegExp.Position.position_pair_iff
+#print axioms ECMA.RegExp.Pending.step_congr
+#print axioms ECMA.RegExp.Engine.step_congr
+#print axioms ECMA.RegExp.Position.presence_test
+#print axioms ECMA.RegExp.Position.Literal.small_index
+#print axioms ECMA.RegExp.Position.Literal.index_eq
+#print axioms ECMA.RegExp.Position.File.other_earliest
+#print axioms Source.RawTemplate.normalize_legal
+#print axioms Source.RawTemplate.decoded
+#print axioms Source.Scalar.Raw.collect
+#print axioms Source.Scalar.Raw.execution
+#print axioms Source.Scalar.Raw.argument_failure
+#print axioms ECMA.JSX.Props.overwrite
+#print axioms ECMA.JSX.writes_lower
+#print axioms ECMA.JSX.attributes_lower
+#print axioms ECMA.JSX.Call.order
+#print axioms ECMA.JSX.Props.exact
+#print axioms ECMA.JSX.File.compile
+#print axioms ECMA.JSX.File.executed
+#print axioms ECMA.JSX.File.verify_iff
+#print axioms ECMA.JSX.File.counterexample_correct
+#print axioms ECMA.JSX.readPair_iff
+#print axioms ECMA.JSX.Corresponds.execution
+#print axioms ECMA.JSX.Corresponds.executed
+#print axioms ECMA.JSX.Corresponds.correct
+#print axioms ECMA.JSX.Corresponds.exposes
+#print axioms ECMA.JSX.Corresponds.refuted
+#print axioms ECMA.JSX.program_iff
+#print axioms ECMA.JSX.Tree.preserves
+#print axioms ECMA.JSX.Tree.exact
+#print axioms ECMA.JSX.File.order
+#print axioms ECMA.JSX.Corresponds.order
+#print axioms ECMA.JSX.Tree.calls
+#print axioms ECMA.JSX.Forest.calls
+#print axioms ECMA.JSX.Tree.ordered
+#print axioms ECMA.JSX.Forest.ordered
+#print axioms ECMA.JSX.Forest.preserves
+#print axioms ECMA.JSX.Forest.exact
+#print axioms ECMA.Objects.Enums.Integer.safe
+#print axioms ECMA.Objects.Enums.Atom.property
+#print axioms ECMA.Objects.Enums.Atom.injective
+#print axioms ECMA.Objects.Enums.descriptor
+#print axioms ECMA.Objects.Enums.define_record
+#print axioms ECMA.Objects.Enums.stored
+#print axioms ECMA.Objects.Enums.stored_other
+#print axioms ECMA.Objects.Enums.heap_at
+#print axioms ECMA.Objects.Enums.heap_parent
+#print axioms ECMA.Objects.Enums.heap_frame
+#print axioms ECMA.Objects.Enums.heap_update
+#print axioms ECMA.Objects.Enums.get_at
+#print axioms ECMA.Objects.Enums.assign_at
+#print axioms ECMA.Objects.Enums.Member.exact
+#print axioms ECMA.Objects.Enums.number_reverse
+#print axioms ECMA.Objects.Enums.number_forward
+#print axioms ECMA.Objects.Enums.string_forward
+#print axioms ECMA.Objects.Enums.string_no_reverse
+#print axioms ECMA.Objects.Enums.Member.untouched
+#print axioms ECMA.Objects.Enums.installAll_exact
+#print axioms ECMA.Objects.Enums.assign_logged
+#print axioms ECMA.Objects.Enums.property_logged
+#print axioms ECMA.Objects.Enums.Member.logged
+#print axioms ECMA.Objects.Enums.installAll_logged
+#print axioms ECMA.Objects.Enums.populate_append
+#print axioms ECMA.Objects.Enums.populate_untouched
+#print axioms ECMA.Objects.Enums.last_reverse
+#print axioms ECMA.Objects.Enums.Selector.exact
+#print axioms ECMA.Objects.Enums.strict_exact
+#print axioms ECMA.Objects.Enums.hasOwn_at
+#print axioms ECMA.Objects.Enums.Test.exact
+#print axioms ECMA.Objects.Enums.testAll_exact
+#print axioms ECMA.Objects.Enums.convert_integer
+#print axioms ECMA.Objects.Enums.Output.exact
+#print axioms ECMA.Objects.Enums.Program.loaded
+#print axioms ECMA.Objects.Enums.Program.replayed
+#print axioms ECMA.Objects.Enums.Program.invoke_at
+#print axioms ECMA.Objects.Enums.Program.calls_at
+#print axioms ECMA.Objects.Enums.File.verify_iff
+#print axioms ECMA.Objects.Enums.File.counterexample_correct
+#print axioms ECMA.Objects.Enums.File.executed
+#print axioms ECMA.Objects.Enums.Reader.next_integer
+#print axioms ECMA.Objects.Enums.Reader.after_text
+#print axioms ECMA.Objects.Enums.Reader.numeric_shape
+#print axioms ECMA.Objects.Enums.Reader.text_shape
+#print axioms ECMA.Objects.Enums.Reader.admitted
+#print axioms ECMA.Objects.Enums.readPair_iff
+#print axioms ECMA.Objects.Enums.Corresponds.run_eq
+#print axioms ECMA.Objects.Enums.Corresponds.supported
+#print axioms ECMA.Objects.Enums.Corresponds.private_enum
+#print axioms ECMA.Objects.Enums.Corresponds.executed
+#print axioms ECMA.Objects.Enums.Corresponds.correct
+#print axioms ECMA.Objects.Enums.Corresponds.exposes
+#print axioms ECMA.Objects.Enums.Corresponds.refuted
+#print axioms ECMA.Objects.Enums.program_iff
+#print axioms ECMA.RegExp.Case.unit_true
+#print axioms ECMA.RegExp.Case.word
+#print axioms ECMA.RegExp.Case.length_input
+#print axioms ECMA.RegExp.Case.input_cons
+#print axioms ECMA.RegExp.Case.unit_congr
+#print axioms ECMA.RegExp.Case.high
+#print axioms ECMA.RegExp.Case.low
+#print axioms ECMA.RegExp.Case.unchanged
+#print axioms ECMA.RegExp.Case.decode_input
+#print axioms ECMA.RegExp.Case.flip_iff
+#print axioms ECMA.RegExp.Class.addRange_iff
+#print axioms ECMA.RegExp.Class.closeAscii_iff
+#print axioms ECMA.RegExp.Case.image
+#print axioms ECMA.RegExp.Class.foldCase_iff
+#print axioms ECMA.RegExp.Case.decoded
+#print axioms ECMA.RegExp.Case.mark_iff
+#print axioms ECMA.RegExp.Class.foldCase_stream
+#print axioms ECMA.RegExp.Pair.step_eq
+#print axioms ECMA.RegExp.Index.projected_width
+#print axioms ECMA.JSX.Text.width
+#print axioms ECMA.JSX.Text.literal_width
+#print axioms ECMA.JSX.Text.no_reference
+#print axioms ECMA.JSX.Text.expand_reference
+#print axioms ECMA.JSX.Text.reference_width
+#print axioms ECMA.JSX.Text.inline_text
+#print axioms ECMA.Objects.Enums.Erased.number_iff
+#print axioms ECMA.Objects.Enums.Erased.Test.erase_eq
+#print axioms ECMA.Objects.Enums.Erased.Term.erase_eq
+#print axioms ECMA.Objects.Enums.Erased.evaluateAll_erase
+#print axioms ECMA.Objects.Enums.Erased.Program.erase_eq
+#print axioms ECMA.Objects.Enums.Erased.Term.positions
+#print axioms ECMA.Objects.Enums.Erased.test_positions
+#print axioms ECMA.Objects.Enums.Erased.Program.substituted
+#print axioms ECMA.Objects.Enums.Erased.Test.exact
+#print axioms ECMA.Objects.Enums.Erased.evaluateAll_exact
+#print axioms ECMA.Objects.Enums.Erased.Term.exact
+#print axioms ECMA.Objects.Enums.Erased.Program.exact
+#print axioms ECMA.Objects.Enums.Erased.Typed.aligned
+#print axioms ECMA.Objects.Enums.Erased.Typed.substituted
+#print axioms ECMA.Objects.Enums.Erased.Typed.run_eq
+#print axioms ECMA.Objects.Enums.Erased.File.verify_iff
+#print axioms ECMA.Objects.Enums.Erased.File.counterexample_correct
+#print axioms ECMA.Objects.Enums.Erased.File.executed
+#print axioms ECMA.Objects.Enums.Erased.Reader.no_reverse
+#print axioms ECMA.Objects.Enums.Erased.Reader.no_numeric
+#print axioms ECMA.Objects.Enums.Erased.readPair_iff
+#print axioms ECMA.Objects.Enums.Erased.Corresponds.replaced
+#print axioms ECMA.Objects.Enums.Erased.Corresponds.run_eq
+#print axioms ECMA.Objects.Enums.Erased.Corresponds.executed
+#print axioms ECMA.Objects.Enums.Erased.Corresponds.correct
+#print axioms ECMA.Objects.Enums.Erased.Corresponds.exposes
+#print axioms ECMA.Objects.Enums.Erased.Corresponds.refuted
+#print axioms ECMA.Objects.Enums.Erased.program_iff
+#print axioms ECMA.Objects.EnumMode.readPair_iff
+#print axioms ECMA.Objects.EnumMode.Corresponds.supported
+#print axioms ECMA.Objects.EnumMode.program_iff
+#print axioms ECMA.Objects.EnumMode.Corresponds.correct
+#print axioms ECMA.Objects.EnumMode.Corresponds.exposes
+#print axioms ECMA.Objects.EnumMode.Corresponds.refuted
 
 def atomName : Atom → String
   | .str => "string"

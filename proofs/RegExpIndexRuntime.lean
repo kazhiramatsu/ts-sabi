@@ -1,5 +1,6 @@
 import RegExpIndexSearch
 import RegExpStream
+import RegExpCase
 import EcmaOperators
 
 namespace ECMA.RegExp.Index
@@ -16,6 +17,7 @@ structure Matcher where
   multiline : Bool
   global : Bool
   sticky : Bool
+  project : Bool
   deriving DecidableEq, Repr
 
 def Matcher.stateful (r : Matcher) : Bool := r.global || r.sticky
@@ -34,8 +36,13 @@ structure Reply where
   result : Except Error Bool
   cell : Cell
 
+theorem projected_width (unicode project : Bool) (xs : Units) :
+    units (decode unicode (Case.input project xs)) = xs.length := by
+  rw [decode_width, Case.length_input]
+
 def Matcher.probe (r : Matcher) (xs : Units) (index : Nat) : Option Found :=
-  (locate r.multiline index outside (decode r.unicode xs)).bind (r.plan.scan r.multiline r.sticky (decode r.unicode xs))
+  (locate r.multiline index outside (decode r.unicode (Case.input r.project xs))).bind
+    (r.plan.scan r.multiline r.sticky (decode r.unicode (Case.input r.project xs)))
 
 def Matcher.offset (r : Matcher) (cell : Cell) : Nat :=
   if r.stateful then toLength cell.lastIndex else 0
@@ -61,11 +68,11 @@ def Matcher.test (r : Matcher) (xs : Units) (cell : Cell) : Reply :=
 
 theorem Matcher.probe_iff (r : Matcher) (xs : Units) (index : Nat) :
     (r.probe xs index).isSome = true ↔
-      ∃ s, locate r.multiline index outside (decode r.unicode xs) = some s ∧
+      ∃ s, locate r.multiline index outside (decode r.unicode (Case.input r.project xs)) = some s ∧
         ∃ mid ∈ schedule r.multiline r.sticky s, ∃ last,
-          Path r.multiline (decode r.unicode xs) r.plan.erase mid last := by
+          Path r.multiline (decode r.unicode (Case.input r.project xs)) r.plan.erase mid last := by
   unfold probe
-  cases loc : locate r.multiline index outside (decode r.unicode xs) with
+  cases loc : locate r.multiline index outside (decode r.unicode (Case.input r.project xs)) with
   | none => simp
   | some s =>
       simp only [Option.bind_some,Option.some.injEq,exists_eq_left']
@@ -73,8 +80,8 @@ theorem Matcher.probe_iff (r : Matcher) (xs : Units) (index : Nat) :
 
 theorem Matcher.past_end (r : Matcher) (xs : Units) (index : Nat) (beyond : xs.length < index) :
     r.probe xs index = none := by
-  have past := (locate_none r.multiline index outside (decode r.unicode xs)).mpr
-    (by rw [decode_width]; exact beyond)
+  have past := (locate_none r.multiline index outside (decode r.unicode (Case.input r.project xs))).mpr
+    (by rw [projected_width]; exact beyond)
   simp [probe, past]
 
 theorem Matcher.updated_bound (r : Matcher) (xs : Units) (cell : Cell) :
@@ -115,7 +122,7 @@ theorem Matcher.written_exact (r : Matcher) (xs : Units) (cell : Cell)
 
 theorem Matcher.unshifted (r : Matcher) (xs : Units) (cell : Cell)
     (initial : r.offset cell = 0) (free : r.sticky = false) :
-    (r.hit xs cell).isSome = r.plan.erase.testWith r.unicode r.multiline xs := by
+    (r.hit xs cell).isSome = r.plan.erase.testWith r.unicode r.multiline (Case.input r.project xs) := by
   apply Bool.eq_iff_iff.mpr
   rw [Look.testWith_iff, hit, initial, probe, locate_start, Option.bind_some, free,
     Ordered.scan_hit]
@@ -156,7 +163,7 @@ theorem Matcher.next_offset (r : Matcher) (xs : Units) (cell : Cell)
 theorem Matcher.span (r : Matcher) (xs : Units) (cell : Cell) (found : Found)
     (hit : r.hit xs cell = some found) :
     ∃ head skipped consumed,
-      decode r.unicode xs = head ++ skipped ++ consumed ++ found.last.tail ∧
+      decode r.unicode (Case.input r.project xs) = head ++ skipped ++ consumed ++ found.last.tail ∧
       found.first.tail = consumed ++ found.last.tail ∧
       (r.sticky = true → skipped = []) ∧
       units head ≤ r.offset cell ∧
@@ -178,7 +185,7 @@ theorem Matcher.span (r : Matcher) (xs : Units) (cell : Cell) (found : Found)
   refine ⟨head,skipped,consumed, ?_, matched, sticky, le, ?_, ?_⟩
   · simp only [full, suffix, matched, List.append_assoc]
   · rwa [← suffix]
-  · have total := decode_width r.unicode xs
+  · have total := projected_width r.unicode r.project xs
     rw [full, suffix, matched, units_append, units_append, units_append] at total
     rw [updatedIndex, hit]
     simp only
@@ -224,7 +231,7 @@ theorem Matcher.sticky_empty {r : Matcher} {xs : Units} {cell : Cell} {found : F
         omega
     | cons u rest =>
         rw [tail, plain, decode_plain] at full
-        have member : u ∈ xs.map UInt16.toNat := by rw [full]; simp
+        have member : u ∈ (Case.input r.project xs).map UInt16.toNat := by rw [full]; simp
         obtain ⟨c,_,rfl⟩ := List.mem_map.mp member
         rw [tail, containsOffset, unit_width] at contains
         omega
@@ -265,7 +272,7 @@ theorem endAssertion_scan (m : Bool) (full : Codes) (a : Context) (cs : Codes)
       rw [positions, List.findSome?_cons, endAssertion_attempt _ _ _ ok]
       exact ih (mark m u) (ok.advance ⟨[u],rfl,rfl⟩)
 
-def endMatcher : Matcher := ⟨endAssertion,true,false,true,false⟩
+def endMatcher : Matcher := ⟨endAssertion,true,false,true,false,false⟩
 
 theorem endMatcher_test (xs : Units) :
     endMatcher.test xs ⟨.ord 0,true⟩ = ⟨.ok true, ⟨.fromBig xs.length,true⟩⟩ := by
@@ -273,7 +280,8 @@ theorem endMatcher_test (xs : Units) :
   rw [endMatcher.writable xs _ rfl rfl, Matcher.updatedIndex, Matcher.hit, init, Matcher.probe,
     locate_start, Option.bind_some]
   change (⟨.ok (endAssertion.scan false false (decode true xs) ⟨outside,decode true xs⟩).isSome, _⟩ : Reply) = _
-  simp only [endMatcher, endAssertion_scan false (decode true xs) outside (decode true xs)
+  simp only [endMatcher, show Case.input false xs = xs from rfl,
+    endAssertion_scan false (decode true xs) outside (decode true xs)
     ⟨[],rfl,rfl⟩, Option.isSome_some, units, Nat.sub_zero]
 
 

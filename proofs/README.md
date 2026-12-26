@@ -53,6 +53,22 @@ It never executes a supplied certificate. A trusted, locally generated file
 can also be checked independently with
 `(cd proofs && lean -DwarningAsError=true ../target/program.lean)`.
 
+## Templates and TSX
+
+```sh
+target/debug/ts-verify --require-js proofs/rawTemplate.ts
+target/debug/ts-verify --jsx proofs/jsx/render.tsx --emit-js target/render.js --emit target/render.lean
+target/debug/ts-verify --jsx proofs/jsx/render.tsx --match-js target/render.js --replay target/render.lean
+```
+
+[The raw template example](rawTemplate.ts) checks that backslashes survive
+without cooking the escapes. [The TSX example](jsx/render.tsx) uses a private
+factory `h`. Lean checks attribute overwrites, child evaluation order and a
+fragment, and proves the result is `22n * x + 50n` for every bigint input.
+Choose fresh output paths. The last command checks the saved JS and replays
+the certificate. See [the supported TSX fragment](Operations.md) for the
+factory and property restrictions.
+
 ## Verifying emitted JavaScript
 
 ```sh

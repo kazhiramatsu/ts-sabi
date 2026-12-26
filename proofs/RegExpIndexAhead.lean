@@ -37,7 +37,7 @@ theorem Pos.Valid.advance {m : Bool} {full : Codes} {s t : Pos}
 def probe (p : Look) (m : Bool) (full : Codes) (s : Pos) : Bool :=
   let head := full.take (full.length - s.tail.length)
   let tracker := (p.compile anySuffix).prime m outside head
-  (Core.walk ⟨s.start,tracker,m⟩ s.tail).accept
+  (Core.walk ⟨s.start,.regular tracker,m⟩ s.tail).accept
 
 def Ordered.ends (m : Bool) (full : Codes) : Ordered → Pos → List Pos
   | .plain p, s => p.ends m s
@@ -52,7 +52,7 @@ def Path (m : Bool) (full : Codes) (p : Look) (s t : Pos) : Prop :=
 theorem probe_iff (p : Look) (m : Bool) (full : Codes) (s : Pos) (ok : s.Valid m full) :
     probe p m full s = true ↔ ∃ b tail, p.Matches m outside full s.start s.tail b tail := by
   obtain ⟨head,rfl,ctx⟩ := ok
-  simp only [probe,List.length_append,Nat.add_sub_cancel,List.take_left,ctx,Core.walk_iff]
+  simp only [probe,List.length_append,Nat.add_sub_cancel,List.take_left,ctx,Core.walk_iff,Engine.Holds]
   rw [Tracker.prime_iff]
   simp only [Look.compile_iff, anySuffix_holds, and_true]
 

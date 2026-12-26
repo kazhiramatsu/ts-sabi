@@ -50,6 +50,8 @@ v=target/release/ts-verify
 
 文字列の [テンプレートと concat](textTemplate.ts) は文字列型の置換式と引数を受け取り、UTF-16 のコード単位を保存します。添字の範囲外、単独のサロゲート、[文字列の長さ上限を超える例](textTemplateFaults.ts) も区別します。上限を使う反例はソースと出力の対応を検査する通常モードで扱います。
 
+[String.raw](rawTemplate.ts) は [テンプレートの生の文字列](https://tc39.es/ecma262/2025/multipage/ecmascript-language-lexical-grammar.html#sec-static-semantics-trv) と文字列の置換式を連結します。CRLF と CR は LF に変わり、エスケープ表記は保持されます。組み込みの `String` をタグ以外に使うファイルは拒否します。[評価規則](RawTemplateLaws.lean) は置換式の例外と連結後の長さを区別します。[違反例](rawTemplateFault.ts) で両者の出力の違いと上限超過を確認できます。
+
 [文字列のオプショナルチェーン](textOptional.ts) は、`?.length`、`?.[index]`、`?.charAt?.(0)`、`?.at(index)?.length` などを扱います。連続するチェーンのレシーバーが `null` または `undefined` ならキーや引数を評価しません。[textOptionalFaults.ts](textOptionalFaults.ts) では、レシーバーが空文字列のときのゼロ除算も検査します。
 
 ## 明示仕様、例外、可変状態
@@ -94,6 +96,9 @@ v=target/release/ts-verify
 | `--returns` [returns.ts](async/returns.ts)、[returnsFinally.ts](async/returnsFinally.ts) | `yield` のあるジェネレーターを再開し、最終的な返り値を `f_returns(input, sent, result)` で検査します。最初の `next` の引数は無視されます。 |
 | `--async-returns` [asyncReturnsFinally.ts](async/asyncReturnsFinally.ts) | 非同期ジェネレーターの最終結果の履行を検査します。`finally` 内の `yield` で返り値を保留する場合を含みます。 |
 | `--loop` [for.ts](control/for.ts)、[while.ts](control/while.ts)、[doWhile.ts](control/doWhile.ts) | `bigint` の全入力で、繰り返しが停止し、戻り値が仕様を満たすことを検証します。ラベル付きの `break`、`continue`、[switch のフォールスルー](control/switch.ts)、[例外処理](control/catchFinally.ts) も扱います。 |
+| `--jsx` [render.tsx](jsx/render.tsx)、[unicode.tsx](jsx/unicode.tsx)、[broken.tsx](jsx/broken.tsx) | `.tsx` を `--jsx react --jsxFactory h --jsxFragmentFactory Fragment` で変換します。固定の純粋な `h`、新しいオブジェクトのデータ属性、子の値、フラグメントを扱い、[評価順](JsxOrder.lean) と戻り値を検証します。[JSX のテキスト](JsxText.lean) は文字参照を解釈してから UTF-16 コード単位で数えます。外部の React ランタイムや DOM は対象外です。 |
+| `--enum` [enumSpec.ts](objects/enumSpec.ts)、[enumSigned.ts](objects/enumSigned.ts)、[enumStrings.ts](objects/enumStrings.ts)、[enumFault.ts](objects/enumFault.ts) | ローカルの列挙型と出力 JS の初期化を照合します。数値が重複した場合、逆引きは最後のメンバー名を返します。文字列メンバーには逆引きが生成されません。[const enum](objects/enumConst.ts) は実行しない分岐を含む全ての置換箇所と列挙オブジェクトへの書き込みがないことを[検証します](ObjectEnumErase.lean)。 |
+| `--fluent` [fluentSpec.ts](objects/fluentSpec.ts)、[fluentFault.ts](objects/fluentFault.ts) | `this` を返す基底と派生のメソッド、private フィールド、getter を扱います。連鎖の途中で同じオブジェクトを読んだ時点の値と、最終的な参照の同一性を追跡します。 |
 | `--class-spec` [classSpec.ts](objects/classSpec.ts) | 継承したアクセサーの呼び出しに対し、結果、基底と派生それぞれの private フィールド、呼び出し順を比較します。加減算と比較の連言から、必要なら [反例](objects/classSpecFault.ts) の入力を計算します。 |
 | `--assign-spec` [assignSpec.ts](objects/assignSpec.ts) | 書き込み可能で列挙可能な `x`、`y` を持つ通常のオブジェクトを扱います。引数が同じ参照を指す全パターンで、コピー順、戻り値の同一性、更新後の値を検証します。 |
 | `--proxy-spec` [proxySpec.ts](objects/proxySpec.ts) | `set` と `get` の順番、対象プロパティの制約、例外までの更新を検証します。仕様関数は実行前後のスナップショットとトラップの記録を受け取り、`TypeError` を `undefined` として区別します。 |
@@ -106,7 +111,7 @@ v=target/release/ts-verify
 | `--consume` [consume.ts](async/consume.ts)、[consumeFirst.ts](async/consumeFirst.ts) | 非公開の非同期ジェネレーターを `for await...of` で消費し、完了と `bigint` 結果の仕様を証明します。早期終了時の `return`、`finally`、拒否も実行に含みます。 |
 | `--array-read` [arrayRead.ts](arrays/arrayRead.ts)、[arrayLast.ts](arrays/arrayLast.ts) | 穴のない `readonly bigint[]` と任意の `number` に対し、`length`、`at`、添字、分岐の結果を比較します。添字の安全性も実装と仕様の両方で検証します。 |
 | `--collection-spec` [keys.ts](objects/keys.ts)、[entries.ts](objects/entries.ts)、[spread.ts](objects/spread.ts) | 列挙とコピーの結果の長さを実行前のキー数と比較する `_ensures` を全入力で検査します。大小や等値の比較、条件式、`Object.keys` と `Reflect.ownKeys` を使用できます。 |
-| `--async-queue` [queuedReturn.ts](async/queuedReturn.ts)、[queuedThrow.ts](async/queuedThrow.ts)、[queuedBroken.ts](async/queuedBroken.ts) | async generator に対して完了を待たずに複数の要求を送ります。関数は Promise の配列を返し、`_responses` は決着後の観測値を要求順に受け取ります。[証明](AsyncGeneratorQueueContract.lean) では拒否理由、`done`、値、`finally` の中の `yield` を検証します。 |
+| `--async-queue` [queuedArithmetic.ts](async/queuedArithmetic.ts)、[queuedReturn.ts](async/queuedReturn.ts)、[queuedThrow.ts](async/queuedThrow.ts)、[queuedBroken.ts](async/queuedBroken.ts) | async generator に対して完了を待たずに複数の要求を送ります。関数は Promise の配列を返し、`_responses` は決着後の観測値を要求順に受け取ります。[証明](AsyncGeneratorQueueContract.lean) では拒否理由、`done`、値、`finally` の中の `yield` を検証します。 |
 | `--async-yields` [asyncYields.ts](async/asyncYields.ts) | 閉じた非同期ジェネレーターの各 `yield` に `_yields` を適用します。プリミティブを渡す有限の要求列、FIFO の順序、完了までジョブを処理したときの結果と各途中経過を検証します。 |
 | `--yields` [yields.ts](async/yields.ts) | `f_yields(x: bigint, value: bigint): boolean` を、任意の有限の要求履歴で `done: false` として観測される各値について検査します。各入力について少なくとも 1 値を生成して完了する履歴が必要です。 |
 | `--for-of` [forOf.ts](control/forOf.ts)、[forOfProduct.ts](control/forOfProduct.ts) | 密な `readonly bigint[]` と標準のイテレーターを仮定し、任意の有効な配列長で反復の順序と停止、初期値付き `reduce` を使う仕様との一致を検証します。[反例](control/forOfFault.ts) は `[0n, 1n]` です。 |
@@ -116,6 +121,8 @@ v=target/release/ts-verify
 | `--promise` [then.ts](async/then.ts) と [finally.ts](async/finally.ts) | `Promise.resolve` または `Promise.reject` から有限の `then`、`catch`、`finally` をつなぎ、履行値と仕様を検査します。引数を捕捉する算術式、条件分岐、例外に対応します。 |
 
 [正規表現の読み取り](RegExpParse.lean) は選択、グループ、文字クラス、量指定子、境界 `^` と `$`、ドットと `s`、`u`、`m` フラグの組み合わせに対応します。[emojiRange.ts](regex/emojiRange.ts) は補助平面の文字範囲、[lineFault.ts](regex/lineFault.ts) は行境界を扱います。[insideWord.ts](regex/insideWord.ts) は `\b` と `\B` による語境界を扱います。正規表現の 3 モードは[肯定、否定、入れ子の先読み](regex/nestedAhead.ts)、[可変長の後読み](regex/positiveBehind.ts)、[先読みの中の後読み](regex/crossBehind.ts) にも対応します。後読み内部のアサーション、先読みや後読みを含む部分式への直接の量指定、後方参照は対象外です。位置を読むモードでは `g` と `y` のないリテラルと標準のマッチ処理を仮定します。Unicode モードでも位置は UTF-16 コード単位で数えます。パターンは 1,024 文字、展開後は 128 ノードまでです。入力文字列には探索用の長さ制限を加えません。[判定器](RegExpDecision.lean) は 2 つのオートマトンの状態の組を幅優先でたどります。標準の `RegExp.prototype.test` と `exec` を仮定し、旧式の静的プロパティや実装のメモリ上限を観測しません。
+
+`i` は [ASCII の大小文字](RegExpFold.lean) を扱い、`iu` では [ſ と K](regex/caseUnicode.ts) もそれぞれ s と k に対応します。入力は任意の UTF-16 列です。パターン内の範囲は ASCII、対応する空白、サロゲート、U+1F300〜U+1FAFF などに限定し、未対応の大小文字変換が必要になる式は拒否します。`--regexp-position` では [2 つの検索](regex/orderPosition.ts) の `?.index ?? -1` 同士も `===` または [`!==`](regex/unequalPosition.ts) で比較できます。
 
 `--stateful` では `f_ensures` の引数は元の引数、宣言順の旧値、結果、宣言順の新値です。省略可能な `f_throws` では結果を外します。現在許可できる例外は `RangeError` です。[update.ts](state/update.ts) の `x = 0n` では除算までの `a` の変更が残り、`b` は元の値です。[Stateful.lean](examples/Stateful.lean) は複数回の呼び出しの書き込み順を証明します。
 

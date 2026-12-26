@@ -47,6 +47,14 @@ add("queuedReturn", calls, [first, cleanup, done, error, end]);
 add("queuedThrow", ["next()", "throw(x + 3n)", "next(x + 4n)", "return(x + 5n)"],
   [first, cleanup, error, ["D", "x + 5n"]]);
 add("queuedNext", ["next(0n)", "next(x - 1n)", "next()"], [first, cleanup, ["D", "x - 1n"]]);
+add("queuedArithmetic", ["next()", "next(x + 2n)", "next()"],
+  [["Y", "x * (x + 1n)"], ["Y", "1n + x"], ["D", "x * 2n"]], `    try {
+        yield await (x * x + x);
+        if (x) { return x + x; }
+        return 0n;
+    } finally {
+        yield x + 1n;
+    }`);
 add("queuedBroken", calls, [first, done, cleanup, error, end]);
 
 // All triples include interruption before startup, interruption of a

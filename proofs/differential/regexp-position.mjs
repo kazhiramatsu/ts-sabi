@@ -54,9 +54,61 @@ add("/(?<letter>a)/", ">= 0", "/a/", 0, "!==");
 add("/[]/", "=== 0", "/(?:)/", 0);
 add("/(?:)/", "=== 0", "/[]/", 0);
 
-const words = ["", "a", "b", "x", "abc", "xabc", "ababc", "aba", "aab", "abb", "acab", "x12",
+// Direct equality observes each first position, including missing
+// results. Later candidate sets and matched lengths can differ.
+function compare(expr, other, shortest = null, op = "===") {
+  const target = other + "?.index ?? -1";
+  const ts = "export function f(text: string): number { return " + expr + "?.index ?? -1; }\n" +
+    "function f_ensures(input: string, result: number): boolean { return result " + op +
+    " (" + target + "); }\n";
+  cases.push({ ts, target, shortest });
+}
+compare("/(?<run>a+)/.exec(text)", "input.match(/a/)");
+compare("text.match(/a|(?<=a)b/)", "/a/.exec(input)");
+compare("/(?<span>ab)|b/.exec(text)", "input.match(/a(?=b)|b/)");
+compare("/(?<pair>ab)|b/.exec(text)", "input.match(/b/)", 2);
+compare("text.match(/(?<=a)b/)", "/ab/.exec(input)", 2);
+compare("/x/.exec(text)", "input.match(/a/)", 1);
+compare("/^a/m.exec(text)", "/a/m.exec(input)", 2);
+compare("/(?:)/.exec(text)", "input.match(/[]/)", null, "!==");
+compare("/(?:)/.exec(text)", "input.match(/[]/)", 0);
+compare("/a/.exec(text)", "input.match(/b/)", 0, "!==");
+compare("/a+?/.exec(text)", "input.match(/a+/)");
+compare("/(?:a|ab)/.exec(text)", "input.match(/ab|a/)");
+compare("/a/.exec(text)", "input.match(/a|a(?=b)/)");
+compare("/b/.exec(text)", "input.match(/b|(?<=b)c/)");
+compare("/ab/.exec(text)", "input.match(/a(?=b)/)");
+compare("/b/.exec(text)", "input.match(/(?=b)/)");
+compare("/a*/.exec(text)", "input.match(/^/)");
+compare("/[ab]/.exec(text)", "input.match(/a|b/)");
+compare("/^a/m.exec(text)", "input.match(/(?<=^)a/m)");
+compare("/^a/m.exec(text)", "input.match(/x?^a/m)");
+compare("/^a/s.exec(text)", "input.match(/^a/)");
+compare("/.a/s.exec(text)", "input.match(/.a/)", 2);
+compare("/(?<=😀)x/u.exec(text)", "input.match(/😀x/u)", 3);
+compare("/(?<x>😀+)x/u.exec(text)", "input.match(/😀x/u)", 5);
+compare("/😀/u.exec(text)", "input.match(/(?=😀)/u)");
+compare("/\\uD800/u.exec(text)", "input.match(/[]/u)", 1);
+compare("/a$/m.exec(text)", "input.match(/a(?=$)/m)");
+compare("/(?!a)/.exec(text)", "input.match(/[^a]|$/)");
+compare("/a(?=b)/.exec(text)", "input.match(/(?<=a)b/)", 2);
+compare("/\\bword\\b/.exec(text)", "input.match(/\\bword(?=\\b)/)");
+
+add("/(?<letter>s)/iu", ">= 0", "/[sS]/u", 1);
+add("/(?<letter>k)/iu", "=== 0", "/^[kKK]/u");
+add("/(?<word>\\w+)\\b/iu", ">= 0", "/\\w/iu");
+add("/(?<=😀)s/ui", "!== -1", "/😀[sSſ]/u");
+add("/\\b/iu", ">= 0", "/\\w/i", 1);
+add("/[a-z]/i", ">= 0", "/[a-z]/iu", 1);
+compare("/(?<letter>K+)/iu.exec(text)", "input.match(/K/iu)");
+compare("/(?<=s)k/iu.exec(text)", "input.match(/sk/iu)", 2);
+compare("/a/i.exec(text)", "input.match(/[aA]/)");
+compare("/ſ/iu.exec(text)", "input.match(/s/iu)");
+
+const words = ["A", "AB", "Abb", "B", "s", "S", "ſ", "k", "K", "K", "ſK", "SK", "😀ſK", "ſ\nK", "ı", "İ", "I", "ß", "ẞ", "ſſ",
+  "", "a", "b", "x", "abc", "xabc", "ababc", "aba", "aab", "abb", "acab", "x12",
   "12", "a c", "cat", "Ø", "_0", "a\n", "\nab", "\r\nabc", "a\u2028b", "\u2029a", "\0x",
-  "😀", "😀x", "x😀x", "😀😀", "😀abc", "0😀0", "\ud800", "\udc00", "\ud800x", "\ud800\udc00x",
+  "word", "no word!", "words", "aabb", "😀😀x", "😀", "😀x", "x😀x", "😀😀", "😀abc", "0😀0", "\ud800", "\udc00", "\ud800x", "\ud800\udc00x",
   "\ud83d", "\ude00", "\ud83d\ud83d\ude00", "\ude00\ud83d", "(", ">", "?", "<"];
 const alphabet = [0, 10, 97, 98, 120, 0xd800, 0xdc00];
 for (const x of alphabet) for (const y of alphabet) words.push(String.fromCharCode(x, y));
@@ -82,19 +134,21 @@ try {
   if (modeled.length !== stems.length) throw Error("wrong position decision count");
   let failures = 0;
   for (const [i, stem] of stems.entries()) {
-    const { ts, atStart, shortest } = cases[i];
+    const { ts, atStart, target, shortest } = cases[i];
     const js = readFileSync(stem + ".js", "utf8") + "\nexport { f_ensures };\n";
-    const { f, f_ensures } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+    const reader = "export function reference(input) { return " + (target ?? "null") + "; }\n";
+    const { f, f_ensures, reference } = await import("data:text/javascript;base64," + Buffer.from(js + reader).toString("base64"));
     function observe(s) {
       const index = f(s);
       if (!Number.isInteger(index) || Object.is(index, -0) || index < -1 || index > s.length)
         throw Error("invalid index " + ts);
-      const actual = atStart ? index === 0 : index >= 0;
-      // At zero both forms of the normalized observation are true.
-      const wanted = f_ensures(s, 0);
+      const other = reference(s);
+      const actual = other === null ? (atStart ? index === 0 : index >= 0) : index === other;
+      // Supply the value making the normalized observation true.
+      const wanted = f_ensures(s, other ?? 0);
       const pass = f_ensures(s, index);
       if (pass !== (actual === wanted)) throw Error("invalid postcondition " + ts);
-      return index + ":" + actual + ":" + wanted + ":" + pass;
+      return index + ":" + (other ?? "-") + ":" + actual + ":" + wanted + ":" + pass;
     }
     const observations = words.map(observe).join(",");
     let prefix = "ok";

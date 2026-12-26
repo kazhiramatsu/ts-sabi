@@ -108,6 +108,8 @@ fn operation_modes_reject_extra_declarations_and_modifiers() -> Result<()> {
         (Feature::Combinator, "async/raceEmpty", "use"),
         (Feature::Destructure, "objects/destructuring", "unpack"),
         (Feature::Loop, "control/for", "bounded"),
+        (Feature::Enum, "objects/enumSpec", "choose"),
+        (Feature::Fluent, "objects/fluentSpec", "tally"),
         (Feature::Loop, "control/switch", "dispatch"),
         (Feature::Loop, "control/catchFinally", "recover"),
         (Feature::Loop, "control/throwFault", "checked"),
@@ -131,6 +133,29 @@ fn operation_modes_reject_extra_declarations_and_modifiers() -> Result<()> {
                 assert!(other.inspect(&source).is_err(), "{other:?} accepted {path}");
             }
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn jsx_requires_a_tsx_implementation_and_an_explicit_contract() -> Result<()> {
+    let path = ROOT.join("proofs/jsx/render.tsx");
+    let source = Language::Tsx.read(&path)?;
+    assert_eq!(Feature::Jsx.inspect(&source)?, ["render"]);
+    assert!(Language::Ts.read(&path).is_err());
+    assert!(Language::Tsx.read(&ROOT.join("proofs/program.ts")).is_err());
+    for path in ["foo.d.tsx", "foo.d.ts", "foo.jsx", "foo.tsx.js"] {
+        assert!(Language::from_path(Path::new(path)).is_err(), "{path}");
+    }
+    for bad in [
+        format!("// @ts-nocheck\n{source}"),
+        format!("/// <reference path=\"other.ts\" />\n{source}"),
+        format!("import './side-effect.js';\n{source}"),
+        format!("{source}\nexport function extra() {{ return 0n; }}"),
+        source.replace("render_ensures", "other_ensures"),
+        source.replace("export function render", "function render"),
+    ] {
+        assert!(Feature::Jsx.inspect(&bad).is_err(), "{bad}");
     }
     Ok(())
 }

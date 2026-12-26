@@ -6,7 +6,10 @@ open JSText Index
 /- Reuse the verified breadth-first comparison on raw UTF-16 strings.
    The first-position theorem and its exact binary64 representation hold
    for every input. The product must decide only the user's Boolean test. -/
-def File.machine (f : File) : Pair := compareQueries (f.condition.query f.literal) f.expected
+def File.machine (f : File) : Pair :=
+  match f.requirement with
+  | .test c spec => compareQueries (c.query f.literal) (expected c spec f.unequal)
+  | .index _ plan => positionPair f.literal plan f.unequal
 
 def File.findExact (f : File) : Option Units := f.machine.findExact
 
@@ -14,7 +17,10 @@ def File.decideAll (f : File) : Bool := f.findExact.isNone
 
 theorem File.fails_iff (f : File) (xs : Units) :
     f.machine.Fails xs ↔ f.actual xs ≠ f.wanted xs := by
-  rw [machine,compare_iff,observed,wanted]
+  unfold machine actual wanted returned
+  cases f.requirement with
+  | test c spec => simp only [compare_iff,c.observed]
+  | index method plan => exact position_pair_iff f.literal plan f.method method f.unequal xs
 
 variable {ts js : Codes} {f : File} {xs : Units}
 

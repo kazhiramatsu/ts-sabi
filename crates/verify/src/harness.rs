@@ -95,9 +95,14 @@ struct Case {
 
 impl Case {
     fn module(id: &str, suite: Suite) -> Self {
+        let ext = if matches!(suite, Suite::Operation(Feature::Jsx, _)) {
+            "tsx"
+        } else {
+            "ts"
+        };
         Self {
             id: id.to_owned(),
-            path: format!("{id}.ts"),
+            path: format!("{id}.{ext}"),
             suite,
         }
     }
@@ -411,6 +416,22 @@ fn registry(stage: Stage) -> Vec<Case> {
         ("regex/startPositionFault", Feature::RegExpPosition, Goal::Refuted("startPositionFault: counterexample (\"\\na\"), returned 1, expected position 0, postcondition false")),
         ("regex/astralPositionFault", Feature::RegExpPosition, Goal::Refuted("astralPositionFault: counterexample (\"😀x\"), returned 2, expected no match, postcondition false")),
         ("regex/surrogatePositionFault", Feature::RegExpPosition, Goal::Refuted("surrogatePositionFault: counterexample (\"\\ud800\\u0078\"), returned 1, expected no match, postcondition false")),
+        ("regex/samePosition", Feature::RegExpPosition, Goal::Proved),
+        ("regex/extraPosition", Feature::RegExpPosition, Goal::Proved),
+        ("regex/orderPosition", Feature::RegExpPosition, Goal::Proved),
+        ("regex/unequalPosition", Feature::RegExpPosition, Goal::Proved),
+        ("regex/orderPositionFault", Feature::RegExpPosition, Goal::Refuted("orderPositionFault: counterexample (\"ab\"), returned 0, expected position 1, postcondition false")),
+        ("regex/behindPositionFault", Feature::RegExpPosition, Goal::Refuted("behindPositionFault: counterexample (\"ab\"), returned 1, expected position 0, postcondition false")),
+        ("regex/onlyPositionFault", Feature::RegExpPosition, Goal::Refuted("onlyPositionFault: counterexample (\"a\"), returned -1, expected position 0, postcondition false")),
+        ("regex/multilinePositionFault", Feature::RegExpPosition, Goal::Refuted("multilinePositionFault: counterexample (\"\\0a\"), returned -1, expected position 1, postcondition false")),
+        ("regex/caseToken", Feature::RegExp, Goal::Proved),
+        ("regex/caseUnicode", Feature::RegExp, Goal::Proved),
+        ("regex/caseBoundary", Feature::RegExp, Goal::Proved),
+        ("regex/caseLongFault", Feature::RegExp, Goal::Refuted("caseLongFault: counterexample (\"ſ\"), returned false, expected true, postcondition false")),
+        ("regex/caseKelvinFault", Feature::RegExp, Goal::Refuted("caseKelvinFault: counterexample (\"K\"), returned true, expected false, postcondition false")),
+        ("regex/caseGlobal", Feature::RegExpIndex, Goal::Proved),
+        ("regex/casePosition", Feature::RegExpPosition, Goal::Proved),
+        ("regex/casePositionFault", Feature::RegExpPosition, Goal::Refuted("casePositionFault: counterexample (\"ſ\"), returned 0, expected no match, postcondition false")),
         ("regex/repeatGlobal", Feature::RegExpIndex, Goal::Proved),
         ("regex/greedyGlobal", Feature::RegExpIndex, Goal::Proved),
         ("regex/stickyPair", Feature::RegExpIndex, Goal::Proved),
@@ -513,6 +534,20 @@ fn registry(stage: Stage) -> Vec<Case> {
         ("objects/graphFilterChain", Feature::Graph, Goal::Proved),
         ("objects/graphFilterEach", Feature::Graph, Goal::Proved),
         ("objects/graphFilterFault", Feature::Graph, Goal::Refuted("identicalFields: counterexample (1n), returned 1n, postcondition false")),
+        ("objects/fluentSpec", Feature::Fluent, Goal::Proved),
+        ("objects/fluentDirect", Feature::Fluent, Goal::Proved),
+        ("objects/fluentFault", Feature::Fluent, Goal::Refuted("once: counterexample (1n), returned 3n, postcondition false")),
+        ("async/queuedArithmetic", Feature::AsyncQueue, Goal::Proved),
+        ("jsx/render", Feature::Jsx, Goal::Proved),
+        ("jsx/broken", Feature::Jsx, Goal::Refuted("broken: counterexample (0n), returned 50n, postcondition false")),
+        ("objects/enumSpec", Feature::Enum, Goal::Proved),
+        ("objects/enumStrings", Feature::Enum, Goal::Proved),
+        ("objects/enumSigned", Feature::Enum, Goal::Proved),
+        ("objects/enumFault", Feature::Enum, Goal::Refuted("wrong: counterexample (1n), returned 2n, postcondition false")),
+        ("jsx/unicode", Feature::Jsx, Goal::Proved),
+        ("objects/enumConst", Feature::Enum, Goal::Proved),
+        ("objects/enumConstSigned", Feature::Enum, Goal::Proved),
+        ("objects/enumConstFault", Feature::Enum, Goal::Refuted("fee: counterexample (0n), returned 6n, postcondition false")),
         ("arrays/arrayRead", Feature::ArrayRead, Goal::Proved),
         ("arrays/arrayLast", Feature::ArrayRead, Goal::Proved),
         ("arrays/arrayLength", Feature::ArrayRead, Goal::Proved),

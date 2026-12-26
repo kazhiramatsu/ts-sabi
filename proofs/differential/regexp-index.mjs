@@ -31,9 +31,12 @@ const literals = [
   "/(a)(?<=^a)(b)/g", "/(a|b)(?<=b)a/y", "/(?<=\\b)a/g", "/(?<=a\\B)b/g",
   "/(?<=a{1,3})b/g", "/(?<=a*)b/gy", "/(?<!a*)b/g", "/(?<=a$)\\n/gm",
   "/(?<=😀)x/gu", "/(?<=.)x/usg", "/(?<!.)x/usy", "/(?<=^.)x/gu",
+  "/\\b\\w+\\b/giu", "/s/gi", "/s/igu", "/k/gyui", "/[^a-z]/igy", "/[A-Z]+?/ig",
+  "/(?<=s)k/igu", "/s(?=k)/giuy", "/^k$/migu", "/(?<=😀)s/giu", "/[😀-🙏]/iuy", "/K+/gui",
 ];
 const starts = [0, 1, 2, 3, 7, 16, -1, -0, NaN, Infinity, -Infinity, 1.75, -1.5, Number.MAX_SAFE_INTEGER];
 const words = [
+  "A", "AB", "Abb", "B", "s", "S", "ſ", "k", "K", "K", "ſK", "SK", "😀ſK", "ſ\nK", "ı", "İ", "I", "ß", "ẞ", "ſſ",
   "", "a", "b", "ab", "ba", "aaa", "aaab", "aabb", "abaa", "aabab", "xaaa", "abc",
   "a bb", "foo-bar", "a😀b", "Ø", "\b", "_", "_0", "1234", "1a2", " \n", "a\n", "\nab\n", "a\r\nb", "a\u2028b", "\u2029", "😀", "😀x",
   "a😀", "😀😀", "\ud83d", "\ude00", "\ud83d\ud83d\ude00", "\ude00\ud83d", "\0a",

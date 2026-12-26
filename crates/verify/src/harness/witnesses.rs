@@ -153,6 +153,12 @@ pub(super) fn check(
     ] {
         return Err(format!("unexpected optional access witness: {:?}", report.messages).into());
     }
+    if name == "rawTemplateFault" && report.messages != [
+        "escaped: counterexample (\"\"), postcondition false",
+        "overflow: counterexample (string(length 9007199254740991)), string exceeds the UTF-16 length limit in implementation",
+    ] {
+        return Err(format!("unexpected raw template witness: {:?}", report.messages).into());
+    }
     if name == "textTemplateFaults" && report.messages != [
         "spelling: counterexample (false), postcondition false",
         "overflow: counterexample (string(length 9007199254740991)), string exceeds the UTF-16 length limit in implementation",

@@ -1,4 +1,4 @@
-import RegExpTrackerLaws
+import RegExpBefore
 
 namespace ECMA.RegExp
 open JSText
@@ -7,15 +7,15 @@ open JSText
    special start-of-input position, then feeds characters in the selected input mode. -/
 structure Core where
   start : Context
-  tracker : Tracker
+  tracker : Engine
   multiline : Bool
   deriving DecidableEq, Repr
 
-def Pattern.core (p : Pattern) (m : Bool) : Core := ⟨outside, .basic [p.search], m⟩
+def Pattern.core (p : Pattern) (m : Bool) : Core := ⟨outside, .regular (.basic [p.search]), m⟩
 
 def Core.residuals (s : Core) : List Pattern :=
   match s.tracker with
-  | .basic ps => ps
+  | .regular (.basic ps) => ps
   | _ => []
 
 def Core.step (s : Core) (u : Nat) : Core :=
@@ -27,7 +27,12 @@ def Core.accept (s : Core) : Bool := s.tracker.accept s.start
 theorem Core.step_residuals (s : Core) (u : Nat) :
     (s.step u).residuals = advance s.residuals s.start (mark s.multiline u) u := by
   cases s with
-  | mk a tracker m => cases tracker <;> rfl
+  | mk a tracker m =>
+      cases tracker with
+      | regular t => cases t <;> rfl
+      | before =>
+          simp only [step,Engine.step]
+          split <;> rfl
 
 def Core.walk (s : Core) (xs : Codes) : Core := xs.foldl step s
 
@@ -44,7 +49,7 @@ theorem Core.walk_iff (s : Core) (xs : Codes) :
 theorem Pattern.testCodes_iff (p : Pattern) (multi : Bool) (xs : Codes) :
     p.testCodes multi xs = true ↔ Hit multi p xs := by
   rw [hit_iff, testCodes, Core.walk_iff]
-  simp [core,Tracker.Holds]
+  simp [core,Engine.Holds,Tracker.Holds]
 
 /- All partial derivatives are drawn from a finite support. Each branch
    below contributes at most one residual per occurrence of an atom. -/

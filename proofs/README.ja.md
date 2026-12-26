@@ -49,6 +49,16 @@ target/debug/ts-verify --require-source example.ts --replay target/example.lean
 
 反例が見つかっても、ほかの関数の証明を続けます。例えば [broken.ts](broken.ts) では、補助関数 `successor` は証明済み、残る3関数には反例があります。[Assessment.lean](Assessment.lean) を使って、各宣言に証明済み・反例あり・未判定のいずれかが一意に対応することを確認します。すべて判定できた場合は、証明書の `source_decided` が「全件が証明済み」と「ファイル全体が仕様を満たす」の同値性を示します。反例がなく、未判定が残る場合は終了コード 2 です。
 
+## テンプレート文字列と TSX を試す
+
+```sh
+target/debug/ts-verify --require-js proofs/rawTemplate.ts
+target/debug/ts-verify --jsx proofs/jsx/render.tsx --emit-js target/render.js --emit target/render.lean
+target/debug/ts-verify --jsx proofs/jsx/render.tsx --match-js target/render.js --replay target/render.lean
+```
+
+[文字列の例](rawTemplate.ts) では `String.raw` がバックスラッシュとその後の文字を保持することを検証します。[TSX の例](jsx/render.tsx) は独自のファクトリ `h` を使います。Lean は属性の上書き、子の評価順、フラグメントを含めて、全ての `bigint` 入力で結果が `22n * x + 50n` になることを証明します。保存した JS と証明書の照合には最後のコマンドを使います。出力先には新しいファイル名を指定してください。[対応する TSX の範囲](Operations.ja.md) はファクトリと属性の形を限定しています。
+
 ## 生成した JavaScript も検証する
 
 ```sh

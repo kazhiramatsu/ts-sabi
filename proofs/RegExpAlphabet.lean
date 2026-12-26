@@ -149,6 +149,25 @@ theorem Tracker.step_congr (t : Tracker) (a z : Context) (h : SameCell u v t.cut
       rw [Pending.cuts] at h
       rw [Pending.step, Pending.step, ih h.left, jh h.right]
 
+theorem Pending.step_congr (l : Pending) (a z : Context) (h : SameCell u v l.cuts) :
+    l.step a z u = l.step a z v := by
+  induction l using Pending.rec (motive_1 := fun _ => True) with
+  | nil => rfl
+  | cons p ps _ ih =>
+      rw [cuts] at h
+      rw [step,step,p.step_congr a z h.left,ih h.right]
+  | _ => trivial
+
+theorem Engine.step_congr (t : Engine) (a z : Context) (h : SameCell u v t.cuts) :
+    t.step a z u = t.step a z v := by
+  cases t with
+  | regular p => rw [step,step,p.step_congr a z h]
+  | before p q prior trials =>
+      rw [cuts] at h
+      simp only [step,p.step_congr a z h.left.left.left,q.step_congr a z h.left.left.right,
+        prior.step_congr a z h.left.right,trials.step_congr a z h.right,
+        p.remember_congr a z h.left.left.left,q.remember_congr a z h.left.left.right]
+
 def Core.cuts (s : Core) : List Nat :=
   (if s.multiline then Class.terminator.cuts else []) ++
     Class.word.cuts ++ s.tracker.cuts

@@ -73,7 +73,7 @@ fn returns_promise(arena: &NodeArena, f: NodeId) -> bool {
 
 impl Feature {
     pub(crate) fn inspect(self, source: &str) -> Result<Vec<&'static str>> {
-        self.inspect_file(&program::parse_checked(source)?)
+        self.inspect_file(&program::parse_language(source, self.language())?)
     }
 
     // Only modes that check a user-written postcondition are eligible for
@@ -442,6 +442,48 @@ impl Feature {
                 }) =>
             {
                 check_post(*f, *post, &[2, 3, 7])?;
+                std::slice::from_ref(f)
+            }
+            (Self::Jsx, [global, factory, fragment, f, post])
+                if arena.node(*global).kind == K::ModuleDeclaration
+                    && arena
+                        .node(*factory)
+                        .as_function_declaration()
+                        .is_some_and(|fun| {
+                            program::ident(arena, fun.name) == Ok("h") && fun.modifiers.is_none()
+                        })
+                    && arena.node(*fragment).kind == K::VariableStatement
+                    && descendants(arena, *f).any(|id| {
+                        matches!(
+                            arena.node(id).kind,
+                            K::JsxElement | K::JsxFragment | K::JsxSelfClosingElement
+                        )
+                    }) =>
+            {
+                check_post(*f, *post, &[2])?;
+                std::slice::from_ref(f)
+            }
+            (Self::Enum, [enumeration, f, post])
+                if arena
+                    .node(*enumeration)
+                    .as_enum_declaration()
+                    .is_some_and(|d| {
+                        d.modifiers.is_none_or(|mods| {
+                            matches!(arena.node_array(mods).nodes, [modifier]
+                            if arena.node(*modifier).kind == K::ConstKeyword)
+                        })
+                    }) =>
+            {
+                check_post(*f, *post, &[2])?;
+                std::slice::from_ref(f)
+            }
+            (Self::Fluent, [base, child, f, post])
+                if [base, child].into_iter().all(|id| {
+                    arena.node(*id).kind == K::ClassDeclaration
+                        && descendants(arena, *id).any(|node| arena.node(node).kind == K::ThisType)
+                }) =>
+            {
+                check_post(*f, *post, &[2])?;
                 std::slice::from_ref(f)
             }
             (Self::Graph, [f, post]) => {
@@ -1053,7 +1095,9 @@ impl Feature {
                     matches!(params,[p] if arena.node(*p).as_parameter().and_then(|n| n.r#type).is_some_and(|t|arena.node(t).kind == K::StringKeyword))
                         && result == wanted
                 }
-                Self::Graph => count == 1 && result == K::BigIntKeyword,
+                Self::Enum | Self::Jsx | Self::Fluent | Self::Graph => {
+                    count == 1 && result == K::BigIntKeyword
+                }
                 Self::Local => count <= 1 && result == K::BigIntKeyword,
                 Self::AsyncArrayFold | Self::AsyncArrayFind => result == K::TypeReference,
                 Self::ArrayMethods => result == K::BigIntKeyword,

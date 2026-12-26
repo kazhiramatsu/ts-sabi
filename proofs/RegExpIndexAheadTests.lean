@@ -137,7 +137,7 @@ example : ∃ f, readPair endAheadTS endAheadJS = some f ∧
 example : (readPair endAheadTS endAheadJS).map
     (fun f => f.returned [0xd800,0xdc00] (.ord 0)) = some (.fromBig 2) := by decide +kernel
 
-example : ["/(?=a)?/g", "/(?!a){1}/uy", "/(?:(?=a)a)*/g", "/(?<=x)?/g", "/(?=a)/gi"].all
+example : ["/(?=a)?/g", "/(?!a){1}/uy", "/(?:(?=a)a)*/g", "/(?<=x)?/g", "/(?=a)/gii"].all
     (fun raw => (Parser.literal (letters raw)).isNone) = true := by decide +kernel
 
 end ECMA.RegExp.Index

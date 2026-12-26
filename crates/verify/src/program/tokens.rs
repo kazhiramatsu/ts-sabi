@@ -61,10 +61,62 @@ pub(super) fn bigint(a: &NodeArena, id: NodeId) -> Result<String> {
     Err("invalid bigint literal".into())
 }
 
+// The tag sees raw source units, including invalid escapes and line
+// continuations. Normalize physical line endings before UTF-16 encoding.
+fn raw_tokens(
+    a: &NodeArena,
+    id: NodeId,
+    quoted: &mut BTreeMap<u32, Vec<u16>>,
+    pending: &mut Vec<(NodeId, bool)>,
+) -> Result<()> {
+    let tag = required(a.node(id).as_tagged_template_expression())?;
+    let access = a.node(required(tag.tag)?);
+    let property = required(access.as_property_access_expression())?;
+    if tag.type_arguments.is_some()
+        || tag.question_dot_token.is_some()
+        || property.question_dot_token.is_some()
+        || super::ident(a, property.expression)? != "String"
+        || super::ident(a, property.name)? != "raw"
+    {
+        return Err("expected a String.raw template".into());
+    }
+    let mut push = |piece: NodeId| -> Result<()> {
+        let node = a.node(piece);
+        let text = node
+            .as_no_substitution_template_literal()
+            .and_then(|p| p.raw_text)
+            .or_else(|| node.as_template_head().and_then(|p| p.raw_text))
+            .or_else(|| node.as_template_middle().and_then(|p| p.raw_text))
+            .or_else(|| node.as_template_tail().and_then(|p| p.raw_text));
+        let raw = required(a.text_str(required(text)?))?;
+        let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+        if quoted
+            .insert(node.end, normalized.encode_utf16().collect())
+            .is_some()
+        {
+            return Err("duplicate raw template token".into());
+        }
+        Ok(())
+    };
+    let literal = required(tag.template)?;
+    let Some(template) = a.node(literal).as_template_expression() else {
+        return push(literal);
+    };
+    push(required(template.head)?)?;
+    for &span in a.node_array(required(template.template_spans)?).nodes {
+        let span = required(a.node(span).as_template_span())?;
+        pending.push((required(span.expression)?, true));
+        push(required(span.literal)?)?;
+    }
+    Ok(())
+}
+
 impl Tokens {
     pub fn collect(a: &NodeArena, statements: &[NodeId], source: &str) -> Result<Self> {
         let mut pending: Vec<_> = statements.iter().map(|&id| (id, false)).collect();
         let mut quoted = BTreeMap::new();
+        let mut raw = false;
+        let mut other_string = false;
         let mut big = BTreeMap::new();
         let mut numeric = BTreeMap::new();
         let mut annotations = Vec::new();
@@ -72,8 +124,16 @@ impl Tokens {
         while let Some((id, substitution)) = pending.pop() {
             let node = a.node(id);
             if node.kind == K::TaggedTemplateExpression {
-                return Err("tagged templates are unsupported".into());
+                if substitution {
+                    return Err("nested tagged templates are unsupported".into());
+                }
+                raw_tokens(a, id, &mut quoted, &mut pending)?;
+                raw = true;
+                continue;
             }
+            other_string |= node
+                .as_identifier()
+                .is_some_and(|ident| ident.text() == "String");
             if substitution
                 && matches!(
                     node.kind,
@@ -128,6 +188,9 @@ impl Tokens {
                     false
                 });
             }
+        }
+        if raw && other_string {
+            return Err("String.raw requires an unshadowed String used only for tags".into());
         }
         Ok(Self {
             quoted: quoted.into(),

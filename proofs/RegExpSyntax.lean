@@ -3,7 +3,7 @@ import NativeText
 namespace ECMA.RegExp
 open JSText
 
-/- Regular-expression language for the case-sensitive variant of
+/- Regular-expression language for the core of
    ECMAScript 2025 §22.2. No backreferences, lookaround or stateful flags.
    A character is one UTF-16 unit or, with u, a decoded code point.
    In either case a lone surrogate is representable. -/
@@ -13,6 +13,7 @@ structure Flags where
   unicode : Bool := false
   multiline : Bool := false
   dotAll : Bool := false
+  ignoreCase : Bool := false
   deriving DecidableEq, Repr
 
 inductive Class where
@@ -48,8 +49,8 @@ def Class.terminator : Class :=
 
 /- The adjacent character carries two independent observations. At the
    outer edge of the input the line assertion succeeds and IsWordChar is
-   false. Without ignoreCase, the word class is always [A-Za-z0-9_],
-   including in Unicode mode. -/
+   false. The word class is [A-Za-z0-9_] after the optional
+   Unicode ignore-case projection (see RegExpCase). -/
 structure Context where
   edge : Bool
   word : Bool

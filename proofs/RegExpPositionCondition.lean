@@ -70,14 +70,65 @@ theorem Condition.exact (c : Condition) (r : Literal) (method : Method)
     change xs.length < 2 ^ 53 at legal
     exact c.hit n (by omega)
 
+/- A leading positive lookbehind can be consumed as an ordinary prefix
+   when only existence matters. The returned position and the absolute
+   start comparison must keep the original expression. -/
+def presence (q : Query) : Query :=
+  match q.pattern with
+  | .seq (.behind true p) t => {q with pattern := .seq (.regular p) t}
+  | _ => q
+
+theorem presence_test (q : Query) (xs : Units) :
+    (presence q).test xs = q.test xs := by
+  unfold presence
+  split
+  · rename_i p t eq
+    simp only [Query.test,eq,Look.test_behind]
+  · rfl
+
 def Condition.query (c : Condition) (r : Literal) : Query :=
-  if c.atStart then r.startQuery else r.query
+  if c.atStart then r.startQuery else presence r.query
 
 theorem Condition.observed (c : Condition) (r : Literal) (method : Method) (xs : Units) :
     c.observe (r.index method xs) = (c.query r).test xs := by
   unfold observe query
   split
   · exact r.index_zero method xs
-  · exact r.index_found method xs
+  · rw [presence_test]
+    exact r.index_found method xs
+
+
+theorem Literal.small_index (r : Literal) (method : Method) (xs : Units) (legal : Valid xs) :
+    r.index method xs = -1 ∨ ∃ n : Nat, r.index method xs = n ∧ n ≤ 2 ^ 53 := by
+  have bound := r.bounds method xs
+  generalize r.index method xs = i at bound ⊢
+  change xs.length < 2 ^ 53 at legal
+  rcases bound with miss | ⟨nonneg,le⟩
+  · exact .inl miss
+  · obtain ⟨n,rfl⟩ := Int.eq_ofNat_of_zero_le nonneg
+    exact .inr ⟨n,rfl,by omega⟩
+
+theorem Literal.index_eq (r s : Literal) (method other : Method) (xs : Units) (legal : Valid xs) :
+    (JSNumber.fromBig (r.index method xs)).eq (.fromBig (s.index other xs)) =
+      decide (r.index method xs = s.index other xs) := by
+  rcases r.small_index method xs legal with miss | ⟨i,hit,hi⟩ <;>
+    rcases s.small_index other xs legal with no | ⟨j,yes,hj⟩
+  · rw [miss,no,minus_one]
+    decide +kernel
+  · obtain ⟨rank,eq,_⟩ := JSNumber.length_rank j hj
+    rw [miss,yes,minus_one,eq]
+    rw [Bool.eq_iff_iff]
+    simp only [JSNumber.eq,JSNumber.raw_ord,JSNum.eq_ord,beq_iff_eq,decide_eq_true_eq]
+    omega
+  · obtain ⟨rank,eq,_⟩ := JSNumber.length_rank i hi
+    rw [hit,no,minus_one,eq]
+    rw [Bool.eq_iff_iff]
+    simp only [JSNumber.eq,JSNumber.raw_ord,JSNum.eq_ord,beq_iff_eq,decide_eq_true_eq]
+    omega
+  · rw [hit,yes]
+    have eq := Binary.length_length i j hi hj .eq
+    simp only [Binary.numeric,Binary.natTest] at eq
+    rw [← eq,decide_eq_decide]
+    omega
 
 end ECMA.RegExp.Position

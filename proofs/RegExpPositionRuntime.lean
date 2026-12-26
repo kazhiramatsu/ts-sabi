@@ -19,15 +19,16 @@ structure Literal where
   plan : Ordered
   unicode : Bool
   multiline : Bool
+  project : Bool
   deriving DecidableEq, Repr
 
 def Literal.matcher (r : Literal) : Matcher :=
-  ⟨r.plan,r.unicode,r.multiline,false,false⟩
+  ⟨r.plan,r.unicode,r.multiline,false,false,r.project⟩
 
 def Literal.query (r : Literal) : Query :=
-  ⟨r.plan.erase,false,r.unicode,r.multiline⟩
+  ⟨r.plan.erase,false,r.unicode,r.multiline,r.project⟩
 
-def Literal.codes (r : Literal) (xs : Units) := decode r.unicode xs
+def Literal.codes (r : Literal) (xs : Units) := decode r.unicode (Case.input r.project xs)
 
 def Literal.exec (r : Literal) (xs : Units) : Option Found := r.matcher.hit xs ⟨.ord 0,true⟩
 
@@ -65,7 +66,7 @@ theorem Literal.index_found (r : Literal) (method : Method) (xs : Units) :
     decide (0 ≤ r.index method xs) = r.query.test xs := by
   rw [index,call_eq]
   have same := r.matcher.unshifted xs ⟨.ord 0,true⟩ rfl rfl
-  change (r.exec xs).isSome = r.plan.erase.testWith r.unicode r.multiline xs at same
+  change (r.exec xs).isSome = r.plan.erase.testWith r.unicode r.multiline (Case.input r.project xs) at same
   simp only [query,Query.test,← same]
   cases r.exec xs <;> simp
 
@@ -138,7 +139,7 @@ theorem Literal.returns (r : Literal) (method : Method) (xs : Units) :
       obtain ⟨head,eq,ctx⟩ := (positions_iff ..).mp mem
       change r.codes xs = head ++ hit.first.tail at eq
       change hit.first.start = cursor r.multiline outside head at ctx
-      have size : units (r.codes xs) = xs.length := decode_width _ _
+      have size : units (r.codes xs) = xs.length := projected_width _ _ _
       have length := size
       rw [eq,units_append] at length
       refine .inr ⟨units head,?_,?_,?_⟩
@@ -180,7 +181,7 @@ theorem Literal.matched_span {r : Literal} {method : Method} {xs : Units} {hit :
   rw [index,h]
   rw [call_eq] at h
   obtain ⟨head,skip,taken,all,part,_,_,_,_⟩ := r.matcher.span xs ⟨.ord 0,true⟩ hit h
-  have len := decode_width r.matcher.unicode xs
+  have len := projected_width r.matcher.unicode r.matcher.project xs
   rw [all,units_append,units_append] at len
   refine ⟨head ++ skip,taken,all,part,?_,by omega⟩
   simp only

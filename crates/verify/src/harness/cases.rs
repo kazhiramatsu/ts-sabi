@@ -521,7 +521,11 @@ impl Run<'_> {
         if self.stage == Stage::Syntax || matches!(case.suite, Suite::Probe) {
             return Ok(());
         }
-        let snapshot = self.work.join("input.ts");
+        let language = match case.suite {
+            Suite::Operation(feature, _) => feature.language(),
+            _ => crate::Language::Ts,
+        };
+        let snapshot = self.work.join(language.snapshot());
         if project.is_none() {
             fs::write(&snapshot, &source)?;
         }

@@ -32,7 +32,7 @@ example :
      "/a/.exec(s)?.index ?? 0", "/a/.exec(s)?.index ?? -1n", "/a/.exec(s)?.index ?? -10",
      "/a/.exec(s)?.index ? ? -1", "/a/.exec(s)? .index ?? -1", "/a/.exec(s)?.length ?? -1",
      "/a/.exec(t)?.index ?? -1", "/a/.exec(s,t)?.index ?? -1", "t.match(/a/)?.index ?? -1",
-     "s.match(/a/g)?.index ?? -1", "/a/y.exec(s)?.index ?? -1", "/a/i.exec(s)?.index ?? -1",
+     "s.match(/a/g)?.index ?? -1", "/a/y.exec(s)?.index ?? -1", "/a/ii.exec(s)?.index ?? -1",
      "/(?<tag>a)/.exec(s)?.groups?.tag ?? -1", "/a/.exec(s)?.index ?? -1; return 0"
     ].all (fun e => (readJS (moduleJS e)).isNone) = true := by decide +kernel
 

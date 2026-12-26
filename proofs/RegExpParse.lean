@@ -1,4 +1,4 @@
-import RegExpClasses
+import RegExpFold
 
 namespace ECMA.RegExp
 open JSText
@@ -80,7 +80,7 @@ def quantified (p : Term) (src : List Nat) : Option (Term × List Nat) := do
   | 63 :: tail => return (q, tail)
   | _ => return (q, rest)
 
-def atom (flags : Flags) : List Nat → Option (Term × List Nat)
+def rawAtom (flags : Flags) : List Nat → Option (Term × List Nat)
   | [] => none
   | 46 :: tail => some (piece (.atom (.dot flags.dotAll)), tail)
   | 91 :: tail => do
@@ -92,6 +92,13 @@ def atom (flags : Flags) : List Nat → Option (Term × List Nat)
   | c :: tail => do
       _root_.guard (![36,40,41,42,43,47,63,93,94,123,124,125].contains c)
       return (piece (.atom (.single c)), tail)
+
+def atom (flags : Flags) (src : List Nat) : Option (Term × List Nat) := do
+  let (p,rest) ← rawAtom flags src
+  if !flags.ignoreCase then return (p,rest)
+  let .atom cls := p.pattern | none
+  let folded ← cls.foldCase flags.unicode
+  return (piece (.atom folded),rest)
 
 /- A stack frame represents a disjunction of finished alternatives followed
    by the current sequence. Lists are reversed until the frame is closed. -/
@@ -156,6 +163,7 @@ def scanBody (inside : Bool) (rev : List Nat) : List Nat → Option (List Nat ×
       scanBody (c == 91 || (inside && c != 93)) (c :: rev) tail
 
 def readFlags (flags : Flags) : List Nat → Option (Flags × List Nat)
+  | 105 :: more => if flags.ignoreCase then none else readFlags {flags with ignoreCase := true} more
   | 109 :: more => if flags.multiline then none else readFlags {flags with multiline := true} more
   | 115 :: more => if flags.dotAll then none else readFlags {flags with dotAll := true} more
   | 117 :: more => if flags.unicode then none else readFlags {flags with unicode := true} more
@@ -167,11 +175,13 @@ def scanLiteral (src : List Nat) : Option (Pattern × Flags × List Nat) := do
   let (body, after) ← scanBody false [] tail
   _root_.guard (body.length ≤ sourceLimit)
   let (flags, rest) ← readFlags {} after
+  -- Raw Pattern consumers do not project Unicode word characters.
+  _root_.guard (!flags.projectWord)
   let chars := if flags.unicode then body else body.flatMap unitCodes
   let p ← parseBody flags (chars.length + 1) {} [] chars
   return (p, flags, rest)
 
--- Unflagged interface for users of Pattern.test. The s flag has already
+-- Unflagged interface for users of Pattern.test. The i and s flags have already
 -- been compiled into the dot classes. u and m require the flagged matcher.
 def literal (src : List Nat) : Option (Pattern × List Nat) := do
   let (p, flags, rest) ← scanLiteral src

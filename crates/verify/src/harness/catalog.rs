@@ -75,6 +75,8 @@ pub(super) const CONTRACTS: &[(&str, usize, Expected)] = &[
     ("bitwiseFaults", 4, Violations(4)),
     ("textOptional", 5, Specifications(0, 0)),
     ("textOptionalFaults", 2, Violations(2)),
+    ("rawTemplate", 3, Specifications(0, 0)),
+    ("rawTemplateFault", 2, Violations(2)),
     ("textTemplate", 4, Specifications(0, 0)),
     ("textTemplateFaults", 3, Violations(3)),
     ("textUnitFaults", 5, Violations(5)),
@@ -260,6 +262,7 @@ pub(super) fn runtime(name: &str) -> bool {
             | "truth"
             | "presence"
             | "quoted"
+            | "rawTemplate"
             | "textTemplate"
             | "textUnit"
             | "textBoundary"
@@ -331,7 +334,7 @@ pub(super) const EXECUTABLE: &[(&str, &str, usize, usize)] = &[
     ("generator-yields", "GeneratorYieldCases", 14640, 0),
     ("combinators", "PromiseCombinatorCases", 22, 0),
     ("combinator-source", "CombinatorSourceCases", 119, 0),
-    ("async-generator-queue", "AsyncGeneratorQueueCases", 272, 0),
+    ("async-generator-queue", "AsyncGeneratorQueueCases", 280, 0),
     ("async-generators", "AsyncGeneratorCases", 6987, 0),
     ("objects", "ObjectCases", 2331, 0),
     ("define", "DefineCases", 15360, 0),
@@ -350,9 +353,14 @@ pub(super) const EXECUTABLE: &[(&str, &str, usize, usize)] = &[
     ("promise-adoptions", "PromiseAdoptionCases", 128, 0),
     ("array-decisions", "ArrayDecisionCases", 2640, 0),
     ("regexp-boundary", "RegExpBoundaryCases", 48, 0),
-    ("regexp-position", "RegExpPositionCases", 8540, 0),
-    ("regexp-index", "RegExpIndexCases", 54432, 0),
-    ("regexp", "RegExpCases", 95832, 0),
+    ("regexp-position", "RegExpPositionCases", 17052, 0),
+    ("regexp-index", "RegExpIndexCases", 94080, 0),
+    ("regexp", "RegExpCases", 116896, 0),
+    ("raw-template", "RawTemplateCases", 160, 0),
+    ("jsx", "JsxCases", 192, 0),
+    ("const-enums", "ConstEnumCases", 330, 0),
+    ("enums", "EnumCases", 429, 0),
+    ("fluent", "FluentCases", 244, 0),
     ("graphs", "GraphCases", 17993, 0),
     ("disposable-stacks", "DisposableStackCases", 192, 0),
     ("async-array-fold", "AsyncArrayFoldCases", 234, 0),
