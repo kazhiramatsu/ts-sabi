@@ -97,6 +97,18 @@ export type Select_ensures<K extends keyof Profile> = Omit<Profile, Exclude<keyo
 
 [モデル](TypeLevel.lean)は 9 種類の型エイリアスについて TypeScript 7.1 の標準定義を仮定します。[同名の宣言](types/utilitiesShadow.ts)があればモジュール全体でそちらを優先します。宣言より前の参照は拒否します。Lean の証明対象はモデル内の定義です。[差分テスト](differential/type-level.mjs)では各コンパイラの標準ライブラリと有限個の適用例を照合します。
 
+### 関数の引数と戻り値の型を取り出す
+
+```ts
+type F = (id: 1, verbose: boolean) => "ok";
+export type check_p = [Parameters<F>, [1, boolean]];
+export type check_r = [ReturnType<F>, "ok"];
+```
+
+先に宣言した型エイリアスが、型変数を含まない単一の関数型なら、`Parameters` は引数の型を宣言順に並べた書き換え可能なタプルを返します。引数名は代入の可否に影響しません。`ReturnType` は戻り値の型を返します。どちらも単独で使うか、一度だけ添字を続けられます。[使用例](types/functionUtilities.ts)では取り出したタプルを別のジェネリックな型エイリアスで再利用し、[反例](types/functionUtilitiesFault.ts)では引数の入れ替えや `readonly` の追加による代入可否の変化を確認できます。
+
+標準ライブラリを仮定し、引数はスカラー型またはその union を取る固定個の必須引数に限ります。関数の型パラメータ、オーバーロード、`this`、省略可能な引数、残余引数、いずれかのユーティリティ型と同名の型宣言がある場合は判定を保留します。展開後に `never` となる引数も、厳格モードで `ReturnType` が `any` を返すことがあるため対象外です。戻り値の型には `never` を使えます。保証は宣言された型に限り、関数本体の動作は対象外です。
+
 ### 文字列リテラルの大文字と小文字を変換する
 
 ```ts

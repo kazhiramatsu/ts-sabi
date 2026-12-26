@@ -967,11 +967,193 @@ def aliasName (ts : Items) : Option Name := do
   _root_.guard (keyword == letters "type" && identifier name)
   return name
 
+/- Only closed arrow type aliases are stored here. The type alias itself
+   is not a Part and cannot be used as an ordinary scalar. Parameters and
+   ReturnType select the single call signature of a preceding declaration
+   under the unaugmented ES library. No function body or JS is involved. -/
+namespace FunctionAlias
+
+structure Signature where
+  params : List (Name × Slot)
+  result : Ty
+
+abbrev Context := List (Name × Signature)
+
+def unshadowed (names : List Name) : Bool :=
+  !names.contains (letters "Parameters") && !names.contains (letters "ReturnType")
+
+theorem unshadowed_iff (names : List Name) :
+    unshadowed names = true ↔ letters "Parameters" ∉ names ∧ letters "ReturnType" ∉ names := by
+  simp [unshadowed]
+
+-- The common reader erases gaps before grouping. A separated = and >
+-- must never be accepted as a function type arrow by this extension.
+def adjacent : List Token → Bool
+  | [] => true
+  | .punct 61 :: .gap :: .punct 62 :: _ => false
+  | _ :: rest => adjacent rest
+
+-- A parameter of type never can make the conditional in ReturnType
+-- select its any fallback under strict function types. Check the actual
+-- slots after expansion. A return type of never is still permitted.
+def Signature.Valid (f : Signature) : Prop :=
+  (f.params.map Prod.fst).Nodup ∧
+  ∀ p ∈ f.params, p.1 ≠ letters "this" ∧ p.2 ≠ []
+
+instance (f : Signature) : Decidable f.Valid := by unfold Signature.Valid; infer_instance
+
+abbrev Parse := Items → Option Code
+
+def parameter (parse : Parse) : Items → Option (Name × Slot)
+  | .word name :: .punct 58 :: ty => do
+    _root_.guard (identifier name)
+    let value ← (← parse ty).eval []
+    return (name, ← slot value)
+  | _ => none
+
+def signature (parse : Parse) (fields : List Items) (rhs : Items) : Option Signature := do
+  let params ← fields.mapM (parameter parse)
+  let result ← (parse rhs).bind (fun c => c.eval [])
+  let f : Signature := ⟨params,result⟩
+  if f.Valid then some f else none
+
+theorem signature_iff {parse : Parse} {fields : List Items} {rhs : Items} {f : Signature} :
+    signature parse fields rhs = some f ↔
+      fields.mapM (parameter parse) = some f.params ∧
+      (parse rhs).bind (fun c => c.eval []) = some f.result ∧ f.Valid := by
+  constructor
+  · intro ok
+    obtain ⟨params,ps,ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨result,ret,ok⟩ := Option.bind_eq_some_iff.mp ok
+    change (if (Signature.mk params result).Valid then some ⟨params,result⟩ else none) = some f at ok
+    split at ok
+    · cases ok
+      exact ⟨ps,ret,by assumption⟩
+    · contradiction
+  · rintro ⟨ps,ret,ok⟩
+    simp [signature,ps,ret,ok]
+
+theorem parameter_exact {parse : Parse} {fields : List Items} {rhs : Items} {f : Signature}
+    {i : Nat} {name : Name} {values : Slot} (ok : signature parse fields rhs = some f)
+    (hit : f.params[i]? = some (name,values)) :
+    name ≠ letters "this" ∧ values ≠ [] ∧
+      ∃ raw, fields[i]? = some raw ∧ parameter parse raw = some (name,values) := by
+  obtain ⟨done,_,_,safe⟩ := signature_iff.mp ok
+  obtain ⟨label,ordinary⟩ := safe _ (List.mem_of_getElem? hit)
+  exact ⟨label,ordinary,(Source.mapM_at _ done i _).mp hit⟩
+
+def Signature.slots (f : Signature) : List Slot := f.params.map Prod.snd
+
+inductive Op where
+  | parameters | returnType
+
+def Op.name : Op → Name
+  | .parameters => letters "Parameters"
+  | .returnType => letters "ReturnType"
+
+def opName (n : Name) : Option Op :=
+  if n == Op.parameters.name then some .parameters
+  else if n == Op.returnType.name then some .returnType
+  else none
+
+theorem op_roundtrip (op : Op) : opName op.name = some op := by cases op <;> rfl
+
+def Op.output : Op → Signature → Ty
+  | .parameters, f => [.tuple false f.slots]
+  | .returnType, f => f.result
+
+def resolve (prior : Context) (name : Name) (op : Op) : Option Code :=
+  (prior.lookup name).map fun f => .constant (op.output f)
+
+theorem resolve_exact (prior : Context) (name : Name) (op : Op) (env : Env) :
+    (resolve prior name op).bind (fun c => c.eval env) =
+      (prior.lookup name).map op.output := by
+  unfold resolve
+  cases prior.lookup name <;> rfl
+
+theorem parameter_at (f : Signature) (i : Nat) :
+    SequenceIndex.read (.tuple false f.slots) (.scalar (.num i)) =
+      f.params[i]?.map Prod.snd := by
+  rw [SequenceIndex.tuple_at, Signature.slots, List.getElem?_map]
+
+theorem arity (f : Signature) :
+    SequenceIndex.read (.tuple false f.slots) (.scalar (.str SequenceIndex.lengthKey)) =
+      some [.num f.params.length] := by
+  simp [SequenceIndex.tuple_length, Signature.slots]
+
+-- TypeScript ignores the labels of tuple slots. Assignment still checks
+-- equal lengths and each corresponding pair of argument unions, in order.
+def Fits (xs ys : List Slot) : Prop :=
+  xs.length = ys.length ∧ ∀ (i : Nat) x y, xs[i]? = some x → ys[i]? = some y →
+    ∀ a ∈ x, ∃ b ∈ y, a.fits b = true
+
+theorem fits_iff {xs ys : List Slot} : slotsFit xs ys = true ↔ Fits xs ys := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> simp [slotsFit,Fits]
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp [slotsFit,Fits]
+    | cons y ys =>
+      rw [slotsFit,Bool.and_eq_true,covered_iff,ih]
+      simp only [Fits,List.length_cons,Nat.succ.injEq]
+      constructor
+      · rintro ⟨head,len,rest⟩
+        refine ⟨len,?_⟩
+        intro i a b ha hb
+        cases i with
+        | zero => simp at ha hb; subst a b; exact head
+        | succ j => exact rest j a b ha hb
+      · rintro ⟨len,all⟩
+        exact ⟨all 0 x y rfl rfl,len,fun i a b => all (i+1) a b⟩
+
+theorem tuple_assigns (xs ys : List Slot) :
+    Direct.Assigns [.tuple false xs] [.tuple false ys] ↔ Fits xs ys := by
+  rw [← Direct.assignable_iff, Direct.assignable_outside (by rfl)]
+  simp [assignable, covered, Part.fits, compatible, fits_iff]
+
+theorem parameters_exact (f : Signature) (expected : List Slot) :
+    Direct.Mutual (Op.parameters.output f) [.tuple false expected] ↔
+      Fits f.slots expected ∧ Fits expected f.slots :=
+  and_congr (tuple_assigns _ _) (tuple_assigns _ _)
+
+-- The utility must be the entire closed expression, optionally followed
+-- by one indexed access. A derived alias can be reused by the normal reader.
+def expression (prior : Context) (parse : Parse) (ts : Items) : Option Code := do
+  if !prior.isEmpty then
+    if let .word key :: .punct 60 :: .word name :: .punct 62 :: suffix := ts then
+      if let some op := opName key then
+        let code ← resolve prior name op
+        match suffix with
+        | [] => return code
+        | [.group 91 index] => return .property code (← parse index)
+        | _ => return ← none
+  parse ts
+
+theorem application {prior : Context} {name : Name} {f : Signature}
+    (hit : prior.lookup name = some f) (op : Op) (parse : Parse) (env : Env) :
+    (expression prior parse [.word op.name,.punct 60,.word name,.punct 62]).bind
+      (fun c => c.eval env) = some (op.output f) := by
+  cases prior with
+  | nil => contradiction
+  | cons decl tail => simp [expression,op_roundtrip,resolve,hit,Code.constant]
+
+theorem return_exact {parse : Parse} {fields : List Items} {rhs : Items} {f : Signature}
+    {prior : Context} {name : Name} (ok : signature parse fields rhs = some f)
+    (hit : prior.lookup name = some f) (current : Parse) (env : Env) :
+    (expression prior current [.word (letters "ReturnType"),.punct 60,.word name,.punct 62]).bind
+      (fun c => c.eval env) = (parse rhs).bind (fun c => c.eval []) := by
+  rw [(signature_iff.mp ok).2.1]
+  exact application hit .returnType current env
+
+end FunctionAlias
+
 structure State where
   seen : List Name := []
   helpers : Table := []
   pending : List Job := []
   sensitive : List Name := []
+  functions : FunctionAlias.Context := []
+  allowFunctions : Bool := false
 
 def statement (limit : Nat) (s : State) (ts : Items) : Option State := do
   let first :: tail := ts | none
@@ -984,6 +1166,12 @@ def statement (limit : Nat) (s : State) (ts : Items) : Option State := do
   let sec := letters "_ensures"
   let seen := name :: s.seen
   let spec := name.drop (name.length - sec.length) == sec
+  if let .group 40 args :: .arrow :: result := rhs then
+    _root_.guard (s.allowFunctions && header.isEmpty && !spec && name.take 6 != letters "check_")
+    let fields ← if args.isEmpty then some [] else parts 44 args
+    let f ← FunctionAlias.signature parse fields result
+    return {s with seen,functions := (name,f) :: s.functions}
+  let parse := if params.isEmpty then FunctionAlias.expression s.functions parse else parse
   if name.take 6 == letters "check_" then
     _root_.guard (!spec && name.length > 6)
     let [.group 91 pair] := rhs | none
@@ -1009,7 +1197,8 @@ def declarations (tokens : List Token) : Option (List Job) := do
   let required := Utility.Op.requiredObject.name
   let sensitive := if names.contains required then [] else [required]
   let state ← prior.reverse.foldlM (statement (min 64 (tokens.length+1)))
-    {helpers := Utility.available names,sensitive}
+    {helpers := Utility.available names,sensitive,allowFunctions := FunctionAlias.unshadowed names}
+  _root_.guard (state.functions.isEmpty || FunctionAlias.adjacent tokens)
   let jobs := state.pending.reverse
   _root_.guard (!jobs.isEmpty && decide (jobs.map Job.name).Nodup)
   return jobs

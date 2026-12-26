@@ -1169,6 +1169,99 @@ type A =
 [1]; export type check_good = [A[0], 1];") :=
   decide_iff.mp (by decide +kernel)
 
+private def functionUtilitiesTS := letters r#"type F = (id: 1, verbose: boolean) => "ok";
+
+export type check_p = [Parameters<F>, [1, boolean]];
+export type check_r = [ReturnType<F>, "ok"];
+export type check_arity = [Parameters<F>["length"], 2];
+export type check_second = [Parameters<F>[1], boolean];
+
+type Empty = () => never;
+export type check_empty = [Parameters<Empty>, []];
+export type check_bottom = [ReturnType<Empty>, never];
+
+type Key = "left" | "right";
+type Load = (key: Key, retry: 0 | 1, tag: string | undefined) => { readonly key: Key; hit?: 1 };
+type Args = Parameters<Load>;
+export type Args_ensures = [Key, 0 | 1, string | undefined];
+export type check_tag = [Args[2], string | undefined];
+export type check_key = [ReturnType<Load>["key"], Key];
+export type check_response = [ReturnType<Load>, { readonly key: Key; hit?: 1 }];
+
+type PickArg<I extends 0 | 1 | 2> = Args[I];
+export type PickArg_ensures<I extends 0 | 1 | 2> =
+    [I] extends [never] ? Args[number] :
+    I extends 0 ? Key : I extends 1 ? 0 | 1 : string | undefined;
+"#
+
+private def functionUtilitiesFaultTS := letters r#"type F = (id: 1, verbose: boolean) => "ok";
+
+export type check_order = [Parameters<F>, [boolean, 1]];
+export type check_readonly = [Parameters<F>, readonly [1, boolean]];
+export type check_r = [ReturnType<F>, "ok" | "missing"];
+export type check_count = [Parameters<F>["length"], 1];
+export type check_second = [Parameters<F>[1], boolean];
+
+type Result = ReturnType<F>;
+export type Result_ensures = "missing";
+"#
+
+example : ProgramCorrect functionUtilitiesTS := decide_iff.mp (by decide +kernel)
+example : (read functionUtilitiesTS).map File.counts =
+    some [1,1,1,1,1,1,1,1,1,1,8] := by decide +kernel
+
+private def wrongOrder : Witness :=
+  ⟨letters "check_order",[],letters "[1, false | true]",letters "[false | true, 1]",
+    false,letters "[1, false | true]"⟩
+private def frozenParameters : Witness :=
+  ⟨letters "check_readonly",[],letters "[1, false | true]",letters "readonly [1, false | true]",
+    true,letters "readonly [1, false | true]"⟩
+private def wideReturn : Witness :=
+  ⟨letters "check_r",[],letters "\"ok\"",letters "\"ok\" | \"missing\"",true,letters "\"missing\""⟩
+private def wrongArity : Witness :=
+  ⟨letters "check_count",[],letters "2",letters "1",false,letters "2"⟩
+private def wrongResult : Witness :=
+  ⟨letters "Result",[],letters "\"ok\"",letters "\"missing\"",false,letters "\"ok\""⟩
+
+private theorem functionVerdicts : (read functionUtilitiesFaultTS).map File.verdicts =
+    some [some wrongOrder,some frozenParameters,some wideReturn,some wrongArity,none,
+      some wrongResult] := by decide +kernel
+
+example : ∃ f, Corresponds functionUtilitiesFaultTS f ∧
+    CounterexampleAt functionUtilitiesFaultTS f 0 wrongOrder ∧
+    CounterexampleAt functionUtilitiesFaultTS f 1 frozenParameters ∧
+    CounterexampleAt functionUtilitiesFaultTS f 2 wideReturn ∧
+    CounterexampleAt functionUtilitiesFaultTS f 3 wrongArity ∧
+    CorrectAt functionUtilitiesFaultTS f 4 ∧
+    CounterexampleAt functionUtilitiesFaultTS f 5 wrongResult ∧
+    ¬ProgramCorrect functionUtilitiesFaultTS := by
+  obtain ⟨f,parsed,observed⟩ := Option.map_eq_some_iff.mp functionVerdicts
+  have h := read_iff.mp parsed
+  refine ⟨f,h,h.exposesAt ?_,h.exposesAt ?_,h.exposesAt ?_,h.exposesAt ?_,h.correctAt ?_,
+    h.exposesAt ?_,h.refutedProgram (w := wrongOrder) (i := 0) ?_⟩ <;> rw [observed] <;> rfl
+
+-- Reject unsupported signatures and shadowed utility names throughout the module.
+example : [
+    "type F = (this: 1, x: 2) => 3; type check_signature = [Parameters<F>, [2]];",
+    "type F = (x?: 1) => 2; type check_signature = [Parameters<F>, [x?: 1]];",
+    "type F = (...args: [1, boolean]) => 2; type check_signature = [Parameters<F>, [1, boolean]];",
+    "type F = { (x: 1): 2; (x: 2): 3 }; type check_signature = [ReturnType<F>, 3];",
+    "type F = <T>(x: T) => T; type check_signature = [ReturnType<F>, unknown];",
+    "type F<T> = (x: T) => T; type check_signature = [Parameters<F<1>>, [1]];",
+    "type F = (x: 1) => 2; type G = F; type check_signature = [Parameters<G>, [1]];",
+    "type check_signature = [Parameters<F>, [1]]; type F = (x: 1) => 2;",
+    "type Parameters<T> = [2]; type F = (x: 1) => 2; type check_signature = [Parameters<F>, [2]];",
+    "type F = (x: 1) => 2; type check_signature = [ReturnType<F>, 3]; type ReturnType<T> = 3;",
+    "type F = (x: 1) => 2; type check_signature<F extends () => 3> = [ReturnType<F>, 3];",
+    "type F = (x: never) => 1; type check_signature = [ReturnType<F>, 1];",
+    "type Bottom = Exclude<1, 1>; type F = (x: 1, y: Bottom) => 2; type check_signature = [ReturnType<F>, 2];",
+    "type F = (x: 1) => any; type check_signature = [ReturnType<F>, 1];",
+    "type F = (x: [1]) => 2; type check_signature = [Parameters<F>, [[1]]];",
+    "type A = (x: 1) => 2; type B = (x: 2) => 3; type F = A | B; type check_signature = [ReturnType<F>, 2 | 3];",
+    "type F = (x: 1, x: 2) => 3; type check_f = [ReturnType<F>, 3];",
+    "type F = () = > 1; type check_f = [ReturnType<F>, 1];",
+    "type F = () =/*gap*/> 1; type check_f = [ReturnType<F>, 1];"].all rejects = true := by decide +kernel
+
 private def stringMappingTS := letters r#"type Fields = { id: 1; readonly active: true; title?: "Hello" };
 type Events<T> = { [K in keyof T as `on${Capitalize<K & string>}`]: T[K] };
 type Fold<T> = { [K in keyof T as Lowercase<K & string>]: T[K] };

@@ -97,6 +97,18 @@ Removing optionality can depend on when a type is instantiated. In `type G<T> = 
 
 The [model](TypeLevel.lean) assumes the standard TypeScript 7.1 definitions of these nine aliases. A [local declaration](types/utilitiesShadow.ts) takes precedence throughout the module. Forward references are rejected. The proof concerns the modeled definitions. The [differential suite](differential/type-level.mjs) checks a finite collection of calls against each compiler's library.
 
+### Read a function's parameter and return types
+
+```ts
+type F = (id: 1, verbose: boolean) => "ok";
+export type check_p = [Parameters<F>, [1, boolean]];
+export type check_r = [ReturnType<F>, "ok"];
+```
+
+For a preceding alias with one closed arrow signature, `Parameters` produces a mutable tuple in declaration order. Labels do not affect assignability. `ReturnType` gives the result type. Each utility can stand alone or take a single indexed access. The [examples](types/functionUtilities.ts) reuse a projected tuple in a generic alias. [Counterexamples](types/functionUtilitiesFault.ts) show how reordering arguments or adding `readonly` changes assignment.
+
+This model assumes the standard library and requires fixed, required parameters with scalar types or unions. It excludes generics on the function, overloads, `this`, optional and rest parameters, and modules that shadow either utility. A parameter that expands to `never` is excluded because `ReturnType` can then produce `any` in strict mode. A return type of `never` is allowed. The proof concerns the declared call signature and makes no claim about a function body.
+
 ### Change the case of string literal types
 
 ```ts

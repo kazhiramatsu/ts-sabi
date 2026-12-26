@@ -8293,6 +8293,18 @@ open Primitive
 #print axioms Source.TypeLevel.SplitPattern.repeated
 #print axioms Source.TypeLevel.split_scope
 #print axioms Source.TypeLevel.split_miss
+#print axioms Source.TypeLevel.Reader.FunctionAlias.unshadowed_iff
+#print axioms Source.TypeLevel.Reader.FunctionAlias.signature_iff
+#print axioms Source.TypeLevel.Reader.FunctionAlias.parameter_exact
+#print axioms Source.TypeLevel.Reader.FunctionAlias.op_roundtrip
+#print axioms Source.TypeLevel.Reader.FunctionAlias.resolve_exact
+#print axioms Source.TypeLevel.Reader.FunctionAlias.parameter_at
+#print axioms Source.TypeLevel.Reader.FunctionAlias.arity
+#print axioms Source.TypeLevel.Reader.FunctionAlias.fits_iff
+#print axioms Source.TypeLevel.Reader.FunctionAlias.tuple_assigns
+#print axioms Source.TypeLevel.Reader.FunctionAlias.parameters_exact
+#print axioms Source.TypeLevel.Reader.FunctionAlias.application
+#print axioms Source.TypeLevel.Reader.FunctionAlias.return_exact
 
 def atomName : Atom → String
   | .str => "string"

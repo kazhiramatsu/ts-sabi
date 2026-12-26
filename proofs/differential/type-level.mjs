@@ -121,6 +121,13 @@ fixture("sequenceUtilitiesFault", ["check_frozen", "check_required", "check_tupl
 
 fixture("sequenceUtilitiesShadow", ["check_array", "check_tuple", "check_required", "check_param"]);
 
+fixture("functionUtilities", ["check_p", "check_r", "check_arity", "check_second",
+  "check_empty", "check_bottom", "Args", "check_tag", "check_key", "check_response",
+  ["PickArg", ["0", "1", "2"]]]);
+fixture("functionUtilitiesFault", ["check_order", "check_readonly", "check_r",
+  "check_count", "check_second", "Result"],
+  ["check_order", "check_readonly", "check_r", "check_count", "Result"]);
+
 // Broad primitive types, literal absorption, readonly variance, tuple
 // positions and blocked versus distributive conditionals are all tested
 // in the checker itself. Neither backend receives an emitted program.
@@ -464,6 +471,38 @@ sources.push({
 const objectMembers = ["constructor", "toString", "toLocaleString", "valueOf", "hasOwnProperty",
   "isPrototypeOf", "propertyIsEnumerable"];
 const excluded = [
+  ["fnThis", "type F = (this: 1, x: 2) => 3; type check_signature = [Parameters<F>, [2]];",
+    "Both<check_signature[0], check_signature[1]>"],
+  ["fnOptional", "type F = (x?: 1) => 2; type check_signature = [Parameters<F>, [x?: 1]];",
+    "Both<check_signature[0], check_signature[1]>"],
+  ["fnRest", "type F = (...args: [1, boolean]) => 2; type check_signature = [Parameters<F>, [1, boolean]];",
+    "Both<check_signature[0], check_signature[1]>"],
+  ["fnOverload", "type F = { (x: 1): 2; (x: 2): 3 }; type check_signature = [ReturnType<F>, 3];",
+    "Both<check_signature[0], check_signature[1]>"],
+  ["fnPolymorphic", "type F = <T>(x: T) => T; type check_signature = [ReturnType<F>, unknown];",
+    "Both<check_signature[0], check_signature[1]>"],
+  ["fnTypeArgument", "type F<T> = (x: T) => T; type check_signature = [Parameters<F<1>>, [1]];",
+    "Both<check_signature[0], check_signature[1]>"],
+  ["fnIndirect", "type F = (x: 1) => 2; type G = F; type check_signature = [Parameters<G>, [1]];",
+    "Both<check_signature[0], check_signature[1]>"],
+  ["fnForward", "type check_signature = [Parameters<F>, [1]]; type F = (x: 1) => 2;",
+    "Both<check_signature[0], check_signature[1]>"],
+  ["fnShadowP", "type Parameters<T> = [2]; type F = (x: 1) => 2; type check_signature = [Parameters<F>, [2]];",
+    "Both<check_signature[0], check_signature[1]>"],
+  ["fnShadowR", "type F = (x: 1) => 2; type check_signature = [ReturnType<F>, 3]; type ReturnType<T> = 3;",
+    "Both<check_signature[0], check_signature[1]>"],
+  ["fnBound", "type F = (x: 1) => 2; type check_signature<F extends () => 3> = [ReturnType<F>, 3];",
+    "Both<check_signature<() => 3>[0], 3>"],
+  ["fnNever", "type F = (x: never) => 1; type check_signature = [ReturnType<F>, 1];",
+    "0 extends (1 & check_signature[0]) ? true : false"],
+  ["fnAliasNever", "type Bottom = Exclude<1, 1>; type F = (x: 1, y: Bottom) => 2; type check_signature = [ReturnType<F>, 2];",
+    "0 extends (1 & check_signature[0]) ? true : false"],
+  ["fnAny", "type F = (x: 1) => any; type check_signature = [ReturnType<F>, 1];",
+    "0 extends (1 & check_signature[0]) ? true : false"],
+  ["fnNested", "type F = (x: [1]) => 2; type check_signature = [Parameters<F>, [[1]]];",
+    "Both<check_signature[0], check_signature[1]>"],
+  ["fnUnion", "type A = (x: 1) => 2; type B = (x: 2) => 3; type F = A | B; type check_signature = [ReturnType<F>, 2 | 3];",
+    "Both<check_signature[0], check_signature[1]>"],
   ["splitThree", "type check_split = ['a/b/c' extends `${infer A}/${infer B}/${infer C}` ? B : never, 'b'];",
     "Both<check_split[0], 'b'>"],
   ["splitConstrained", "type check_split = ['1:2' extends `${infer A extends number}:${infer B}` ? A : 0, 1];",
@@ -668,6 +707,10 @@ function inspect(index, source, rows) {
       const a = name + call + (name.startsWith("check_") ? "[0]" : "");
       const b = name.startsWith("check_") ? name + call + "[1]" : name + "_ensures" + call;
       lines.push("// " + count + " " + a + " / " + b);
+      // The fallback of ReturnType can be any, which is assignable both
+      // ways with most types. Test independently for that loss of precision.
+      if (source.stem.startsWith("functionUtilities"))
+        lines.push("type Probe" + tests++ + " = Verify<0 extends (1 & " + a + ") ? false : true>;");
       // Validate both computed types against their original source
       // aliases as well as each direction between the aliases.
       assert(a, result, true);
