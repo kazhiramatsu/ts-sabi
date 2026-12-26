@@ -1,4 +1,5 @@
 import TypeLevelIndex
+import TypeLevelString
 
 namespace Source.TypeLevel
 
@@ -272,6 +273,7 @@ theorem project_keys {pick : Bool} {src keys out : Ty}
 inductive Op where
   | partialObject | requiredObject | readonlyObject | pick | omit | recordOf
   | exclude | extract | nonnullable
+  | stringCase (kind : LiteralCase.Kind)
   deriving DecidableEq, Repr
 
 def Op.name : Op → Name
@@ -284,9 +286,13 @@ def Op.name : Op → Name
   | .exclude => letters "Exclude"
   | .extract => letters "Extract"
   | .nonnullable => letters "NonNullable"
+  | .stringCase .upper => letters "Uppercase"
+  | .stringCase .lower => letters "Lowercase"
+  | .stringCase .capitalize => letters "Capitalize"
+  | .stringCase .uncapitalize => letters "Uncapitalize"
 
 def Op.unary : Op → Bool
-  | .partialObject | .requiredObject | .readonlyObject | .nonnullable => true
+  | .partialObject | .requiredObject | .readonlyObject | .nonnullable | .stringCase _ => true
   | _ => false
 
 def Op.run : Op → Ty → Ty → Option Ty
@@ -299,6 +305,7 @@ def Op.run : Op → Ty → Ty → Option Ty
   | .exclude, t, u => select false t u
   | .extract, t, u => select true t u
   | .nonnullable, t, _ => some (nonNullable t)
+  | .stringCase k, t, _ => LiteralCase.apply k t
 
 def Op.definition (op : Op) : Definition :=
   let params := if op.unary then [Parameter.mk source none]
@@ -319,7 +326,8 @@ theorem Op.definition_binary {op : Op} (arity : op.unary = false) (t k : Ty) :
 
 def library : Table :=
   ([.partialObject,.requiredObject,.readonlyObject,.pick,.omit,.recordOf,
-    .exclude,.extract,.nonnullable] : List Op).map Op.definition
+    .exclude,.extract,.nonnullable,.stringCase .upper,.stringCase .lower,
+    .stringCase .capitalize,.stringCase .uncapitalize] : List Op).map Op.definition
 
 def available (declared : List Name) : Table :=
   library.filter fun d => !declared.contains d.name

@@ -223,6 +223,7 @@ pub(crate) const TYPE_MODELS: &[&str] = &[
     "TypeLevelTypes",
     "TypeLevelSemantics",
     "TypeLevelIndex",
+    "TypeLevelString",
     "TypeLevel",
     "Variance",
     "VarianceWitness",

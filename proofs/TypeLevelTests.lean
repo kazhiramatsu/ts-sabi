@@ -884,6 +884,83 @@ type A =
 [1]; export type check_good = [A[0], 1];") :=
   decide_iff.mp (by decide +kernel)
 
+private def stringMappingTS := letters r#"type Fields = { id: 1; readonly active: true; title?: "Hello" };
+type Events<T> = { [K in keyof T as `on${Capitalize<K & string>}`]: T[K] };
+type Fold<T> = { [K in keyof T as Lowercase<K & string>]: T[K] };
+
+export type check_name = [Events<Fields>["onId"], 1];
+export type check_optional = [Events<Fields>["onTitle"], "Hello" | undefined];
+export type check_keys = [keyof Events<Fields>, "onId" | "onActive" | "onTitle"];
+export type check_collision = [Fold<{ id: 1; ID: 2 }>["id"], 1 | 2];
+export type check_upper = [Uppercase<"straße" | "café">, "STRASSE" | "CAFÉ"];
+export type check_lower = [Lowercase<"İD">, "i\u0307d"];
+export type check_suffix = [Capitalize<"ßeta">, "SSeta"];
+export type check_head = [Uncapitalize<"URL">, "uRL"];
+export type check_pair = [Uppercase<"a😀z">, "A😀Z"];
+export type check_japanese = [Lowercase<"名前A">, "名前a"];
+export type check_surrogate = [Capitalize<"\uD800x">, "\uD800x"];
+export type check_empty = [Uncapitalize<"">, ""];
+export type check_bottom = [Capitalize<never>, never];
+
+type EventName<S extends "id" | "name" | "URL" | ""> = `on${Capitalize<S>}`;
+export type EventName_ensures<S extends "id" | "name" | "URL" | ""> =
+    S extends "id" ? "onId" : S extends "name" ? "onName" :
+    S extends "URL" ? "onURL" : "on";
+"#
+
+private def stringMappingFaultTS := letters r#"export type check_first = [Capitalize<"userID">, "USERID"];
+export type check_merge = [Uppercase<"a" | "A">, "A"];
+export type check_expand = [Uppercase<"ß">, "ẞ"];
+export type check_dot = [Lowercase<"İ">, "i"];
+export type check_tail = [Uncapitalize<"ABC">, "abc"];
+
+type Title<S extends "a" | "b"> = Capitalize<S>;
+export type Title_ensures<S extends "a" | "b"> = S extends "a" ? "A" : "b";
+"#
+
+private def stringMappingShadowTS := letters r#"type Uppercase<S> = S;
+type Lowercase<S> = 1;
+type Capitalize<S> = [S, S];
+type Uncapitalize<S> = 2;
+
+export type check_upper = [Uppercase<"abc">, "abc"];
+export type check_lower = [Lowercase<"ABC">, 1];
+export type check_duo = [Capitalize<"x">, ["x", "x"]];
+export type check_param<Uppercase extends "z"> = [Uppercase, Uppercase];
+export type check_skip = [Uncapitalize<"ABC">, 2];
+"#
+
+example : ProgramCorrect stringMappingTS := decide_iff.mp (by decide +kernel)
+example : ProgramCorrect stringMappingShadowTS := decide_iff.mp (by decide +kernel)
+
+example : (read stringMappingTS).map File.counts =
+    some [1,1,1,1,1,1,1,1,1,1,1,1,1,16] := by decide +kernel
+
+example : (read stringMappingShadowTS).map File.counts = some [1,1,1,2,1] := by decide +kernel
+
+example : (read stringMappingFaultTS).map File.verdicts =
+    some [some ⟨letters "check_first",[],letters "\"UserID\"",letters "\"USERID\"",false,letters "\"UserID\""⟩,
+      none,
+      some ⟨letters "check_expand",[],letters "\"SS\"",letters "\"\\u1E9E\"",false,letters "\"SS\""⟩,
+      some ⟨letters "check_dot",[],letters "\"i\\u0307\"",letters "\"i\"",false,letters "\"i\\u0307\""⟩,
+      some ⟨letters "check_tail",[],letters "\"aBC\"",letters "\"abc\"",false,letters "\"aBC\""⟩,
+      some ⟨letters "Title",[letters "\"b\""],letters "\"B\"",letters "\"b\"",false,letters "\"B\""⟩] :=
+  by decide +kernel
+
+-- A gap in a mapping table rejects the entire specification.
+example : (["type check_bad = [Uppercase<string>,string];",
+    "type check_bad = [Lowercase<'AΣ'>,'aς'];",
+    "type check_bad = [Uppercase<'a'|'Δ'>, 'A'];",
+    "type check_bad = [Capitalize<'𐐨xx'>, '𐐨xx'];",
+    "type check_bad = [Uncapitalize<'𐐀xx'>, '𐐨xx'];",
+    "type check_bad = [Capitalize<'a'>, 'a']; type Capitalize<T> = T;"].all rejects) = true :=
+  by decide +kernel
+
+-- No conversion of the suffix is needed, even when the suffix itself
+-- contains a letter outside the modeled case table.
+example : ProgramCorrect (letters "type check_suffix = [Capitalize<'aΣ𐐨'>, 'AΣ𐐨'];") :=
+  decide_iff.mp (by decide +kernel)
+
 end Tests
 
 end Source.TypeLevel

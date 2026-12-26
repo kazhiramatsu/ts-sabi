@@ -78,6 +78,22 @@ export type Select_ensures<K extends keyof Profile> = Omit<Profile, Exclude<keyo
 
 [モデル](TypeLevel.lean)は 9 種類の型エイリアスについて TypeScript 7.1 の標準定義を仮定します。[同名の宣言](types/utilitiesShadow.ts)があればモジュール全体でそちらを優先します。宣言より前の参照は拒否します。Lean の証明対象はモデル内の定義です。[差分テスト](differential/type-level.mjs)では各コンパイラの標準ライブラリと有限個の適用例を照合します。
 
+### 文字列リテラルの大文字と小文字を変換する
+
+```ts
+type Events<T> = { [K in keyof T as `on${Capitalize<K & string>}`]: T[K] };
+type Fields = { id: 1; title?: "Hello" };
+export type check_keys = [keyof Events<Fields>, "onId" | "onTitle"];
+export type check_title = [Events<Fields>["onTitle"], "Hello" | undefined];
+export type check_expand = [Uppercase<"straße">, "STRASSE"];
+```
+
+[変換の例](types/stringMapping.ts)では `Uppercase`、`Lowercase`、`Capitalize`、`Uncapitalize` を有限個の文字列リテラルと `never` に適用します。`Capitalize<"ßeta">` は先頭だけが変換されて `"SSeta"` になります。`id` と `ID` が `Lowercase` により同じキーになると、値の型は union になります。[反例](types/stringMappingFault.ts)と[同名の宣言が優先される例](types/stringMappingShadow.ts)もあります。
+
+[変換表と証明](TypeLevelString.lean)は ASCII、Latin-1、仮名や漢字の一部、特定の絵文字などを扱います。先頭のみを変換する場合は、残りの UTF-16 コード単位をそのまま保持します。広い `string` や、変換の対象に表の範囲外の文字を含む union は拒否します。Unicode 全体の変換規則は未対応です。
+
+`Capitalize<"𐐨xx">` をこの環境で検査すると、Rust 版は `"𐐨xx"`、TypeScript 7 は `"𐐀xx"` になります。先頭の UTF-16 コード単位だけを扱う場合と、コードポイント全体を扱う場合の差です。この入力は両方の結果を未判定とします。`node proofs/differential/type-case-boundary.mjs` で差を再現できます。
+
 ### 配列と固定長タプルを変換する
 
 [配列とタプルの例](types/sequenceUtilities.ts)では、`Readonly`、`Required`、`Partial` と型引数を直接コピーするマップ型を使います。`ReadonlyArray<T>` と `readonly T[]` のどちらでも書けます。`strictNullChecks` が有効で `exactOptionalPropertyTypes` が無効の場合、`Required` は配列の要素型から `undefined` を取り除きます。固定長タプルの必須要素に明示した `undefined` は残ります。

@@ -84,6 +84,14 @@ fixture("utilitiesFault", ["check_union", "check_restored", "check_absent", "che
   ["Present", ['"a"', "null", "undefined"]]], ["check_union", "check_restored", "check_broad", "Present"]);
 fixture("utilitiesShadow", ["check_pick", "check_exclude", "check_bound", "check_library"]);
 
+fixture("stringMapping", ["check_name", "check_optional", "check_keys", "check_collision",
+  "check_upper", "check_lower", "check_suffix", "check_head", "check_pair", "check_japanese",
+  "check_surrogate", "check_empty", "check_bottom", ["EventName", ['"id"', '"name"', '"URL"', '""']]]);
+fixture("stringMappingFault", ["check_first", "check_merge", "check_expand", "check_dot", "check_tail",
+  ["Title", ['"a"', '"b"']]], ["check_first", "check_expand", "check_dot", "check_tail", "Title"]);
+fixture("stringMappingShadow", ["check_upper", "check_lower", "check_duo",
+  ["check_param", ['"z"']], "check_skip"]);
+
 fixture("sequenceUtilities", ["check_frozen", "check_array", "check_tuple", "check_partial",
   "check_never", "check_empty", "check_scalar", "check_top", "check_unknown", "check_union", "check_flip", "check_strip",
   ["Values", ["1", '"a"', "null", "undefined"]]]);
@@ -342,6 +350,22 @@ for (const key of ["0", "'1'", "number", "never", "'length'"]) {
 }
 pairs.push(["(1[] | 'x')[never]", "1 | string"], ["(1[] | [2])[never]", "1 | 2"]);
 pairs.push(["-0", "0"], ["never[number]", "never"], ["(readonly [])[number]", "never"]);
+// Exercise every Latin-1 code unit and the non-ASCII cases in the
+// accepted table. Both type checkers independently evaluate the mapping.
+// Capitalization only changes the first unit, even if it expands.
+const units = [...Array.from({ length: 256 }, (_, n) => String.fromCharCode(n)),
+  "İ", "ı", "Ÿ", "\u0307", "μ", "Μ", "あ", "カ", "名", "😀", "🙏", "\ud800", "\udfff", ""];
+for (const u of units) {
+  const x = u + "zB";
+  for (const [op, value] of [
+    ["Uppercase", x.toUpperCase()],
+    ["Lowercase", x.toLowerCase()],
+    ["Capitalize", x.charAt(0).toUpperCase() + x.slice(1)],
+    ["Uncapitalize", x.charAt(0).toLowerCase() + x.slice(1)],
+  ]) {
+    pairs.push([op + "<" + JSON.stringify(x) + ">", JSON.stringify(value)]);
+  }
+}
 for (let i = 0; i < pairs.length; i += 64) {
   const page = pairs.slice(i, i + 64);
   const names = page.map((_, index) => "check_pair" + index);
@@ -360,6 +384,15 @@ sources.push({
 const objectMembers = ["constructor", "toString", "toLocaleString", "valueOf", "hasOwnProperty",
   "isPrototypeOf", "propertyIsEnumerable"];
 const excluded = [
+  ["broadStringCase", "type check_case = [Uppercase<string>, string];", "No<string, check_case[0]>"],
+  ["stringCaseSigma", "type check_case = [Lowercase<'AΣ'>, 'aς'];", "Both<check_case[0], check_case[1]>"],
+  ["stringCaseUnion", "type check_case = [Uppercase<'a'|'Δ'>, 'A'|'Δ'];", "Both<check_case[0], check_case[1]>"],
+  ["stringCaseForward", "type check_case = [Capitalize<'a'>, 'a']; type Capitalize<T> = T;",
+    "Both<check_case[0], 'a'>"],
+  // A supplementary letter can be treated as a code point or as two
+  // UTF-16 units. The separate type-case-boundary.mjs checks both outputs.
+  ["stringCaseDeseret", "type check_case = [Capitalize<'𐐨xx'>, Uncapitalize<'𐐀xx'>];",
+    "Yes<check_case[0] | check_case[1], '𐐀xx' | '𐐨xx'>"],
   // A new statement starts where a type alias cannot take a postfix
   // bracket across a line terminator. The compiler accepts each file.
   ["asiTuple", "type A = [1,2]\n[0]; export type check_bad = [A, 1];",

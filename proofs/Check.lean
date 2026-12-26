@@ -851,6 +851,7 @@ import GenericFunctionTests
 import TypeLevelTypes
 import TypeLevelSemantics
 import TypeLevelIndex
+import TypeLevelString
 import TypeLevel
 import TypeLevelTests
 import Variance
@@ -7889,6 +7890,18 @@ open Primitive
 #print axioms ECMA.GenericPairs.Boundary.negativeZero
 #print axioms ECMA.GenericPairs.Boundary.booleanFalse
 #print axioms ECMA.GenericPairs.Boundary.emptyString
+#print axioms Source.TypeLevel.LiteralCase.text_iff
+#print axioms Source.TypeLevel.LiteralCase.deterministic
+#print axioms Source.TypeLevel.LiteralCase.capitalize_suffix
+#print axioms Source.TypeLevel.LiteralCase.incompatible
+#print axioms Source.TypeLevel.LiteralCase.deseret
+#print axioms Source.TypeLevel.LiteralCase.upper_sharp_s
+#print axioms Source.TypeLevel.LiteralCase.lower_dotted_i
+#print axioms Source.TypeLevel.LiteralCase.exact_image
+#print axioms Source.TypeLevel.LiteralCase.all_inputs
+#print axioms Source.TypeLevel.LiteralCase.never
+#print axioms Source.TypeLevel.LiteralCase.broad
+#print axioms Source.TypeLevel.LiteralCase.empty_literal
 
 def atomName : Atom → String
   | .str => "string"

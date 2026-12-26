@@ -78,6 +78,22 @@ Removing optionality can depend on when a type is instantiated. In `type G<T> = 
 
 The [model](TypeLevel.lean) assumes the standard TypeScript 7.1 definitions of these nine aliases. A [local declaration](types/utilitiesShadow.ts) takes precedence throughout the module. Forward references are rejected. The proof concerns the modeled definitions. The [differential suite](differential/type-level.mjs) checks a finite collection of calls against each compiler's library.
 
+### Change the case of string literal types
+
+```ts
+type Events<T> = { [K in keyof T as `on${Capitalize<K & string>}`]: T[K] };
+type Fields = { id: 1; title?: "Hello" };
+export type check_keys = [keyof Events<Fields>, "onId" | "onTitle"];
+export type check_title = [Events<Fields>["onTitle"], "Hello" | undefined];
+export type check_expand = [Uppercase<"straße">, "STRASSE"];
+```
+
+The [examples](types/stringMapping.ts) apply `Uppercase`, `Lowercase`, `Capitalize` and `Uncapitalize` to finite unions of string literals and to `never`. The first character alone can expand, as in `Capitalize<"ßeta">` giving `"SSeta"`. If `Lowercase` maps both `id` and `ID` to the same key, the values form a union. See the [counterexamples](types/stringMappingFault.ts) and [local overrides](types/stringMappingShadow.ts).
+
+The [mapping table and proofs](TypeLevelString.lean) cover ASCII, Latin-1 and selected additional characters, including kana, CJK ideographs and some emoji. The two first-letter operations preserve the UTF-16 suffix exactly. A broad `string` or a union with an unsupported character at any converted position leads to an inconclusive verdict. Full Unicode case mapping remains open.
+
+For `Capitalize<"𐐨xx">` the local Rust compiler produces `"𐐨xx"` and TypeScript 7 produces `"𐐀xx"`. The former converts one UTF-16 code unit and the latter a complete Unicode scalar. The verifier declines either claim about this input. Run `node proofs/differential/type-case-boundary.mjs` to reproduce the difference.
+
 ### Map arrays and fixed tuples
 
 The [array and tuple examples](types/sequenceUtilities.ts) cover `Readonly`, `Required`, `Partial` and direct copies over a type parameter. The reader accepts `ReadonlyArray<T>` and `readonly T[]`. With strict null checks and the default optional-property setting, `Required` removes `undefined` from an array index. A fixed tuple position is already required, so an explicit `undefined` remains in its value type.
