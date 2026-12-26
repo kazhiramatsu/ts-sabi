@@ -205,6 +205,24 @@ pub(super) const PROJECTS: &[ProjectGoal] = &[
         violation: Some("fee: counterexample (0n), postcondition false"),
     },
     ProjectGoal {
+        name: "qualified",
+        modules: 2,
+        claims: 3,
+        violation: None,
+    },
+    ProjectGoal {
+        name: "qualifiedBroken",
+        modules: 2,
+        claims: 3,
+        violation: Some("total: counterexample (0n), postcondition false"),
+    },
+    ProjectGoal {
+        name: "qualifiedChain",
+        modules: 3,
+        claims: 4,
+        violation: None,
+    },
+    ProjectGoal {
         name: "listed",
         modules: 2,
         claims: 3,
@@ -358,6 +376,7 @@ pub(super) const EXECUTABLE: &[(&str, &str, usize, usize)] = &[
     ("regexp", "RegExpCases", 116896, 0),
     ("raw-template", "RawTemplateCases", 160, 0),
     ("jsx", "JsxCases", 400, 0),
+    ("commonjs", "NamespaceAssignmentCases", 682, 0),
     ("assertions", "AssertionCases", 1107, 0),
     ("namespace", "NamespaceCases", 1183, 0),
     ("const-enums", "ConstEnumCases", 330, 0),

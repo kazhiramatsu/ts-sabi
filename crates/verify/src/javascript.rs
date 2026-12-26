@@ -206,13 +206,14 @@ pub(super) fn emit_heap(work: &Path, source: &str) -> Result<(String, &'static s
 }
 
 pub(super) fn emit_checked(work: &Path, source: &str) -> Result<String> {
-    emit_language(work, source, crate::Language::Ts)
+    emit_language(work, source, crate::Language::Ts, crate::ModuleTarget::Es)
 }
 
 pub(super) fn emit_language(
     work: &Path,
     source: &str,
     language: crate::Language,
+    target: crate::ModuleTarget,
 ) -> Result<String> {
     let input = work.join(language.snapshot());
     check_input(&input, source)?;
@@ -232,10 +233,6 @@ pub(super) fn emit_language(
             "en",
             "--target",
             "esnext",
-            "--module",
-            "esnext",
-            "--moduleDetection",
-            "force",
             "--removeComments",
             "--noResolve",
             "--rootDir",
@@ -245,6 +242,7 @@ pub(super) fn emit_language(
         .arg(types.path().file_name().expect("temporary directory name"))
         .arg("--outDir")
         .arg(out.path())
+        .args(target.flags())
         .args(language.flags())
         .arg(language.snapshot())
         .output()
@@ -254,7 +252,7 @@ pub(super) fn emit_language(
     }
     check_input(&input, source)?;
     let js = read_output(out.path())?;
-    validate(out.path(), types.path())?;
+    validate(out.path(), types.path(), target)?;
     if read_output(out.path())? != js {
         return Err("JavaScript output changed during validation".into());
     }
@@ -264,7 +262,7 @@ pub(super) fn emit_language(
 // The semantic reader assumes well-formed ECMAScript input. Reparse the
 // exact bytes as JavaScript, including automatic semicolon insertion and
 // reserved word checks. The emitted module is never loaded or run.
-fn validate(dir: &Path, types: &Path) -> Result<()> {
+fn validate(dir: &Path, types: &Path, target: crate::ModuleTarget) -> Result<()> {
     let output = Command::new(compiler())
         .current_dir(dir)
         .env("TSRS_FAST", "0")
@@ -281,16 +279,13 @@ fn validate(dir: &Path, types: &Path) -> Result<()> {
             "en",
             "--target",
             "esnext",
-            "--module",
-            "esnext",
-            "--moduleDetection",
-            "force",
             "--noResolve",
             "--rootDir",
             ".",
             "--typeRoots",
         ])
         .arg(types)
+        .args(target.flags())
         .arg("input.js")
         .output()?;
     if !output.status.success() || !output.stdout.is_empty() || !output.stderr.is_empty() {
@@ -389,7 +384,9 @@ mod tests {
                 dir.path().join("input.js"),
                 format!("export function f(x) {{ {body} }}"),
             )?;
-            let error = validate(dir.path(), types.path()).unwrap_err().to_string();
+            let error = validate(dir.path(), types.path(), crate::ModuleTarget::Es)
+                .unwrap_err()
+                .to_string();
             assert!(
                 error.contains("invalid emitted JavaScript"),
                 "{body}: {error}"

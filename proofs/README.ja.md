@@ -100,7 +100,13 @@ target/debug/ts-verify --project --require-js proofs/project/broken.ts
 
 [main.ts](project/main.ts) は小売価格から基準価格を引いて手数料を計算します。どちらの価格も [amount.ts](project/amount.ts) の共通関数を使います。4関数にそれぞれ仕様があり、任意の `bigint` 入力で手数料は `1n` になります。最後の [broken.ts](project/broken.ts) は引き算の順序を逆にした反例です。入口から到達しないファイルは検証対象に入りません。
 
-各ファイルの先頭で `import { retail } from "./retail.js";` のように、同じディレクトリの `.ts` ファイルを `.js` 拡張子で指定します。末尾のセミコロンが必要です。ファイル名の拡張子以外の部分には半角英数字と `_`、2文字目以降には `-` も使えます。通常ファイルのみを扱い、循環、別名、既定の取り込み、型専用や副作用だけの取り込み、再エクスポート、外部パッケージ、独自のモジュール解決設定は対象外です。実装と対応する仕様は同じファイルに置き、値と型の名前はプロジェクト全体で一意にします。型エイリアスはファイル内だけで使えます。
+各ファイルの先頭で `import { retail } from "./retail.js";` のように、同じディレクトリの `.ts` ファイルを `.js` 拡張子で指定します。末尾のセミコロンが必要です。ファイル名の拡張子以外の部分には半角英数字と `_`、2文字目以降には `-` も使えます。通常ファイルのみを扱い、循環、名前付き取り込みの別名、既定の取り込み、型専用や副作用だけの取り込み、再エクスポート、外部パッケージ、独自のモジュール解決設定は対象外です。実装と対応する仕様は同じファイルに置き、値と型の名前はプロジェクト全体で一意にします。型エイリアスはファイル内だけで使えます。
+
+単独の名前空間インポート `import * as prices from "./prices.js";` も使えます。`prices.addTax(x)` のようにドットの両側を空けず、直接呼び出してください。メソッドの取り出し、動的キー、同名の引数やローカル変数は拒否します。[ProjectAccess.lean](ProjectAccess.lean) は呼び出しを解決したときに受け手とドットだけが取り除かれることを確認します。`project_qualified` と `emitted_qualified` は参照元のトークン列と公開元の一意性を示します。[2 段の呼び出し](project/qualifiedChain.ts) と[計算違いの例](project/qualifiedBroken.ts) が試せます。
+
+```sh
+target/debug/ts-verify --project --require-ecma --require-unique --require-total-spec proofs/project/qualifiedChain.ts
+```
 
 関数の宣言時に `export` を付ける方法と、同じファイルに `export { f, g };` と列挙する方法が使えます。[prices.ts](project/prices.ts) では宣言前に公開名をまとめ、[listed.ts](project/listed.ts) では宣言後に公開しています。[LocalExports.lean](LocalExports.lean) が各公開名に対応するローカル宣言を確認し、重複と未宣言の名前を拒否します。
 

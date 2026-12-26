@@ -807,6 +807,11 @@ import AssertionsRead
 import AssertionsReadTests
 import NamespaceMerge
 import NamespaceMergeTests
+import ProjectAccess
+import NamespaceAssignmentRead
+import NamespaceAssignmentCall
+import NamespaceAssignment
+import NamespaceAssignmentTests
 
 open Primitive
 
@@ -6777,6 +6782,52 @@ open Primitive
 #print axioms ECMA.Namespaces.link_signatures
 #print axioms ECMA.JSX.Call.active
 #print axioms ECMA.JSX.File.root_lowered
+#print axioms Source.Project.Access.Direct.read
+#print axioms Source.Project.Access.walk_sound
+#print axioms Source.Project.Access.walk_iff
+#print axioms Source.Project.Access.Direct.count
+#print axioms Source.Project.Access.Direct.origin
+#print axioms Source.Project.Access.collect_iff
+#print axioms Source.Project.Access.Checked.nonempty
+#print axioms Source.Project.Access.Checked.used
+#print axioms Source.Project.namespace_origin
+#print axioms Source.Project.requests_origin
+#print axioms Source.Project.Module.Prelude.body_origin
+#print axioms Source.Project.Module.Prelude.qualified
+#print axioms Source.Project.Linked.qualified
+#print axioms Source.Project.Emission.qualified
+#print axioms ECMA.Namespaces.Assignment.readPair_iff
+#print axioms ECMA.Namespaces.Assignment.Corresponds.assignment
+#print axioms ECMA.Namespaces.Assignment.Corresponds.wrapper
+#print axioms ECMA.Namespaces.Assignment.Corresponds.coverage
+#print axioms ECMA.Namespaces.Assignment.Corresponds.checked
+#print axioms ECMA.Namespaces.Assignment.member_iff
+#print axioms ECMA.Namespaces.Assignment.select_iff
+#print axioms ECMA.Namespaces.Assignment.select_private
+#print axioms ECMA.Namespaces.Assignment.taskAt_found
+#print axioms ECMA.Namespaces.Assignment.Corresponds.invoked
+#print axioms ECMA.Namespaces.Assignment.Corresponds.invoke_correct
+#print axioms ECMA.Namespaces.Assignment.Corresponds.main_returns
+#print axioms ECMA.Namespaces.Assignment.Corresponds.checkedAll
+#print axioms ECMA.Namespaces.Assignment.Corresponds.violates
+#print axioms ECMA.Namespaces.Assignment.Corresponds.correct
+#print axioms ECMA.Namespaces.Assignment.proved_all
+#print axioms ECMA.Namespaces.Assignment.exact_failure
+#print axioms ECMA.Namespaces.Assignment.Failure.refutes
+#print axioms ECMA.Namespaces.Assignment.program_iff
+#print axioms ECMA.Namespaces.Assignment.decide_pair_iff
+#print axioms ECMA.Namespaces.Assignment.failure_pair
+#print axioms ECMA.Namespaces.Assignment.Corresponds.names
+#print axioms ECMA.Namespaces.Assignment.Corresponds.distinct
+#print axioms ECMA.Namespaces.Assignment.Corresponds.verdicts
+#print axioms ECMA.Namespaces.Assignment.verdict_pair
+#print axioms ECMA.Namespaces.Assignment.Corresponds.verdictAt
+#print axioms ECMA.Namespaces.Assignment.Corresponds.correctAt
+#print axioms ECMA.Namespaces.Assignment.Corresponds.exposesAt
+#print axioms ECMA.Namespaces.Assignment.Corresponds.refutedAt
+#print axioms ECMA.Namespaces.Assignment.Corresponds.refutedProgram
+#print axioms ECMA.Namespaces.Assignment.Corresponds.satisfies
+#print axioms ECMA.Namespaces.Assignment.Corresponds.allProved
 
 def atomName : Atom → String
   | .str => "string"

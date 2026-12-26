@@ -42,10 +42,30 @@ pub(super) fn assertion_names(a: &NodeArena, items: &[NodeId]) -> Result<Vec<Str
     Ok(names)
 }
 
-pub(super) fn namespace_names(a: &NodeArena, items: &[NodeId]) -> Result<Vec<String>> {
-    if !items
-        .iter()
-        .any(|&id| a.node(id).kind == K::ModuleDeclaration)
+pub(super) fn namespace_names(
+    a: &NodeArena,
+    items: &[NodeId],
+    commonjs: bool,
+) -> Result<Vec<String>> {
+    let items = if commonjs {
+        let (assignment, declarations) = items.split_last().ok_or("missing export assignment")?;
+        if !a
+            .node(*assignment)
+            .as_export_assignment()
+            .is_some_and(|export| {
+                export.is_export_equals == Some(true) && export.expression.is_some()
+            })
+        {
+            return Err("expected export = at the end of the module".into());
+        }
+        declarations
+    } else {
+        items
+    };
+    if !commonjs
+        && !items
+            .iter()
+            .any(|&id| a.node(id).kind == K::ModuleDeclaration)
     {
         return Err("expected a namespace".into());
     }
@@ -219,7 +239,7 @@ pub(super) fn verify(
             "[toString o.inGuard, o.sample.label, toString o.actual, toString o.expected]",
             "Observation",
         ),
-        Feature::Namespace => (
+        Feature::Namespace | Feature::CommonJs => (
             "[toString o.returned, toString o.wanted] ++ o.inputs.map toString",
             "Witness",
         ),
@@ -272,7 +292,7 @@ theorem {prefix}_proved_{i} : {ns}.CorrectAt sourceText emittedText {prefix}_fil
         } else {
             let bad = match feature {
                 Feature::Asserts => assertion_witness(name, answer)?,
-                Feature::Namespace => namespace_witness(name, answer)?,
+                Feature::Namespace | Feature::CommonJs => namespace_witness(name, answer)?,
                 _ => return Err("unexpected group verdict".into()),
             };
             writeln!(

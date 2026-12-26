@@ -75,6 +75,25 @@ theorem Linked.resolve (h : Linked modules entry) (hm : m ∈ modules)
   obtain ⟨d, hd, key, _, visible⟩ := h.2.2.2.1 m hm i hi
   exact ⟨d, hd, key, visible n hn, fun _ ho eq => h.unique ho hd (eq.trans key.symm)⟩
 
+-- A namespace call is justified by both an occurrence in the unmodified
+-- source and a unique earlier module exporting that same property.
+theorem Linked.qualified (h : Linked modules entry) (hm : m ∈ modules)
+    {base file : Access.Id} (binding : m.preamble.bind namespaceBinding = some (base,file)) :
+    ∃ names, m.imports = some [⟨file,names⟩] ∧ m.body = Access.erase base m.rawBody ∧
+      Access.Checked base m.rawBody names ∧
+      ∀ name ∈ names,
+        (∃ before after, programLex m.rawBody = some (before ++
+          .word base :: .punct 46 :: .word name :: .punct 40 :: after)) ∧
+        ∃ d ∈ modules, d.name = file ∧ name ∈ d.exports ∧ rank modules d < rank modules m ∧
+          ∀ other ∈ modules, other.name = file → other = d := by
+  obtain ⟨names,imps,body,checked⟩ := (h.valid hm).prelude.qualified binding
+  refine ⟨names,imps,body,checked,?_⟩
+  intro name mem
+  have listed : (⟨file,names⟩ : Import) ∈ m.imports.getD [] := by simp [imps]
+  obtain ⟨d,hd,owner,lower,visible⟩ := h.2.2.2.1 m hm _ listed
+  exact ⟨checked.used mem,d,hd,owner,visible name mem,lower,
+    fun _ ho key => h.unique ho hd (key.trans owner.symm)⟩
+
 -- A local imported name identifies its origin even without a module
 -- specifier at the call site.
 def Imported (m d : Module) (n : List Nat) : Prop :=

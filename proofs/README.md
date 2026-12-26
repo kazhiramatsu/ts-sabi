@@ -147,8 +147,23 @@ digits, underscore and noninitial hyphens. The entry and dependencies must
 be regular files. The import graph must be acyclic. Keep each implementation
 and its `_ensures` in the same module. Value and type names must be unique
 across the project. Type aliases are local to their defining modules.
-Default, namespace, renamed, type-only and side-effect imports, re-exports,
+Default, renamed, type-only and side-effect imports, re-exports,
 package lookup and project-specific resolution options are unsupported.
+
+A file may also start with a single namespace import such as
+`import * as prices from "./prices.js";`. Use it only for immediate calls
+such as `prices.addTax(x)`, with no spaces around the dot. The called names
+must not occur independently in that file. Detached methods, computed keys
+and shadowing are rejected. [ProjectAccess.lean](ProjectAccess.lean) checks
+that only the receiver and dot disappear when resolving those calls. The
+`project_qualified` and `emitted_qualified` theorems connect each used
+member to its original tokens and its unique exporting module. See the
+[two-hop example](project/qualifiedChain.ts) and the
+[incorrect total](project/qualifiedBroken.ts).
+
+```sh
+target/debug/ts-verify --project --require-ecma --require-unique --require-total-spec proofs/project/qualifiedChain.ts
+```
 
 The verifier snapshots and type-checks the original modules together, then
 checks the linked text separately. [ProjectModule.lean](ProjectModule.lean)

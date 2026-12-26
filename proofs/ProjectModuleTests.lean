@@ -76,4 +76,23 @@ example : ¬ (moduleWith "import {f} from './a.JS';").Valid := by decide +kernel
 example : ¬ (moduleWith "import {f} from './α.js';").Valid := by decide +kernel
 example : ¬ (moduleWith "import {3} from './a.js';").Valid := by decide +kernel
 
+private def use (s : String) : Module :=
+  moduleWith "import * as prices from './lib.js';"
+    ("export function receipt(x:bigint):bigint{return " ++ s ++
+      ";} function receipt_ensures(x:bigint,r:bigint):boolean{return r===x;}")
+
+example : (use "prices.tax(prices.net(prices.tax(x)))").imports =
+    some [⟨letters "lib",[letters "tax",letters "net"]⟩] := by decide +kernel
+example : (use "prices.tax(x)").Valid := by decide +kernel
+example : (use "prices.tax(x)").body = (use "tax(x)").rawBody := by decide +kernel
+example : (use "other.prices.tax(x)").imports = none := by decide +kernel
+example : (use "prices.tax(x) + tax(x)").imports = none := by decide +kernel
+example : (use "prices.tax.call(null,x)").imports = none := by decide +kernel
+example : (use "prices['tax'](x)").imports = none := by decide +kernel
+example : (use "prices.tax(x) + prices.tax").imports = none := by decide +kernel
+example : (use "prices.x(x)").imports = none := by decide +kernel
+example : (use "prices.tax(x) + 'prices.tax'").imports = none := by decide +kernel
+example : (use "prices.tax(x) + 'unrelated'").imports =
+    some [⟨letters "lib",[letters "tax"]⟩] := by decide +kernel
+
 end ProjectModuleTests

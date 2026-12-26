@@ -28,4 +28,10 @@ example : ¬ Linked [b] (letters "b") := by decide +kernel
 example : ¬ Linked [a, duplicate] (letters "b") := by decide +kernel
 example : ¬ Linked [a, forged] (letters "b") := by decide +kernel
 example : ¬ Linked [bad, b] (letters "b") := by decide +kernel
+def ns := file "view" "import * as types from './a.js';"
+  "export function view(x:string|bigint): x is string { return types.isA(x); }"
+example : Linked [a,ns] (letters "view") := by decide +kernel
+example : ¬ Linked [privateA,ns] (letters "view") := by decide +kernel
+example : ¬ Linked [ns,a] (letters "a") := by decide +kernel
+
 end ProjectGraphTests

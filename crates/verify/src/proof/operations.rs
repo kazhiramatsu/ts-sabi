@@ -203,6 +203,13 @@ impl Feature {
         }
     }
 
+    pub(crate) fn target(self) -> crate::ModuleTarget {
+        match self {
+            Self::CommonJs => crate::ModuleTarget::CommonJs,
+            _ => crate::ModuleTarget::Es,
+        }
+    }
+
     pub(crate) fn language(self) -> crate::Language {
         if self == Self::Jsx {
             crate::Language::Tsx
@@ -215,7 +222,7 @@ impl Feature {
         let name = self.inspect(source)?;
         Ok((
             name,
-            javascript::emit_language(work, source, self.language())?,
+            javascript::emit_language(work, source, self.language(), self.target())?,
         ))
     }
 
@@ -230,7 +237,7 @@ impl Feature {
         let mut code = library::operation(format, self.model())?;
         encode_text(&mut code, "sourceText", source)?;
         encode_text(&mut code, "emittedText", js)?;
-        if matches!(self, Self::Namespace | Self::Asserts) {
+        if matches!(self, Self::Namespace | Self::CommonJs | Self::Asserts) {
             return group::verify(self, work, code, &exports);
         }
         let ns = self.scope();

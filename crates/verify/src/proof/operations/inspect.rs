@@ -130,8 +130,8 @@ impl Feature {
         if self == Self::Asserts {
             return super::group::assertion_names(arena, items);
         }
-        if self == Self::Namespace {
-            return super::group::namespace_names(arena, items);
+        if matches!(self, Self::Namespace | Self::CommonJs) {
+            return super::group::namespace_names(arena, items, self == Self::CommonJs);
         }
         let bigint_array = |ty| {
             arena

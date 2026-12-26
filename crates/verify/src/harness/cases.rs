@@ -532,6 +532,8 @@ impl Run<'_> {
         let check = |binary: &Path| -> Result<()> {
             if let Some(input) = &project {
                 input.check_with(self.work, binary)
+            } else if let Suite::Operation(feature, _) = case.suite {
+                crate::typecheck_for(binary, &snapshot, feature.target())
             } else {
                 typecheck(binary, &snapshot)
             }

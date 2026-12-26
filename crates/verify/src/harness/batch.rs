@@ -185,7 +185,11 @@ impl Input {
             _ => crate::Language::Ts,
         };
         fs::write(work.join(language.snapshot()), source)?;
-        let js = javascript::emit_language(work, source, language)?;
+        let target = match self {
+            Self::Operation(_, feature, _) => feature.target(),
+            _ => crate::ModuleTarget::Es,
+        };
+        let js = javascript::emit_language(work, source, language, target)?;
         if let Self::Direct(_, p, callback) = self {
             // The specialized path can prove equivalence via reachable
             // states or produce a shortest witness. Retain general contracts

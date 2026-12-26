@@ -1,6 +1,7 @@
 //! Take one snapshot of the named, local ES modules reachable from the
 //! entry. Rust proposes a dependency order. Lean checks it against the
 //! imports in every original source file.
+mod access;
 pub(crate) mod artifacts;
 pub(crate) mod compare;
 pub(crate) mod output;
@@ -15,6 +16,7 @@ use tsc_syntax::{NodeArena, NodeId};
 #[derive(Debug, PartialEq, Eq)]
 struct Import {
     file: String,
+    namespace: Option<String>,
     names: Vec<String>,
 }
 
@@ -31,6 +33,7 @@ pub(crate) struct Module {
     pub text: String,
     /// Byte position after the last import. Certificates use Unicode scalars.
     pub offset: usize,
+    resolved: Option<String>,
     imports: Vec<Import>,
     values: Vec<Value>,
     types: Vec<String>,
@@ -68,27 +71,33 @@ fn import(a: &NodeArena, id: NodeId, text: &str) -> Result<Import> {
     }
     let clause = node(a, data.import_clause)?
         .as_import_clause()
-        .ok_or("expected a named import")?;
+        .ok_or("expected a value import")?;
     if clause.name.is_some() || clause.is_type_only || clause.phase_modifier.is_some() {
-        return Err("only named value imports are supported".into());
+        return Err("expected a plain value import".into());
     }
-    let named = node(a, clause.named_bindings)?
-        .as_named_imports()
-        .ok_or("expected named imports")?;
+    let bindings = node(a, clause.named_bindings)?;
     let mut names = Vec::new();
-    for &id in a.node_array(named.elements.ok_or("missing imports")?).nodes {
-        let item = a
-            .node(id)
-            .as_import_specifier()
-            .ok_or("expected an import name")?;
-        if item.property_name.is_some() || item.is_type_only {
-            return Err("import aliases and type imports are unsupported".into());
+    let namespace = if let Some(ns) = bindings.as_namespace_import() {
+        Some(program::ident(a, ns.name)?.to_owned())
+    } else {
+        let named = bindings
+            .as_named_imports()
+            .ok_or("expected named imports")?;
+        for &id in a.node_array(named.elements.ok_or("missing imports")?).nodes {
+            let item = a
+                .node(id)
+                .as_import_specifier()
+                .ok_or("expected an import name")?;
+            if item.property_name.is_some() || item.is_type_only {
+                return Err("import aliases and type imports are unsupported".into());
+            }
+            names.push(program::ident(a, item.name)?.to_owned());
         }
-        names.push(program::ident(a, item.name)?.to_owned());
-    }
-    if names.is_empty() {
-        return Err("expected at least one imported value".into());
-    }
+        if names.is_empty() {
+            return Err("expected at least one imported value".into());
+        }
+        None
+    };
     let spec = node(a, data.module_specifier)?;
     let literal = spec
         .as_string_literal()
@@ -106,6 +115,7 @@ fn import(a: &NodeArena, id: NodeId, text: &str) -> Result<Import> {
     }
     Ok(Import {
         file: file.to_owned(),
+        namespace,
         names,
     })
 }
@@ -131,6 +141,7 @@ impl Module {
             offset = a.node(*id).end as usize;
             statements = rest;
         }
+        let resolved = access::resolve(a, statements, &text[offset..], &mut imports)?;
         let types = statements
             .iter()
             .filter_map(|&id| {
@@ -221,6 +232,7 @@ impl Module {
             name,
             text,
             offset,
+            resolved,
             imports,
             values,
             types,
@@ -242,7 +254,9 @@ impl Module {
     }
 
     pub fn body(&self) -> &str {
-        &self.text[self.offset..]
+        self.resolved
+            .as_deref()
+            .unwrap_or(&self.text[self.offset..])
     }
 
     fn owns(&self, name: &str) -> bool {

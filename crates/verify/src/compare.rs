@@ -425,6 +425,7 @@ fn modules() -> impl DoubleEndedIterator<Item = &'static str> {
             "EcmaArrayMethodsReadTests",
             "EcmaArraySearchReadTests",
             "AsyncGeneratorConsumerTests",
+            "NamespaceAssignmentTests",
             "NamespaceMergeTests",
             "AssertionsReadTests",
             "NamespaceTests",

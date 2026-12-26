@@ -64,7 +64,64 @@ fn unicode_import_offsets_and_comments_survive_the_snapshot() -> Result<()> {
 }
 
 #[test]
-fn imports_must_be_explicit_named_values_at_the_start() -> Result<()> {
+fn namespace_receivers_are_preserved_in_the_source_snapshot() -> Result<()> {
+    let p = Project::load(&ROOT.join("proofs/project/qualifiedChain.ts"))?;
+    assert_eq!(p.modules.len(), 3);
+    assert!(p.modules[1]
+        .text
+        .contains("prices.addTax(prices.discount(prices.addTax(x)))"));
+    assert!(p.modules[2]
+        .text
+        .contains("invoice.total(invoice.total(x))"));
+    assert!(p.joined.contains("addTax(discount(addTax(x)))"));
+    assert!(p.joined.contains("total(total(x))"));
+    assert_eq!(p.translate()?.claims.len(), 4);
+    Ok(())
+}
+
+#[test]
+fn namespace_calls_cannot_rebind_or_expose_the_module_object() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let main = dir.path().join("main.ts");
+    fs::write(dir.path().join("lib.ts"), ID)?;
+    let clause = "import * as ns from './lib.js';";
+    for expr in [
+        "ns",
+        "ns.id",
+        "ns.id.call(null, x)",
+        "ns['id'](x)",
+        "ns?.id(x)",
+        "ns.id?.(x)",
+        "ns.id(x) + id(x)",
+        "obj.ns.id(x)",
+        "ns.id(x) + ns.id",
+        "ns.id(x) + ns",
+        "ns.id(x) + 'ns.id'",
+        "ns.unknown(x)",
+        "(ns.id)(x)",
+    ] {
+        fs::write(&main, format!("{clause}\n{}", ENTRY.replace("id(x)", expr)))?;
+        assert!(Project::load(&main).is_err(), "{expr}");
+    }
+    for code in [
+        "function run(id: bigint): bigint { return ns.id(id); }",
+        "function run(ns: bigint): bigint { return ns.id(ns); }",
+    ] {
+        fs::write(&main, format!("{clause}\n{code}\nfunction run_ensures(x: bigint, r: bigint): boolean {{ return x === r; }}"))?;
+        assert!(Project::load(&main).is_err(), "{code}");
+    }
+    fs::write(
+        &main,
+        format!("{clause}\n{}", ENTRY.replace("id(x)", "ns.id(ns.id(x))")),
+    )?;
+    let p = Project::load(&main)?;
+    assert!(p.joined.contains("id(id(x))"));
+    assert_eq!(p.translate()?.claims.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn imports_require_used_namespace_calls_or_explicit_named_values_at_the_start() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let main = dir.path().join("main.ts");
     fs::write(dir.path().join("lib.ts"), ID)?;

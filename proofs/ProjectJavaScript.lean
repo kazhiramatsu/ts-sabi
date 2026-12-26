@@ -164,6 +164,23 @@ theorem Emission.resolve (h : Emission sources outputs) (linked : Linked sources
 private theorem imports_iff (x : m.Emits o) (y : d.Emits p) : Imports o p ↔ Imports m d := by
   rw [Imports, Imports, x.2.2.2.1, y.2.2.1]
 
+theorem Emission.qualified (h : Emission sources outputs) (linked : Linked sources entry)
+    (member : o ∈ outputs) {base file : Access.Id}
+    (binding : o.preamble.bind namespaceBinding = some (base,file)) :
+    ∃ names, o.imports = some [⟨file,names⟩] ∧ o.body = Access.erase base o.rawBody ∧
+      Access.Checked base o.rawBody names ∧
+      ∀ name ∈ names,
+        (∃ before after, programLex o.rawBody = some (before ++
+          .word base :: .punct 46 :: .word name :: .punct 40 :: after)) ∧
+        ∃ dep ∈ outputs, dep.name = file ∧ name ∈ JavaScript.exportNames dep.body ∧
+          ∀ other ∈ outputs, other.name = file → other = dep := by
+  obtain ⟨m,_,pair⟩ := h.source member
+  obtain ⟨names,imps,body,checked⟩ := pair.2.1.qualified binding
+  refine ⟨names,imps,body,checked,?_⟩
+  intro name mem
+  have listed : (⟨file,names⟩ : Import) ∈ o.imports.getD [] := by simp [imps]
+  exact ⟨checked.used mem,h.resolve linked member listed mem⟩
+
 theorem Emission.decreases (h : Emission sources outputs) (linked : Linked sources entry)
     (edge : Edge outputs o p) : rank outputs p < rank outputs o := by
   obtain ⟨m, hm, source⟩ := h.source edge.1

@@ -1,4 +1,4 @@
-import SourceProgram
+import ProjectAccess
 
 /- A verified module keeps the complete Unicode source. The offset is a
    proposed cut after the last import, measured in Unicode scalar values.
@@ -52,8 +52,8 @@ theorem readPath_iff (raw name : List Nat) :
 
 open LocalExports
 
--- No default bindings, namespace imports, aliases, type-only clauses,
--- re-exports, import attributes or bare module specifiers.
+-- Parse named imports separately. Namespace clauses have their own
+-- rules for resolving references at call sites.
 def parseImports : List Item → Option (List Import)
   | [] => some []
   | .word kw :: .group 123 ids :: .word origin :: .quoted raw :: .punct 59 :: tail => do
@@ -90,13 +90,59 @@ theorem parseImports_origin {items : List Item} {xs : List Import}
     · exact notEmpty
     · exact notImport
 
+-- The qualified form admits one namespace imported from a sibling.
+def namespaceBinding : List Item → Option (Access.Id × Access.Id)
+  | [.word start, .punct 42, .word aliasWord, .word base, .word origin, .quoted raw, .punct 59] => do
+    guard (start == letters "import" && aliasWord == letters "as" && origin == letters "from")
+    return (base, ← readPath raw)
+  | _ => none
+
+theorem namespace_origin {items : List Item} {base file : Access.Id}
+    (parsed : namespaceBinding items = some (base,file)) :
+    stem file = true ∧ Item.quoted (path file) ∈ items := by
+  unfold namespaceBinding at parsed
+  split at parsed
+  · obtain ⟨_,_,parsed⟩ := Option.bind_eq_some_iff.mp parsed
+    obtain ⟨decoded,hf,final⟩ := Option.bind_eq_some_iff.mp parsed
+    change some (_,decoded) = some (base,file) at final
+    cases final
+    obtain ⟨rfl,valid⟩ := (readPath_iff _ _).mp hf
+    exact ⟨valid,by simp⟩
+  · cases parsed
+
+def requests (text : List Nat) (items : List Item) : Option (List Import) :=
+  match namespaceBinding items with
+  | some (base,file) => do return [⟨file, ← Access.collect base text⟩]
+  | none => parseImports items
+
+theorem requests_origin {items : List Item} {text : List Nat} {xs : List Import}
+    (parsed : requests text items = some xs) (i : Import) (member : i ∈ xs) :
+    stem i.file = true ∧ i.names ≠ [] ∧ Item.quoted (path i.file) ∈ items := by
+  unfold requests at parsed
+  split at parsed
+  · rename_i base file bound
+    obtain ⟨names,ok,parsed⟩ := Option.bind_eq_some_iff.mp parsed
+    cases parsed
+    obtain rfl := List.mem_singleton.mp member
+    obtain ⟨valid,quoted⟩ := namespace_origin bound
+    exact ⟨valid,(Access.collect_iff.mp ok).nonempty,quoted⟩
+  · exact parseImports_origin parsed i member
+
 namespace Module
 
-def body (m : Module) : List Nat := m.text.drop m.offset
+def rawBody (m : Module) : List Nat := m.text.drop m.offset
+
+def preamble (m : Module) : Option (List Item) := do
+  let initial ← lex (m.text.take m.offset)
+  group [] [] initial
+
+def body (m : Module) : List Nat :=
+  match m.preamble.bind namespaceBinding with
+  | none => m.rawBody
+  | some (base,_) => Access.erase base m.rawBody
 
 def imports (m : Module) : Option (List Import) := do
-  let initial ← lex (m.text.take m.offset)
-  parseImports (← group [] [] initial)
+  requests m.rawBody (← m.preamble)
 
 def importNames (m : Module) : List (List Nat) :=
   (m.imports.getD []).flatMap Import.names
@@ -114,7 +160,7 @@ def declarations (m : Module) : List Coverage.Decl :=
   m.headers.zipIdx.map fun (h, i) => h.decl i
 
 private def sameTokens (m : Module) : Bool :=
-  match lex (m.text.take m.offset), programLex m.body with
+  match lex (m.text.take m.offset), programLex m.rawBody with
   | some pre, some rest => decide (programLex m.text = some (pre ++ rest))
   | _, _ => false
 
@@ -148,6 +194,40 @@ theorem Valid.prelude (h : m.Valid) : m.Prelude := h.1
 theorem Valid.imports_some (h : m.Valid) : ∃ xs, m.imports = some xs :=
   h.prelude.imports_some
 
+-- The same relation applies to TypeScript and the emitted module. The
+-- original token stream and the normalized body are independently read.
+theorem Prelude.body_origin (h : m.Prelude) :
+    m.body = m.rawBody ∨
+      ∃ base file names, m.preamble.bind namespaceBinding = some (base,file) ∧
+        m.imports = some [⟨file,names⟩] ∧ m.body = Access.erase base m.rawBody ∧
+        Access.Checked base m.rawBody names := by
+  obtain ⟨xs,read⟩ := h.imports_some
+  have original := read
+  obtain ⟨items,hi,read⟩ := Option.bind_eq_some_iff.mp read
+  cases bound : namespaceBinding items with
+  | none => left; simp [body,hi,bound]
+  | some pair =>
+    obtain ⟨base,file⟩ := pair
+    right
+    rw [requests,bound] at read
+    obtain ⟨names,ok,read⟩ := Option.bind_eq_some_iff.mp read
+    cases read
+    exact ⟨base,file,names,by simp [hi,bound],original,by simp [body,hi,bound],
+      Access.collect_iff.mp ok⟩
+
+theorem Prelude.qualified (h : m.Prelude) {base file : Access.Id}
+    (binding : m.preamble.bind namespaceBinding = some (base,file)) :
+    ∃ names, m.imports = some [⟨file,names⟩] ∧
+      m.body = Access.erase base m.rawBody ∧ Access.Checked base m.rawBody names := by
+  obtain ⟨xs,read⟩ := h.imports_some
+  have original := read
+  obtain ⟨items,hi,read⟩ := Option.bind_eq_some_iff.mp read
+  have bound : namespaceBinding items = some (base,file) := by simpa [hi] using binding
+  rw [requests,bound] at read
+  obtain ⟨names,ok,read⟩ := Option.bind_eq_some_iff.mp read
+  cases read
+  exact ⟨names,original,by simp [body,binding],Access.collect_iff.mp ok⟩
+
 theorem Valid.entries_some (h : m.Valid) : ∃ es, entries m.body = some es :=
   Option.isSome_iff_exists.mp h.2.1
 
@@ -168,13 +248,13 @@ theorem Valid.declarations_eq (h : m.Valid) :
   simp only [declarationsOf, bindings, headers, declarations, he, Option.map_some, Option.getD_some]
 
 theorem Prelude.tokens (h : m.Prelude) :
-    ∃ pre rest, lex (m.text.take m.offset) = some pre ∧ programLex m.body = some rest ∧
+    ∃ pre rest, lex (m.text.take m.offset) = some pre ∧ programLex m.rawBody = some rest ∧
       programLex m.text = some (pre ++ rest) := by
   have same := h.2.2.2.1
   cases hp : lex (m.text.take m.offset) with
   | none => simp [sameTokens, hp] at same
   | some pre =>
-    cases hr : programLex m.body with
+    cases hr : programLex m.rawBody with
     | none => simp [sameTokens, hp, hr] at same
     | some rest => exact ⟨pre, rest, rfl, rfl, by simpa [sameTokens, hp, hr] using same⟩
 
@@ -191,7 +271,7 @@ theorem Prelude.ends_at_semicolon (h : m.Prelude) (pos : m.offset ≠ 0) :
   | some before => exact ⟨before, chars, rfl, by simpa [hp] using eq⟩
 
 theorem Valid.tokens (h : m.Valid) :
-    ∃ pre rest, lex (m.text.take m.offset) = some pre ∧ programLex m.body = some rest ∧
+    ∃ pre rest, lex (m.text.take m.offset) = some pre ∧ programLex m.rawBody = some rest ∧
       programLex m.text = some (pre ++ rest) :=
   h.prelude.tokens
 
@@ -216,9 +296,9 @@ theorem Valid.import_source (h : m.Valid) {i : Import} (mem : i ∈ m.imports.ge
       Item.quoted (path i.file) ∈ items := by
   obtain ⟨xs, read⟩ := h.imports_some
   rw [read] at mem
-  obtain ⟨pre, hp, read⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨items, hi, read⟩ := Option.bind_eq_some_iff.mp read
-  obtain ⟨valid, names, present⟩ := parseImports_origin read i mem
+  obtain ⟨pre, hp, hi⟩ := Option.bind_eq_some_iff.mp hi
+  obtain ⟨valid, names, present⟩ := requests_origin read i mem
   exact ⟨valid, names, pre, items, hp, hi, present⟩
 
 theorem Valid.local_task (h : m.Valid) {d : Coverage.Decl} (member : d ∈ m.declarations) :

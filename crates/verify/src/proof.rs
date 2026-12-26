@@ -201,6 +201,7 @@ pub(crate) const MODELS: &[&str] = &[
     "JavaScriptIteration",
     "JavaScriptVersion",
     "JavaScriptPublic",
+    "ProjectAccess",
     "ProjectModule",
     "ProjectGraph",
     "ProjectProgram",
@@ -706,6 +707,9 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "NamespaceProgram",
     "Assertions",
     "AssertionsRead",
+    "NamespaceAssignmentRead",
+    "NamespaceAssignmentCall",
+    "NamespaceAssignment",
 ];
 
 #[derive(Clone, Copy)]

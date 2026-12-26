@@ -120,6 +120,12 @@ fn parse(module: &Module, text: String) -> Result<Output> {
     if bodies != module.values.len() || !text.is_char_boundary(offset) {
         return Err(format!("{filename}: JavaScript declaration mismatch").into());
     }
+    super::access::resolve(
+        a,
+        &statements[imports.len()..],
+        &text[offset..],
+        &mut imports,
+    )?;
     if imports != module.imports {
         return Err(format!("{filename}: emitted imports differ from TypeScript").into());
     }

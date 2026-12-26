@@ -115,7 +115,27 @@ impl Language {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ModuleTarget {
+    Es,
+    CommonJs,
+}
+
+impl ModuleTarget {
+    fn flags(self) -> [&'static str; 4] {
+        let format = match self {
+            Self::Es => "esnext",
+            Self::CommonJs => "commonjs",
+        };
+        ["--module", format, "--moduleDetection", "force"]
+    }
+}
+
 fn tsc(binary: &Path, source: &Path) -> Result<Output> {
+    tsc_for(binary, source, ModuleTarget::Es)
+}
+
+fn tsc_for(binary: &Path, source: &Path, target: ModuleTarget) -> Result<Output> {
     Command::new(binary)
         .current_dir(source.parent().unwrap())
         .env("TSRS_FAST", "0")
@@ -131,11 +151,8 @@ fn tsc(binary: &Path, source: &Path) -> Result<Output> {
             // emission, including the resource management intrinsics.
             "--target",
             "esnext",
-            "--module",
-            "esnext",
-            "--moduleDetection",
-            "force",
         ])
+        .args(target.flags())
         .args(if source.extension().is_some_and(|x| x == "tsx") {
             Language::Tsx.flags()
         } else {
@@ -147,7 +164,11 @@ fn tsc(binary: &Path, source: &Path) -> Result<Output> {
 }
 
 fn typecheck(binary: &Path, source: &Path) -> Result<()> {
-    let out = tsc(binary, source)?;
+    typecheck_for(binary, source, ModuleTarget::Es)
+}
+
+fn typecheck_for(binary: &Path, source: &Path, target: ModuleTarget) -> Result<()> {
+    let out = tsc_for(binary, source, target)?;
     if !out.status.success() || !out.stdout.is_empty() || !out.stderr.is_empty() {
         return Err(format!("type check failed\n{}", output_text(out)?).into());
     }
@@ -593,7 +614,7 @@ fn verify_execution(args: &[std::ffi::OsString], execution: Execution) -> Result
     }
 }
 
-const USAGE: &str = "Usage: ts-verify [--require-ecma] [--require-js | --emit-js NEW.js | --match-js FILE.js] [--require-source | --allow-translation | [--require-unique] [--require-total-spec]] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --project [--require-ecma] [--require-js | --emit-js-dir NEW_DIR | --match-js-dir DIR] [--require-unique] [--require-total-spec] ENTRY.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify [--project] [--require-js] (--equivalent | --refines) BEFORE.ts AFTER.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify (--stateful | --heap | --async | --async-spec | --resources | --async-chain | --generator | --yields | --returns | --delegate | --async-generator | --async-yields | --async-returns | --async-queue | --for-await | --async-iteration | --async-array-fold | --async-array-find | --async-using | --disposable-stack | --consume | --for-of | --regexp | --regexp-index | --regexp-position | --array-read | --array-methods | --array-search | --array-indexed | --array-sort | --array-stack | --array-splice | --array-range | --array-sparse | --array-foreach | --for-in | --object-assign | --object-script | --object-graph | --fluent | --enum | --namespace | --asserts | --assign-spec | --define | --delete | --collections | --collection-spec | --class | --class-spec | --static-spec | --local | --constructor | --computed | --factory | --receiver | --setter | --visibility | --decorators | --construct | --blocks | --closure | --proxy | --proxy-spec | --prototype | --prototype-spec | --promise | --thenable | --deferred | --adoption | --combinator | --destructure | --loop) [--emit-js NEW.js | --match-js FILE.js] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --jsx [--emit-js NEW.js | --match-js FILE.js] FILE.tsx [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --proof-only | --check\n       ts-verify --batch [--json] [--jobs N] [--project] [--require-ecma] [--require-unique] [--require-total-spec] FILE...\n       ts-verify --harness [--syntax | --types | --node [--strict]] [--case NAME]... [--repeat N] [--jobs N] [--json] [--baseline REPORT.json]";
+const USAGE: &str = "Usage: ts-verify [--require-ecma] [--require-js | --emit-js NEW.js | --match-js FILE.js] [--require-source | --allow-translation | [--require-unique] [--require-total-spec]] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --project [--require-ecma] [--require-js | --emit-js-dir NEW_DIR | --match-js-dir DIR] [--require-unique] [--require-total-spec] ENTRY.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify [--project] [--require-js] (--equivalent | --refines) BEFORE.ts AFTER.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify (--stateful | --heap | --async | --async-spec | --resources | --async-chain | --generator | --yields | --returns | --delegate | --async-generator | --async-yields | --async-returns | --async-queue | --for-await | --async-iteration | --async-array-fold | --async-array-find | --async-using | --disposable-stack | --consume | --for-of | --regexp | --regexp-index | --regexp-position | --array-read | --array-methods | --array-search | --array-indexed | --array-sort | --array-stack | --array-splice | --array-range | --array-sparse | --array-foreach | --for-in | --object-assign | --object-script | --object-graph | --fluent | --enum | --namespace | --commonjs | --asserts | --assign-spec | --define | --delete | --collections | --collection-spec | --class | --class-spec | --static-spec | --local | --constructor | --computed | --factory | --receiver | --setter | --visibility | --decorators | --construct | --blocks | --closure | --proxy | --proxy-spec | --prototype | --prototype-spec | --promise | --thenable | --deferred | --adoption | --combinator | --destructure | --loop) [--emit-js NEW.js | --match-js FILE.js] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --jsx [--emit-js NEW.js | --match-js FILE.js] FILE.tsx [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --proof-only | --check\n       ts-verify --batch [--json] [--jobs N] [--project] [--require-ecma] [--require-unique] [--require-total-spec] FILE...\n       ts-verify --harness [--syntax | --types | --node [--strict]] [--case NAME]... [--repeat N] [--jobs N] [--json] [--baseline REPORT.json]";
 fn run() -> Result<ExitCode> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let [flag, input @ ..] = args.as_slice() {

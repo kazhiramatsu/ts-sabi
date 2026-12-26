@@ -40,6 +40,19 @@ theorem project_reachable {m : Source.Project.Module} (mem : m ∈ projectModule
     Source.Project.Reachable projectModules projectEntry m := project_linked.reachable mem
 theorem project_acyclic (m : Source.Project.Module) :
     ¬ Relation.TransGen (Source.Project.Edge projectModules) m m := project_linked.acyclic m
+theorem project_qualified {m : Source.Project.Module} {base file : List Nat}
+    (member : m ∈ projectModules)
+    (binding : m.preamble.bind Source.Project.namespaceBinding = some (base,file)) :
+    ∃ names, m.imports = some [⟨file,names⟩] ∧
+      m.body = Source.Project.Access.erase base m.rawBody ∧
+      Source.Project.Access.Checked base m.rawBody names ∧
+      ∀ name ∈ names,
+        (∃ before after, Source.programLex m.rawBody = some (before ++
+          .word base :: .punct 46 :: .word name :: .punct 40 :: after)) ∧
+        ∃ d ∈ projectModules, d.name = file ∧ name ∈ d.exports ∧
+          Source.Project.rank projectModules d < Source.Project.rank projectModules m ∧
+          ∀ other ∈ projectModules, other.name = file → other = d :=
+  project_linked.qualified member binding
 theorem project_visible {inner outer : Calls.Frame}
     (call : Source.SourceCall sourceText declarations inner outer) :
     ∃ m ∈ projectModules, ∃ d ∈ projectModules, ∃ f ∈ m.headers, ∃ g ∈ d.headers,
@@ -57,6 +70,7 @@ theorem project_visible {inner outer : Calls.Frame}
         "invocation",
         "reachable",
         "acyclic",
+        "qualified",
         "visible",
     ] {
         audits.push(format!("project_{name}"));
@@ -175,6 +189,18 @@ theorem emitted_entry :
     ∃ o ∈ emittedModules, o.name = projectEntry ∧
       ∀ m ∈ projectModules, m.name = projectEntry → m.Emits o ∧ Source.JavaScript.exportNames o.body = m.exports :=
   project_emission.entry_exports project_linked
+theorem emitted_qualified {{o : Source.Project.Module}} {{base file : List Nat}}
+    (member : o ∈ emittedModules)
+    (binding : o.preamble.bind Source.Project.namespaceBinding = some (base,file)) :
+    ∃ names, o.imports = some [⟨file,names⟩] ∧
+      o.body = Source.Project.Access.erase base o.rawBody ∧
+      Source.Project.Access.Checked base o.rawBody names ∧
+      ∀ name ∈ names,
+        (∃ before after, Source.programLex o.rawBody = some (before ++
+          .word base :: .punct 46 :: .word name :: .punct 40 :: after)) ∧
+        ∃ dep ∈ emittedModules, dep.name = file ∧ name ∈ Source.JavaScript.exportNames dep.body ∧
+          ∀ other ∈ emittedModules, other.name = file → other = dep :=
+  project_emission.qualified project_linked member binding
 theorem emitted_visible {{inner outer : Calls.Frame}}
     (call : Source.SourceCall sourceText declarations inner outer) :
     ∃ o ∈ emittedModules, ∃ p ∈ emittedModules,
@@ -188,6 +214,7 @@ theorem emitted_visible {{inner outer : Calls.Frame}}
         "project_emission".into(),
         "emitted_invocation".into(),
         "emitted_entry".into(),
+        "emitted_qualified".into(),
         "emitted_visible".into(),
     ]);
     Ok(())
