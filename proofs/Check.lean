@@ -849,6 +849,7 @@ import GenericFunction
 import GenericFunctionRead
 import GenericFunctionTests
 import TypeLevelTypes
+import TypeLevelSplit
 import TypeLevelSemantics
 import TypeLevelIndex
 import TypeLevelString
@@ -8281,6 +8282,17 @@ open Primitive
 #print axioms Source.TypeLevel.Utility.selected_part
 #print axioms Source.TypeLevel.Utility.disjoint
 #print axioms Source.TypeLevel.Utility.partition_direct
+#print axioms Source.TypeLevel.Template.first_iff
+#print axioms Source.TypeLevel.Template.first_le
+#print axioms Source.TypeLevel.Template.character_iff
+#print axioms Source.TypeLevel.Template.split_iff
+#print axioms Source.TypeLevel.Template.end_whole
+#print axioms Source.TypeLevel.Template.start_whole
+#print axioms Source.TypeLevel.SplitPattern.matchPart_iff
+#print axioms Source.TypeLevel.SplitPattern.projections
+#print axioms Source.TypeLevel.SplitPattern.repeated
+#print axioms Source.TypeLevel.split_scope
+#print axioms Source.TypeLevel.split_miss
 
 def atomName : Atom → String
   | .str => "string"

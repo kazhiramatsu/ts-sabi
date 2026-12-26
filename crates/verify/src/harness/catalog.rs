@@ -256,6 +256,8 @@ pub(super) const PROJECTS: &[ProjectGoal] = &[
 
 pub(super) fn type_instances(name: &str) -> Option<&'static [usize]> {
     match name {
+        "types/templateSplit" => Some(&[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 16]),
+        "types/templateSplitFault" => Some(&[1, 1, 1, 1, 1, 4]),
         "types/template" => Some(&[1, 1, 1, 1, 1, 1, 1, 16]),
         "types/templateFault" => Some(&[1, 1, 4]),
         "types/tupleInference" => Some(&[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 8]),
@@ -461,7 +463,7 @@ pub(super) const EXECUTABLE: &[(&str, &str, usize, usize)] = &[
     ("import-types", "ImportTypeCases", 1086, 0),
     ("namespace-project", "NamespaceExportCases", 327, 0),
     ("assertions", "AssertionCases", 1107, 0),
-    ("type-level", "TypeLevelCases", 6171, 91),
+    ("type-level", "TypeLevelCases", 6598, 97),
     ("variance", "VarianceCases", 105, 0),
     ("pure-text", "PureTextCases", 96, 0),
     ("pure-index", "PureIndexCases", 444, 0),

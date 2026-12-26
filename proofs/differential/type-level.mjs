@@ -55,6 +55,13 @@ fixture("conditional", ["check_elements", "check_shadow", "check_empty", "check_
   "check_whole", "check_dist", "check_kept", ["Keep", ['"red"', "3", "false", "null", "undefined"]]]);
 fixture("conditionalFault", ["check_elements", "check_fallback", ["Joined", ['"x"', '"y"']], "check_widening"],
   ["check_elements", "Joined", "check_widening"]);
+fixture("templateSplit", ["check_path", "check_empty", "check_overlap", "check_affix", "check_last",
+  "check_merge", "check_join", "check_whole", "check_none", "check_no_letters", "check_missing",
+  "check_unit", "check_pair", "check_isolated", "check_shadow",
+  ["Directory", ['"a/b"', '"c/d"', '"a/b/c"', '"other"']]]);
+fixture("templateSplitFault", ["check_late", "check_first", "check_merge", "check_empty",
+  "check_separator", ["Last", ['"x/y"', '"x/y/z"']]],
+  ["check_late", "check_first", "check_merge", "check_empty", "Last"]);
 fixture("template", ["check_product", "check_empty", "check_primitives", "check_pattern", "check_locked",
   "check_no_candidate", "check_match", ["Roundtrip", ['"id"', '"name"', '"\\uD83D\\uDCE6"', '""']]]);
 fixture("templateFault", ["check_actual", "check_overlap", ["Tag", ['"id"', '"name"']]],
@@ -164,6 +171,10 @@ const omitted = [
   "{ '😀'?: 2 }", "{ '😀'?: 2; '1'?: 1 }",
 ];
 const helpers = [
+  "type PathParts<T> = T extends `${infer L}/${infer R}` ? [L,R] : never;",
+  "type BothParts<T> = T extends `${infer K}/${infer K}` ? K : never;",
+  "type SplitHead<T> = T extends `${infer H}${infer R}` ? [H,R] : never;",
+  "type Inside<T> = T extends `<${infer L}aa${infer R}>` ? [L,R] : false;",
   "type MatchObject<T,U> = T extends U ? 1 : 0;",
   "type TakeObject<T,U> = T extends U ? T : never;",
   "type DropObject<T,U> = T extends U ? never : T;",
@@ -408,6 +419,33 @@ for (const u of units) {
     pairs.push([op + "<" + JSON.stringify(x) + ">", JSON.stringify(value)]);
   }
 }
+// The adjacent case consumes one character. String iteration keeps a
+// surrogate pair together and emits an isolated surrogate on its own.
+const edges = ["", "a", "b", "/", "ab", "b/c", "aa", "あ", "📦", "\uD83D", "\uDCE6"];
+for (const left of edges) {
+  for (const right of edges) {
+    const name = left + "/" + right;
+    const i = name.indexOf("/");
+    const head = JSON.stringify(name.slice(0, i));
+    const tail = JSON.stringify(name.slice(i + 1));
+    pairs.push(["PathParts<" + JSON.stringify(name) + ">", "[" + head + ", " + tail + "]"]);
+    pairs.push(["BothParts<" + JSON.stringify(name) + ">", head + " | " + tail]);
+    const full = left + right;
+    const [first, ...rest] = Array.from(full);
+    const want = first === undefined ? "never" :
+      "[" + JSON.stringify(first) + ", " + JSON.stringify(rest.join("")) + "]";
+    pairs.push(["SplitHead<" + JSON.stringify(full) + ">", want]);
+  }
+}
+for (const letter of ["", "a", "aa", "aaa", "aaaa", "abaaa", "abaaab", "aaba", "あaab", "aaaaa"]) {
+  const i = letter.indexOf("aa");
+  const want = i < 0 ? "false" :
+    "[" + JSON.stringify(letter.slice(0, i)) + ", " + JSON.stringify(letter.slice(i + 2)) + "]";
+  pairs.push(["Inside<" + JSON.stringify("<" + letter + ">") + ">", want]);
+}
+for (const base of ["false", "number", "string", "unknown", "bigint[]", "{ x: 1 }", "never"]) {
+  pairs.push(["PathParts<" + base + ">", "never"], ["SplitHead<" + base + ">", "never"]);
+}
 for (let i = 0; i < pairs.length; i += 64) {
   const page = pairs.slice(i, i + 64);
   const names = page.map((_, index) => "check_pair" + index);
@@ -426,6 +464,20 @@ sources.push({
 const objectMembers = ["constructor", "toString", "toLocaleString", "valueOf", "hasOwnProperty",
   "isPrototypeOf", "propertyIsEnumerable"];
 const excluded = [
+  ["splitThree", "type check_split = ['a/b/c' extends `${infer A}/${infer B}/${infer C}` ? B : never, 'b'];",
+    "Both<check_split[0], 'b'>"],
+  ["splitConstrained", "type check_split = ['1:2' extends `${infer A extends number}:${infer B}` ? A : 0, 1];",
+    "Both<check_split[0], 1>"],
+  // Both compilers can parse the pattern but they may split a surrogate
+  // pair differently. type-template-boundary.mjs checks the exact output.
+  ["splitPrefix", "type check_split = ['📦' extends `\\uD83D${infer R}` ? R : false, false];",
+    "Yes<check_split[0], string | false>"],
+  ["splitSuffix", "type check_split = ['📦' extends `${infer L}\\uDCE6` ? L : false, false];",
+    "Yes<check_split[0], string | false>"],
+  ["splitMidLow", "type check_split = ['📦' extends `${infer L}\\uDCE6${infer R}` ? L : false, false];",
+    "Yes<check_split[0], string | false>"],
+  ["splitMidHigh", "type check_split = ['📦' extends `${infer L}\\uD83D${infer R}` ? R : false, false];",
+    "Yes<check_split[0], string | false>"],
   ["broadStringCase", "type check_case = [Uppercase<string>, string];", "No<string, check_case[0]>"],
   ["stringCaseSigma", "type check_case = [Lowercase<'AΣ'>, 'aς'];", "Both<check_case[0], check_case[1]>"],
   ["stringCaseUnion", "type check_case = [Uppercase<'a'|'Δ'>, 'A'|'Δ'];", "Both<check_case[0], check_case[1]>"],

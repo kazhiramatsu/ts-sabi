@@ -1,4 +1,4 @@
-import TypeLevelTypes
+import TypeLevelSplit
 
 
 namespace Source.TypeLevel
@@ -628,11 +628,97 @@ theorem lookup_bindings {p : ObjectPattern} {input : Ty} {x : Name}
 
 end ObjectPattern
 
+-- Two unconstrained covariant candidates, possibly with the same
+-- name. All alternatives have to match in a non-distributed test.
+structure SplitPattern where
+  initial : Text
+  between : Text
+  finalText : Text
+  left : Name
+  right : Name
+
+namespace SplitPattern
+
+def matchPart (pat : SplitPattern) : Part → Option (Text × Text)
+  | .scalar (.str s) => do
+    let body ← capture pat.initial pat.finalText s
+    Template.split pat.between body
+  | _ => none
+
+def Captures (pat : SplitPattern) (p : Part) (a b : Text) : Prop :=
+  ∃ body, p = .scalar (.str (pat.initial ++ body ++ pat.finalText)) ∧
+    ((pat.between = [] ∧ Template.Character body a b) ∨
+     (pat.between ≠ [] ∧ Template.First pat.between body a b))
+
+theorem matchPart_iff {pat : SplitPattern} {p : Part} {a b : Text} :
+    pat.matchPart p = some (a,b) ↔ pat.Captures p a b := by
+  constructor
+  · intro ok
+    cases p with
+    | scalar x =>
+      cases x <;> try contradiction
+      obtain ⟨body,affixes,cut⟩ := Option.bind_eq_some_iff.mp ok
+      rw [capture_iff.mp affixes]
+      exact ⟨body,rfl,Template.split_iff.mp cut⟩
+    | array | tuple | record => contradiction
+  · rintro ⟨body,rfl,cut⟩
+    have affixes : capture pat.initial pat.finalText
+        (pat.initial ++ body ++ pat.finalText) = some body := capture_iff.mpr rfl
+    exact Option.bind_eq_some_iff.mpr ⟨body,affixes,Template.split_iff.mpr cut⟩
+
+-- An undelimited pattern without a candidate infers never. A fixed
+-- literal anywhere in the pattern gives both variables a string bound.
+def empty (pat : SplitPattern) : Ty :=
+  if pat.initial.isEmpty && pat.between.isEmpty && pat.finalText.isEmpty
+  then [] else [.scalar .string]
+
+def bindings (pat : SplitPattern) (parts : List (Text × Text)) : Env :=
+  let left := if parts.isEmpty then pat.empty else strings (parts.map Prod.fst)
+  let right := if parts.isEmpty then pat.empty else strings (parts.map Prod.snd)
+  if pat.left = pat.right then [(pat.left,unite [left,right])]
+  else [(pat.left,left),(pat.right,right)]
+
+theorem projections {pat : SplitPattern} {input : Ty} {pairs : List (Text × Text)}
+    (ok : input.mapM pat.matchPart = some pairs) (pick : Text × Text → Text) (s : Text) :
+    Admits (strings (pairs.map pick)) (.scalar (.str s)) ↔
+      ∃ p ∈ input, ∃ a b, pat.Captures p a b ∧ pick (a,b) = s := by
+  rw [strings_iff]
+  constructor
+  · intro member
+    obtain ⟨⟨a,b⟩,inList,eq⟩ := List.mem_map.mp member
+    obtain ⟨p,original,matchOk⟩ := (mapM_values ok _).mp inList
+    exact ⟨p,original,a,b,matchPart_iff.mp matchOk,eq⟩
+  · rintro ⟨p,mem,a,b,hit,rfl⟩
+    exact List.mem_map.mpr ⟨(a,b),(mapM_values ok _).mpr ⟨p,mem,matchPart_iff.mpr hit⟩,rfl⟩
+
+theorem repeated {pat : SplitPattern} {input : Ty} {pairs : List (Text × Text)}
+    (ok : input.mapM pat.matchPart = some pairs) (somePair : pairs ≠ [])
+    (same : pat.left = pat.right) (s : Text) :
+    ∃ t, pat.bindings pairs = [(pat.left,t)] ∧
+      (Admits t (.scalar (.str s)) ↔
+        ∃ p ∈ input, ∃ a b, pat.Captures p a b ∧ (a = s ∨ b = s)) := by
+  refine ⟨unite [strings (pairs.map Prod.fst),strings (pairs.map Prod.snd)],?_,?_⟩
+  · simp [bindings,List.isEmpty_iff,somePair,same]
+  · rw [unite_iff]
+    simp only [List.mem_cons,List.not_mem_nil,or_false]
+    constructor
+    · rintro ⟨_,(rfl|rfl),admitted⟩
+      · obtain ⟨p,m,a,b,c,h⟩ := (projections ok Prod.fst s).mp admitted
+        exact ⟨p,m,a,b,c,.inl h⟩
+      · obtain ⟨p,m,a,b,c,h⟩ := (projections ok Prod.snd s).mp admitted
+        exact ⟨p,m,a,b,c,.inr h⟩
+    · rintro ⟨p,m,a,b,c,(h|h)⟩
+      · exact ⟨_,.inl rfl,(projections ok Prod.fst s).mpr ⟨p,m,a,b,c,h⟩⟩
+      · exact ⟨_,.inr rfl,(projections ok Prod.snd s).mpr ⟨p,m,a,b,c,h⟩⟩
+
+end SplitPattern
+
 inductive Pattern where
   | ordinary (rhs : Code)
   | elements (readonly : Bool) (binder : Name)
   | whole (binder : Name)
   | template (before after : Text) (binder : Name)
+  | twoCaptures (pat : SplitPattern)
   | tuple (p : TuplePattern)
   | record (p : ObjectPattern)
 
@@ -641,6 +727,7 @@ def Pattern.binders : Pattern → List Name
   | .tuple p => p.names
   | .record p => p.names
   | .elements _ x | .whole x | .template _ _ x => [x]
+  | .twoCaptures pat => [pat.left,pat.right]
 
 def Pattern.choose (env : Env) (input : Ty) (yes no : Code) : Pattern → Option Ty
   | .ordinary rhs => do
@@ -659,10 +746,24 @@ def Pattern.choose (env : Env) (input : Ty) (yes no : Code) : Pattern → Option
     match p.matchTuple input with
     | none => no.eval env
     | some localEnv => yes.eval (localEnv ++ env)
+  | .twoCaptures pat =>
+    match input.mapM pat.matchPart with
+    | none => no.eval env
+    | some pairs => yes.eval (pat.bindings pairs ++ env)
   | .template before after binder =>
     match inferTemplate before after input with
     | none => no.eval env
     | some value => yes.eval ((binder,value) :: env)
+
+theorem split_scope {pat : SplitPattern} {env : Env} {input : Ty} {pairs : List (Text × Text)}
+    (hit : input.mapM pat.matchPart = some pairs) (yes no : Code) :
+    Pattern.choose env input yes no (.twoCaptures pat) =
+      yes.eval (pat.bindings pairs ++ env) := by simp [Pattern.choose,hit]
+
+theorem split_miss {pat : SplitPattern} {env : Env} {input : Ty}
+    (miss : input.mapM pat.matchPart = none) (yes no : Code) :
+    Pattern.choose env input yes no (.twoCaptures pat) = no.eval env := by
+  simp [Pattern.choose,miss]
 
 -- A same-named inferred variable hides the original parameter only in
 -- the success branch. A failed match retains the caller's environment.

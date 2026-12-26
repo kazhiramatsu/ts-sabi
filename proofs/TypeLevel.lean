@@ -689,7 +689,19 @@ def inference : Items → Option Pattern
     tupleInference true fields
   | [.group 40 [.quoted initial,.punct sep,.group 40 inner,.quoted final]] => do
     _root_.guard (sep == marker)
-    return .template (← decode initial) (← decode final) (← binder inner)
+    let before ← decode initial
+    let after ← decode final
+    _root_.guard (Template.safeEnd before && Template.safeStart after)
+    return .template before after (← binder inner)
+  | [.group 40 [.quoted initial,.punct one,.group 40 left,.quoted middle,
+       .punct two,.group 40 right,.quoted final]] => do
+    _root_.guard (one == marker && two == marker)
+    let before ← decode initial
+    let sep ← decode middle
+    let after ← decode final
+    _root_.guard (Template.safeEnd before && Template.safeStart sep &&
+      Template.safeEnd sep && Template.safeStart after)
+    return .twoCaptures ⟨before,sep,after,← binder left,← binder right⟩
   | [.group 40 inner,.group 91 []] => return .elements false (← binder inner)
   | [.word k,.group 40 inner,.group 91 []] => do
     _root_.guard (k == letters "readonly")

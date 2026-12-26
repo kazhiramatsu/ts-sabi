@@ -38,6 +38,17 @@ export type DropNull_ensures<T extends 1 | 2 | null> =
 
 配列の `[]` や添字の `[K]` は直前の型と同じ行に置きます。`type A = [1, 2]` の次の行に `[0];` を書くと、TypeScript は独立した式文として読みます。[ソースの読取り](TypeLevel.lean)はコメント内の改行も確認し、別の文を添字として取り込むことを防ぎます。
 
+### テンプレートリテラル型から文字列を 2 か所取り出す
+
+```ts
+type PathParts<T> = T extends `${infer Dir}/${infer Tail}` ? [Dir, Tail] : never;
+export type check_path = [PathParts<"a/b/c">, ["a", "b/c"]];
+```
+
+[区切りの例](types/templateSplit.ts)では、前後の固定部分を除いた文字列で最初の区切りを使います。重なる区切りがある場合にも、それより前に一致がないことを [Lean で証明](TypeLevelSplit.lean)しています。2 か所に同じ名前を指定すると候補を union にまとめます。区切りがないとき、最初の変数は 1 文字を受け取ります。たとえば `"📦ok"` は `"📦"` と `"ok"` に分かれます。空文字列はこの形式には一致しません。
+
+[反例](types/templateSplitFault.ts)には、最後の `/` で区切るという誤った仕様や、絵文字の先頭 1 コード単位だけを期待する仕様があります。固定部分の端でサロゲートペアを分断できるパターンは対象外です。現在の両コンパイラで判定が異なる 4 例を `node proofs/differential/type-template-boundary.mjs` で再現できます。
+
 ### オブジェクトのプロパティを読み、型を変換する
 
 ```ts

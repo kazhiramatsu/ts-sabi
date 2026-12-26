@@ -141,6 +141,98 @@ private def marked : Witness :=
 example : (read templateFaultTS).map File.verdicts = some [some astral,none,some marked] := by
   decide +kernel
 
+private def splitTS := letters r#"type PathParts<T> = T extends `${infer Dir}/${infer Tail}` ? [Dir, Tail] : never;
+type Locked<T> = [T] extends [`${infer Dir}/${infer Tail}`] ? [Dir, Tail] : false;
+type Segments<T> = T extends `${infer K}/${infer K}` ? K : never;
+type First<T> = T extends `${infer H}${infer Rest}` ? [H, Rest] : never;
+type Adjacent<T> = [T] extends [`${infer H}${infer Rest}`] ? [H, Rest] : false;
+type Tagged<T> = T extends `<${infer A}aa${infer B}>` ? [A, B] : "no";
+type Slashes<T> = T extends `${infer A}/${infer B}/` ? [A, B] : "no";
+
+export type check_path = [PathParts<"a/b/c">, ["a", "b/c"]];
+export type check_empty = [PathParts<"/">, ["", ""]];
+export type check_overlap = [Tagged<"<aaaa>">, ["", "aa"]];
+export type check_affix = [Slashes<"a/">, "no"];
+export type check_last = [Slashes<"a//">, ["a", ""]];
+export type check_merge = [Segments<"a/b">, "a" | "b"];
+export type check_join = [Locked<"a/b" | "c/d">, ["a" | "c", "b" | "d"]];
+export type check_whole = [Locked<"a/b" | "other">, false];
+export type check_none = [Locked<never>, [string, string]];
+export type check_no_letters = [Adjacent<never>, [never, never]];
+export type check_missing = [First<"">, never];
+export type check_unit = [First<"あ">, ["あ", ""]];
+export type check_pair = [First<"📦ok">, ["📦", "ok"]];
+export type check_isolated = [First<"\uD83Dx">, ["\uD83D", "x"]];
+export type check_shadow = ["x:y" extends `${infer A}:${infer B}` ? B : "no", "y"];
+
+type Directory<T extends "a/b" | "c/d" | "a/b/c" | "other"> =
+    T extends `${infer D}/${infer R}` ? D : never;
+export type Directory_ensures<T> =
+    (T extends "a/b" | "a/b/c" ? "a" : never) | (T extends "c/d" ? "c" : never);
+"#
+
+private def splitFaultTS := letters r#"type PathParts<T> = T extends `${infer Dir}/${infer Tail}` ? [Dir, Tail] : never;
+type First<T> = T extends `${infer H}${infer Rest}` ? H : false;
+type Segments<T> = T extends `${infer K}/${infer K}` ? K : never;
+
+export type check_late = [PathParts<"a/b/c">, ["a/b", "c"]];
+export type check_first = [First<"📦ok">, "\uD83D"];
+export type check_merge = [Segments<"a/b">, "a"];
+export type check_empty = [First<"">, ""];
+export type check_separator = [PathParts<"ab">, never];
+
+type Last<T extends "x/y" | "x/y/z"> =
+    T extends `${infer D}/${infer R}` ? R : never;
+export type Last_ensures<T> = T extends "x/y" ? "y" : "z";
+"#
+
+set_option maxHeartbeats 6000000 in
+example : ProgramCorrect splitTS := decide_iff.mp (by decide +kernel)
+
+set_option maxHeartbeats 6000000 in
+example : (read splitTS).map File.counts =
+    some [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,16] := by decide +kernel
+
+private def firstBar : Witness :=
+  ⟨letters "check_late",[],letters "[\"a\", \"b/c\"]",letters "[\"a/b\", \"c\"]",false,
+    letters "[\"a\", \"b/c\"]"⟩
+private def firstUnit : Witness :=
+  ⟨letters "check_first",[],letters "\"\\uD83D\\uDCE6\"",letters "\"\\uD83D\"",false,
+    letters "\"\\uD83D\\uDCE6\""⟩
+private def combined : Witness :=
+  ⟨letters "check_merge",[],letters "\"a\" | \"b\"",letters "\"a\"",false,letters "\"b\""⟩
+private def emptyHead : Witness :=
+  ⟨letters "check_empty",[],letters "false",letters "\"\"",false,letters "false"⟩
+private def tailText : Witness :=
+  ⟨letters "Last",[letters "\"x/y/z\""],letters "\"y/z\"",letters "\"z\"",false,
+    letters "\"y/z\""⟩
+
+private theorem splitWitnesses : (read splitFaultTS).map File.verdicts =
+    some [some firstBar,some firstUnit,some combined,some emptyHead,none,some tailText] := by
+  decide +kernel
+
+example : ∃ f, Corresponds splitFaultTS f ∧ CorrectAt splitFaultTS f 4 ∧
+    CounterexampleAt splitFaultTS f 5 tailText ∧ ¬ProgramCorrect splitFaultTS := by
+  obtain ⟨f,parsed,results⟩ := Option.map_eq_some_iff.mp splitWitnesses
+  have h := read_iff.mp parsed
+  refine ⟨f,h,h.correctAt ?_,h.exposesAt ?_,h.refutedProgram (i := 5) (w := tailText) ?_⟩ <;>
+    rw [results] <;> rfl
+
+-- A literal fragment may not force an edge inside a surrogate pair.
+example : rejects r#"type check_x = ['📦' extends `\uD83D${infer R}` ? R : false,false];"# =
+    true := by decide +kernel
+example : rejects r#"type check_x = ['📦' extends `${infer L}\uDCE6` ? L : false,false];"# =
+    true := by decide +kernel
+example : rejects r#"type check_x = ['📦' extends `${infer L}\uDCE6${infer R}` ? L : false,false];"# =
+    true := by decide +kernel
+example : rejects r#"type check_x = ['📦' extends `${infer L}\uD83D${infer R}` ? R : false,false];"# =
+    true := by decide +kernel
+
+-- The whole literal can be the delimiter.
+example : ProgramCorrect (letters r#"type check_x = [
+  'A📦B📦C' extends `${infer L}📦${infer R}` ? [L,R] : false, ['A','B📦C']];"#) :=
+  decide_iff.mp (by decide +kernel)
+
 -- Type argument punctuation may be separated by trivia, including
 -- next to the '=' of a generic type declaration.
 example : ProgramCorrect (letters "type F<T extends string> /* before\n */ = `x${T}`;

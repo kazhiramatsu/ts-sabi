@@ -38,6 +38,17 @@ For `DropNull`, the checker covers all eight subsets of the bound, including `ne
 
 Keep `[]` and `[K]` on the same line as the preceding type. After `type A = [1, 2]`, a new line starting with `[0];` is a separate expression statement. The [source reader](TypeLevel.lean) checks line terminators even in comments so that this cannot silently become an indexed type.
 
+### Infer two parts of a string literal
+
+```ts
+type PathParts<T> = T extends `${infer Dir}/${infer Tail}` ? [Dir, Tail] : never;
+export type check_path = [PathParts<"a/b/c">, ["a", "b/c"]];
+```
+
+The [split examples](types/templateSplit.ts) match the first separator after removing the fixed prefix and suffix. The [proof](TypeLevelSplit.lean) rules out any earlier match, even for overlapping separators. Two occurrences of the same name collect a union of the candidates. With adjacent placeholders the first one consumes one character. For example, `"📦ok"` splits into `"📦"` and `"ok"`. An empty input does not match adjacent placeholders.
+
+The [counterexamples](types/templateSplitFault.ts) include expecting the last slash to split a path and treating the first UTF-16 unit of an emoji as a complete character. The reader declines patterns with a fixed fragment whose edge could split a surrogate pair. Run `node proofs/differential/type-template-boundary.mjs` to reproduce four disagreements between the two compilers on those patterns.
+
 ### Read properties and transform object types
 
 ```ts

@@ -221,6 +221,7 @@ pub(crate) const MODELS: &[&str] = &[
 // Register them separately so direct runtime certificates do not grow.
 pub(crate) const TYPE_MODELS: &[&str] = &[
     "TypeLevelTypes",
+    "TypeLevelSplit",
     "TypeLevelSemantics",
     "TypeLevelIndex",
     "TypeLevelString",
