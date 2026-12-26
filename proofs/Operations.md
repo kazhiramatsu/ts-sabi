@@ -6,9 +6,9 @@ Use Rust, the pinned Lean toolchain, and this checkout's release compiler. All c
 
 ```sh
 cargo build --locked --release -j 2 -p tsc-rs-cli -p tsc-rs-verify
-export LEAN_NUM_THREADS=2
+export RUST_TEST_THREADS=1 LEAN_NUM_THREADS=1
 v=target/release/ts-verify
-"$v" --batch --jobs 2 --json proofs/valid.ts proofs/control/for.ts proofs/state/counter.ts
+"$v" --batch --jobs 1 --json proofs/valid.ts proofs/control/for.ts proofs/state/counter.ts
 "$v" --batch --project --require-ecma --require-unique --require-total-spec proofs/project/main.ts
 "$v" --require-ecma proofs/direct.ts
 "$v" --project --require-ecma --require-unique --require-total-spec proofs/project/main.ts --emit target/RuntimeCertificate.lean

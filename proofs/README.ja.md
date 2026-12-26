@@ -49,6 +49,8 @@ target/debug/ts-verify --require-source example.ts --replay target/example.lean
 
 反例が見つかっても、ほかの関数の証明を続けます。例えば [broken.ts](broken.ts) では、補助関数 `successor` は証明済み、残る3関数には反例があります。[Assessment.lean](Assessment.lean) を使って、各宣言に証明済み・反例あり・未判定のいずれかが一意に対応することを確認します。すべて判定できた場合は、証明書の `source_decided` が「全件が証明済み」と「ファイル全体が仕様を満たす」の同値性を示します。反例がなく、未判定が残る場合は終了コード 2 です。
 
+Lean の起動には `-j1` を指定し、ハーネスとバッチの既定の同時実行数も 1 にしています。複数の Rust テストから同時に Lean を起動しないよう、テスト時は `RUST_TEST_THREADS=1` を指定してください。
+
 ## テンプレート文字列と TSX を試す
 
 ```sh
@@ -130,8 +132,8 @@ target/debug/ts-verify --project --require-js proofs/project/broken.ts
 (
   cd proofs &&
   export LEAN_PATH="$PWD/../target" &&
-  lean -DwarningAsError=true --root=../target -o ../target/ProjectCertificate.olean ../target/ProjectCertificate.lean &&
-  lean -DwarningAsError=true examples/Project.lean
+  lean -j1 -DwarningAsError=true --root=../target -o ../target/ProjectCertificate.olean ../target/ProjectCertificate.lean &&
+  lean -j1 -DwarningAsError=true examples/Project.lean
 )
 ```
 
@@ -226,7 +228,7 @@ target/debug/ts-verify --refines proofs/versions/strictBounds.ts proofs/ambiguou
 [Until.lean](examples/Until.lean) は目標値に達するまで `advance(x + 1n)` を呼びます。開始時の残りの距離を `d = max(目標値 − 開始値, 0)` とすると、元の仕様だけで呼び出し回数は `⌈d / 3⌉` から `d` 回、新仕様からは正確に `⌈d / 2⌉` 回と証明できます。上の `RefinementCertificate.lean` からこの例を検査できます。
 
 ```sh
-(cd proofs && LEAN_PATH="$PWD/../target" lean --root=../target -o ../target/RefinementCertificate.olean ../target/RefinementCertificate.lean)
+(cd proofs && LEAN_PATH="$PWD/../target" lean -j1 --root=../target -o ../target/RefinementCertificate.olean ../target/RefinementCertificate.lean)
 (cd proofs && LEAN_PATH="$PWD/../target" lean examples/Until.lean)
 ```
 
@@ -407,6 +409,6 @@ target/debug/ts-verify --equivalent proofs/whileLoops.ts proofs/positionLoops.ts
 
 `--allow-translation` で一部の関数を変換した式で検証した場合、ファイル全体の定理は `FileCorrect` またはその否定です。直接解釈に対応していない実装と仕様については、Rust が変換した式とソースの対応を信頼します。どちらのモードでも、TypeScript の構文・型検査、モデルと JavaScript の意味の一致、通常の組み込み関数、入力の型と実行環境の前提は検証の外にあります。外部の依存先、任意の副作用、ゲッターやプロキシ、穴のある配列、実行資源の枯渇、JavaScript エンジンやコード生成器自体の正しさは対象外です。未対応の文や関数があればファイル全体を未判定とします。
 
-検証器の回帰テストには `cargo test --locked -p tsc-rs-verify -- --include-ignored` を使います。`target/debug/ts-verify --check` では、さらに [参照用のコンパイラ](../docs/setup.md) とこのリポジトリの型検査結果を照合します。レコードの代入と交差型にはそれぞれ 88 × 88 通りを使います。この照合は有限のテストです。通常の検証に成功する全サンプルについて一意性と全域性も調べ、それぞれの反例の件数を照合します。未判定が残るとテストは失敗します。
+検証器の回帰テストには `RUST_TEST_THREADS=1 cargo test --locked -p tsc-rs-verify -- --include-ignored` を使います。`target/debug/ts-verify --check` では、さらに [参照用のコンパイラ](../docs/setup.md) とこのリポジトリの型検査結果を照合します。レコードの代入と交差型にはそれぞれ 88 × 88 通りを使います。この照合は有限のテストです。通常の検証に成功する全サンプルについて一意性と全域性も調べ、それぞれの反例の件数を照合します。未判定が残るとテストは失敗します。
 
 対応する構文、各モデルの定理、コンパイラとの照合方法は [英語の詳細リファレンス](README.md) にまとめています。

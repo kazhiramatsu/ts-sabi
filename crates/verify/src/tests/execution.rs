@@ -7,6 +7,16 @@ const UPDATE: &str = include_str!("../../../../proofs/state/update.ts");
 const TRANSFER: &str = include_str!("../../../../proofs/objects/transfer.ts");
 
 #[test]
+fn lean_checks_are_single_threaded_independently_of_the_host() {
+    let work = Path::new("single-thread-test");
+    let command = lean_command(work);
+    assert_eq!(command.get_args().filter(|arg| *arg == "-j1").count(), 1);
+    assert!(command
+        .get_envs()
+        .any(|(key, value)| key == "LEAN_NUM_THREADS" && value.is_some_and(|value| value == "1")));
+}
+
+#[test]
 fn state_preflight_checks_lexical_identity_before_emission() -> Result<()> {
     let info = stateful::inspect(UPDATE)?;
     assert_eq!(info.cells, ["a", "b"]);

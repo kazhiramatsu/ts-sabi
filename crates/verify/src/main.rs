@@ -35,14 +35,23 @@ fn lean_probe(work: &Path, file: &Path) -> Result<String> {
     harness::lean_time::Kind::Search.time(|| invoke_lean(work, file, &[]))
 }
 
-fn invoke_lean(work: &Path, file: &Path, flags: &[&str]) -> Result<String> {
-    let output = Command::new("lean")
+// Limit internal parallelism for both the search and kernel checks.
+// The harness controls file-level parallelism separately with --jobs.
+const LEAN_THREADS: &str = "1";
+
+fn lean_command(work: &Path) -> Command {
+    let mut command = Command::new("lean");
+    command
         .current_dir(ROOT.join("proofs"))
         .env("LEAN_PATH", work)
-        .arg("-DwarningAsError=true")
-        .args(flags)
-        .arg(file)
-        .output()?;
+        .env("LEAN_NUM_THREADS", LEAN_THREADS)
+        .arg(format!("-j{LEAN_THREADS}"))
+        .arg("-DwarningAsError=true");
+    command
+}
+
+fn invoke_lean(work: &Path, file: &Path, flags: &[&str]) -> Result<String> {
+    let output = lean_command(work).args(flags).arg(file).output()?;
     if !output.status.success() {
         return Err(format!(
             "Lean could not verify {}\n{}",

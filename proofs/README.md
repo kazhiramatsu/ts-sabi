@@ -51,7 +51,11 @@ that a certificate matches the current file use `--replay` in the same mode. It 
 and checks the proof from the current source, then compares the bytes.
 It never executes a supplied certificate. A trusted, locally generated file
 can also be checked independently with
-`(cd proofs && lean -DwarningAsError=true ../target/program.lean)`.
+`(cd proofs && lean -j1 -DwarningAsError=true ../target/program.lean)`.
+
+Each Lean invocation uses `-j1`. The default harness and batch commands use
+one worker. Run Rust tests with `RUST_TEST_THREADS=1` to keep separate tests
+from starting several checks at once.
 
 ## Templates and TSX
 
@@ -205,8 +209,8 @@ the example. Run from the repository root.
 (
   cd proofs &&
   export LEAN_PATH="$PWD/../target" &&
-  lean -DwarningAsError=true --root=../target -o ../target/ProjectCertificate.olean ../target/ProjectCertificate.lean &&
-  lean -DwarningAsError=true examples/Project.lean
+  lean -j1 -DwarningAsError=true --root=../target -o ../target/ProjectCertificate.olean ../target/ProjectCertificate.lean &&
+  lean -j1 -DwarningAsError=true examples/Project.lean
 )
 ```
 
@@ -442,7 +446,7 @@ the exact count, `ceil(d / 2)`. To check this example with the locally
 generated certificate from the first command above, run
 
 ```sh
-(cd proofs && LEAN_PATH="$PWD/../target" lean --root=../target -o ../target/RefinementCertificate.olean ../target/RefinementCertificate.lean)
+(cd proofs && LEAN_PATH="$PWD/../target" lean -j1 --root=../target -o ../target/RefinementCertificate.olean ../target/RefinementCertificate.lean)
 (cd proofs && LEAN_PATH="$PWD/../target" lean examples/Until.lean)
 ```
 
@@ -544,8 +548,8 @@ target/debug/ts-verify --require-unique proofs/unique.ts --emit target/UniqueCer
 (
   cd proofs
   export LEAN_PATH="$PWD/../target"
-  lean --root="$LEAN_PATH" -DwarningAsError=true -o "$LEAN_PATH/UniqueCertificate.olean" "$LEAN_PATH/UniqueCertificate.lean"
-  lean -DwarningAsError=true examples/Iterations.lean
+  lean -j1 --root="$LEAN_PATH" -DwarningAsError=true -o "$LEAN_PATH/UniqueCertificate.olean" "$LEAN_PATH/UniqueCertificate.lean"
+  lean -j1 -DwarningAsError=true examples/Iterations.lean
 )
 ```
 
@@ -1337,8 +1341,8 @@ graph and assumes calls start after the module finishes loading.
 ## Regression checks
 
 ```sh
-cargo test --locked -p tsc-rs-verify
-cargo test --locked -p tsc-rs-verify -- --include-ignored
+RUST_TEST_THREADS=1 cargo test --locked -p tsc-rs-verify
+RUST_TEST_THREADS=1 cargo test --locked -p tsc-rs-verify -- --include-ignored
 target/debug/ts-verify --proof-only
 target/debug/ts-verify --check
 ```

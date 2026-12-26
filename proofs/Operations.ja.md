@@ -12,9 +12,9 @@
 
 ```sh
 cargo build --release --locked -j 2 -p tsc-rs-cli -p tsc-rs-verify
-export LEAN_NUM_THREADS=2
+export RUST_TEST_THREADS=1 LEAN_NUM_THREADS=1
 v=target/release/ts-verify
-"$v" --batch --jobs 2 --json proofs/valid.ts proofs/control/for.ts proofs/state/counter.ts
+"$v" --batch --jobs 1 --json proofs/valid.ts proofs/control/for.ts proofs/state/counter.ts
 "$v" --batch --project --require-ecma --require-unique --require-total-spec proofs/project/main.ts
 "$v" --require-ecma proofs/direct.ts
 "$v" --project --require-ecma --require-unique --require-total-spec proofs/project/main.ts --emit target/RuntimeCertificate.lean
@@ -183,8 +183,8 @@ cd proofs
 export LEAN_PATH="$PWD/../target"
 for name in Runtime Stateful Heap
 do
-    lean -DwarningAsError=true --root="$LEAN_PATH" -o "$LEAN_PATH/${name}Certificate.olean" "$LEAN_PATH/${name}Certificate.lean" || exit 1
-    lean -DwarningAsError=true "examples/$name.lean" || exit 1
+    lean -j1 -DwarningAsError=true --root="$LEAN_PATH" -o "$LEAN_PATH/${name}Certificate.olean" "$LEAN_PATH/${name}Certificate.lean" || exit 1
+    lean -j1 -DwarningAsError=true "examples/$name.lean" || exit 1
 done
 ```
 

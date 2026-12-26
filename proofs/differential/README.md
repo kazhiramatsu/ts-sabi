@@ -4,7 +4,7 @@ From the repository root, build the compiler and verifier and run the registered
 
 ```sh
 cargo build --locked --release -j 2 -p tsc-rs-cli -p tsc-rs-verify
-export LEAN_NUM_THREADS=2
+export RUST_TEST_THREADS=1 LEAN_NUM_THREADS=1
 target/release/ts-verify --harness --node --json > target/node-comparison.json
 target/release/ts-verify --harness --node --strict --json > target/node-strict.json
 target/release/ts-verify --harness --node --case for-await --case spread-order --case async-array-find --case regexp-boundary --json

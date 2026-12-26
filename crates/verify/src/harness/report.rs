@@ -331,7 +331,7 @@ pub(super) fn build(
             "debug_assertions":cfg!(debug_assertions),
             "logical_cpus":std::thread::available_parallelism().ok().map(usize::from),
             "lean":include_str!("../../../../proofs/lean-toolchain").trim(),
-            "lean_threads":std::env::var("LEAN_NUM_THREADS").ok()},
+            "lean_threads":crate::LEAN_THREADS},
         "ok":failed==0 && strict_failures==0 && changed.is_empty() && changed_results.is_empty()
             && totals.unknown==0 && scheduled==claims,
         "changed_results":changed_results,

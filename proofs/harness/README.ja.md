@@ -8,11 +8,11 @@
 
 ```sh
 cargo build --locked --release -j 2 -p tsc-rs-cli -p tsc-rs-verify
-export LEAN_NUM_THREADS=2
+export RUST_TEST_THREADS=1 LEAN_NUM_THREADS=1
 target/release/ts-verify --harness --syntax
 target/release/ts-verify --harness --types --json > target/verify-types.json
 target/release/ts-verify --harness --case valid --case invalid --case state/errors
-target/release/ts-verify --harness --jobs 2 --json > target/verify-run.json
+target/release/ts-verify --harness --jobs 1 --json > target/verify-run.json
 target/release/ts-verify --harness --node --json > target/verify-node.json
 target/release/ts-verify --harness --node --case for-await --strict --json > target/verify-iterator.json
 ```
@@ -35,7 +35,7 @@ target/release/ts-verify --harness --node --case for-await --strict --json > tar
 ## 任意の入力を一括検証する
 
 ```sh
-target/release/ts-verify --batch --jobs 2 --json proofs/valid.ts proofs/invalid.ts proofs/state/counter.ts
+target/release/ts-verify --batch --jobs 1 --json proofs/valid.ts proofs/invalid.ts proofs/state/counter.ts
 target/release/ts-verify --batch --json proofs/jsx/render.tsx proofs/objects/enumSpec.ts proofs/rawTemplate.ts
 target/release/ts-verify --batch --project --require-ecma --require-unique --require-total-spec --json proofs/project/main.ts
 ```
@@ -75,14 +75,14 @@ target/release/ts-verify --batch --project --require-ecma --require-unique --req
 同じマシン、電源設定、ビルド、スレッド数、入力群で比較します。ほかの重いビルドを止めた状態で、基準と候補を交互に測ってばらつきを確認してください。日常の短い比較には同じ `--case` を選びます。全件計測時は絞り込みを省きます。
 
 ```sh
-export LEAN_NUM_THREADS=2
+export RUST_TEST_THREADS=1 LEAN_NUM_THREADS=1
 target/release/ts-verify --harness --case valid --case invalid --case state/counter \
     --case objects/transfer --repeat 5 --json > target/verify-base.json
 target/release/ts-verify --harness --case valid --case invalid --case state/counter \
     --case objects/transfer --repeat 5 --baseline target/verify-base.json --json > target/verify-next.json
 ```
 
-- `--jobs N` で同時に処理するケース数を指定します。既定は 1 で、2 以上では専用の作業ディレクトリを分け、今回構築した Lean モジュールを再利用します。JSON の順番は登録順のままです。Lean 内部のスレッド数は別に `LEAN_NUM_THREADS` で指定します。
+- `--jobs N` で同時に処理するケース数を指定します。既定は 1 で、2 以上では専用の作業ディレクトリを分け、今回構築した Lean モジュールを再利用します。JSON の順番は登録順のままです。各 Lean プロセスは `-j1` で動きます。`cohort.lean_threads` はこの実効値を記録します。Rust のテストも順番に実行するには `RUST_TEST_THREADS=1` を指定してください。
 - 検証で共有する Lean モジュールは、コンパイルを始める前に必要なソースを揃えます。実行中のベンチマークと並行してコードを変更する場合、比較用の測定は同一リビジョンを別ディレクトリに固定して行います。
 - `performance.cold_build_us` は空の一時ディレクトリで Lean モジュールを構築する時間です。OS のファイルキャッシュは消しません。
 - `performance.elapsed` は各ケースで入力読込を始めてから検査完了までの時間です。既定モードは証明対象のケースだけを集計します。プロジェクトは 1 ケースです。型検査と証明の内訳は `rust_typecheck`、`reference_typecheck`、`verify` にあります。最後の項目には出力 JS の生成、探索、証明検査が含まれます。
