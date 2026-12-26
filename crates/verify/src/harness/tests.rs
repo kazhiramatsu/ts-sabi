@@ -265,6 +265,34 @@ fn strict_engine_check_fails_without_counting_known_differences_as_matches() {
 }
 
 #[test]
+fn count_generic_input_domains_once_and_compare_each_position() {
+    let opts = options(&["--case", "generics/returnType", "--repeat", "2"]).unwrap();
+    let cases = opts.select().unwrap();
+    let mut rows = [1, 2].map(|iteration| Sample {
+        case: &cases[0],
+        iteration,
+        row: Row {
+            result: Observed {
+                status: "proved",
+                proved: 3,
+                generic_inputs: Some(vec![true, false, true]),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    });
+    let build = |rows: &[Sample<'_>]| report::build(&opts, rows, None, 10, None).unwrap();
+    let result = build(&rows);
+    assert_eq!(result["ok"], true);
+    assert_eq!(result["coverage"]["generic_domains"], 3);
+    assert_eq!(result["coverage"]["empty_generic_domains"], 1);
+    rows[1].row.result.generic_inputs = Some(vec![true, true, false]);
+    let result = build(&rows);
+    assert_eq!(result["ok"], false);
+    assert_eq!(result["changed_results"][0], "generics/returnType");
+}
+
+#[test]
 fn track_missing_claims_and_different_evidence_on_repeats() {
     let opts = options(&["--case", "control/for", "--repeat", "2"]).unwrap();
     let cases = opts.select().unwrap();

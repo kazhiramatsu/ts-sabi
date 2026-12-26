@@ -349,6 +349,7 @@ impl Counts {
 #[derive(Default)]
 struct Verdict {
     type_instances: Option<Vec<usize>>,
+    generic_inputs: Option<Vec<bool>>,
     selected: Option<&'static str>,
     claims: Counts,
     unique: Option<Counts>,
@@ -363,6 +364,7 @@ impl Verdict {
         }
         Ok(Self {
             type_instances: r.type_instances,
+            generic_inputs: r.generic_inputs,
             claims: Counts::checked(count, r.failures, 0)?,
             messages: r.messages,
             selected,
@@ -384,6 +386,7 @@ impl Verdict {
         Ok(Self {
             selected: None,
             type_instances: None,
+            generic_inputs: None,
             claims: Counts::checked(count, r.failures, r.unknown)?,
             unique: quality(mode.unique(), r.uniqueness)?,
             total: quality(mode.total(), r.totality)?,
@@ -494,6 +497,7 @@ fn collect(opts: &Options) -> Result<(Value, ExitCode)> {
     let mut files = Counts::default();
     let mut claims = Counts::default();
     let mut type_instances = 0usize;
+    let mut domains = report::GenericDomains::default();
     let mut unique = Counts::default();
     let mut total = Counts::default();
     let mut reports = Vec::with_capacity(items.len());
@@ -517,6 +521,7 @@ fn collect(opts: &Options) -> Result<(Value, ExitCode)> {
         }
         claims.include(result.claims);
         type_instances += result.type_instances.iter().flatten().sum::<usize>();
+        domains.include(result.generic_inputs.as_deref());
         if let Some(c) = result.unique {
             unique.include(c);
         }
@@ -529,6 +534,7 @@ fn collect(opts: &Options) -> Result<(Value, ExitCode)> {
         reports.push(json!({
             "path":item.path.to_string_lossy(), "status":status, "kind":result.selected.unwrap_or(kind),
             "expected_claims":expected, "claims":result.claims.json(), "type_instances":result.type_instances,
+            "generic_inputs":result.generic_inputs,
             "uniqueness":result.unique.map(Counts::json), "totality":result.total.map(Counts::json),
             "messages":result.messages, "error":row.error,
             "read_us":item.read_us, "verify_us":row.verification_us,"lean":row.lean.json(),
@@ -547,7 +553,8 @@ fn collect(opts: &Options) -> Result<(Value, ExitCode)> {
             "schema":report::SCHEMA, "command":"batch", "ok":code == ExitCode::SUCCESS,
             "requirements":{"emission":!opts.type_level, "type_level":opts.type_level, "project":opts.project, "ecma":opts.runtime.enabled(), "pure": opts.runtime == Runtime::Pure, "pure_text": opts.runtime == Runtime::PureText,
                 "unique":opts.mode.unique(),"total_spec":opts.mode.total()},
-            "type_instances":type_instances, "files":files.json(), "unclassified_files":items.len()-accepted, "claims":claims.json(),
+            "type_instances":type_instances, "generic_domains":domains.checked, "empty_generic_domains":domains.empty,
+            "files":files.json(), "unclassified_files":items.len()-accepted, "claims":claims.json(),
             "uniqueness":opts.mode.unique().then(|| unique.json()),
             "totality":opts.mode.total().then(|| total.json()),
             "performance":{

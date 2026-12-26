@@ -159,4 +159,35 @@ theorem File.verdict_at {f : File} {i : Nat} {ans : Option Witness} :
 theorem File.verify_iff (f : File) : f.verify = true ↔ f.Valid := by
   simp [verify, verdicts, List.all_eq_true, Function.verdict_iff, Valid]
 
+def Function.HasInput (f : Function) :=
+  ∃ (p q : Refinement) (args : List Input), f.Accepts p q args
+
+def Function.hasInput : Function → Bool
+  | .unary f => f.hasInput
+  | .pair f => f.hasInput
+
+theorem Function.hasInput_iff (f : Function) : f.hasInput = true ↔ f.HasInput := by
+  cases f with
+  | unary fn =>
+    rw [hasInput,fn.hasInput_iff]
+    constructor
+    · rintro ⟨p,x,ok⟩
+      exact ⟨p,p,[x],ok⟩
+    · rintro ⟨p,q,args,ok⟩
+      match args with
+      | [x] => exact ⟨p,x,ok⟩
+      | [] | _ :: _ :: _ => contradiction
+  | pair fn =>
+    rw [hasInput,fn.hasInput_iff]
+    constructor
+    · rintro ⟨p,q,x,y,ok⟩
+      exact ⟨p,q,[x,y],ok⟩
+    · rintro ⟨p,q,args,ok⟩
+      match args with
+      | [x,y] => exact ⟨p,q,x,y,ok⟩
+      | [] | [_] | _ :: _ :: _ :: _ => contradiction
+
+theorem Function.empty_valid {f : Function} (empty : ¬f.HasInput) : f.Valid :=
+  fun p q args admitted => False.elim (empty ⟨p,q,args,admitted⟩)
+
 end ECMA.GenericModules

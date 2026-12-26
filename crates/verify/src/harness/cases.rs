@@ -94,6 +94,7 @@ pub(super) struct Observed {
     pub node_differences: Vec<Value>,
     pub node_version: Option<String>,
     pub type_instances: Option<Vec<usize>>,
+    pub generic_inputs: Option<Vec<bool>>,
     pub script_us: Option<(u64, u64)>,
     pub rust_us: Option<u64>,
     pub reference_us: Option<u64>,
@@ -105,6 +106,7 @@ impl Observed {
     pub fn json(&self) -> Value {
         json!({
             "type_instances":self.type_instances,
+            "generic_inputs":self.generic_inputs,
             "outcome": self.status, "evidence": self.evidence, "proved":self.proved,
             "refuted":self.refuted, "unknown":self.unknown,
             "ambiguous":self.quality.map(|(a,_)|a), "partial":self.quality.map(|(_,p)|p),
@@ -776,6 +778,33 @@ impl Run<'_> {
                         return Err(format!("incorrect finite coverage for {}", case.id).into());
                     }
                 }
+                if f.generic() {
+                    let flags = report
+                        .generic_inputs
+                        .as_deref()
+                        .ok_or("missing generic input domains")?;
+                    let expected_empty: &[usize] = match case.id.as_str() {
+                        "generics/emptyDomain" => &[0, 1, 3],
+                        "generics/emptyForward" => &[0, 1],
+                        _ => &[],
+                    };
+                    let audited = |tag: &str| {
+                        report
+                            .certificate
+                            .contains(&format!("#print axioms {}_{tag}\n", f.label()))
+                    };
+                    if flags.len() != report.messages.len()
+                        || !audited("inputs")
+                        || !flags.iter().enumerate().all(|(i, &present)| {
+                            present != expected_empty.contains(&i)
+                                && present != report.messages[i].contains("proved vacuously")
+                                && audited(&format!("input_{i}"))
+                        })
+                    {
+                        return Err(format!("incorrect input domains for {}", case.id).into());
+                    }
+                }
+                obs.generic_inputs = report.generic_inputs;
                 obs.type_instances = report.type_instances;
                 obs.detail = report.messages;
                 obs.evidence = Some(f.label());

@@ -334,6 +334,73 @@ fn type_witness(name: &str, line: &str) -> Result<Evidence> {
     })
 }
 
+fn input_flags(line: &str, declarations: usize) -> Result<Vec<bool>> {
+    let flags = line
+        .strip_prefix("inputs ")
+        .ok_or("missing generic input report")?
+        .split(' ')
+        .map(str::parse::<bool>)
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    if flags.len() != declarations {
+        return Err("incorrect generic input count".into());
+    }
+    Ok(flags)
+}
+
+#[test]
+fn every_input_flag_is_required() -> Result<()> {
+    assert_eq!(input_flags("inputs false true", 2)?, [false, true]);
+    for line in [
+        "",
+        "counts false true",
+        "inputs true",
+        "inputs true 0",
+        "inputs true  true",
+        "inputs true false false",
+    ] {
+        assert!(input_flags(line, 2).is_err(), "{line}");
+    }
+    Ok(())
+}
+
+// These results are checked in the same reduction as the verdicts. Each
+// indexed theorem also states what the Boolean means for that function.
+fn certify_inputs(
+    code: &mut String,
+    audits: &mut Vec<String>,
+    feature: Feature,
+    flags: &[bool],
+) -> Result<()> {
+    let prefix = feature.label();
+    let ns = feature.scope();
+    writeln!(
+        code,
+        "theorem {prefix}_inputs : ({prefix}_file.functions.map fun (fn : {ns}.Function) => fn.hasInput) = {flags:?} :=
+  congrArg (fun row => row.2.2) {prefix}_checked"
+    )?;
+    audits.push(format!("{prefix}_inputs"));
+    for (i, flag) in flags.iter().enumerate() {
+        let (neg, term) = if *flag {
+            ("", "fn.hasInput_iff.mp hit")
+        } else {
+            ("¬ ", "by rw [← fn.hasInput_iff, hit]; decide")
+        };
+        writeln!(
+            code,
+            "theorem {prefix}_input_{i} :
+    ∃ fn : {ns}.Function, {prefix}_file.functions[{i}]? = some fn ∧ {neg}fn.HasInput := by
+  have h : ({prefix}_file.functions.map fun (fn : {ns}.Function) => fn.hasInput)[{i}]? = some {flag} := by
+    rw [{prefix}_inputs]
+    rfl
+  rw [List.getElem?_map, Option.map_eq_some_iff] at h
+  obtain ⟨fn, slot, hit⟩ := h
+  exact ⟨fn, slot, {term}⟩"
+        )?;
+        audits.push(format!("{prefix}_input_{i}"));
+    }
+    Ok(())
+}
+
 fn type_counts(line: &str, declarations: usize) -> Result<Vec<usize>> {
     let mut values = Vec::new();
     for field in line
@@ -889,6 +956,11 @@ pub(super) fn verify(
   IO.println ("counts " ++ String.intercalate " " ({prefix}_file.counts.map toString))
 "#
         )
+    } else if feature.generic() {
+        format!(
+            r#"  IO.println ("inputs " ++ String.intercalate " " ({prefix}_file.functions.map fun (fn : {ns}.Function) => toString fn.hasInput))
+"#
+        )
     } else {
         String::new()
     };
@@ -907,6 +979,14 @@ pub(super) fn verify(
     let counts = if feature == Feature::TypeLevel {
         Some(type_counts(
             lines.next().ok_or("missing type report")?,
+            functions.len(),
+        )?)
+    } else {
+        None
+    };
+    let domains = if feature.generic() {
+        Some(input_flags(
+            lines.next().ok_or("missing generic input report")?,
             functions.len(),
         )?)
     } else {
@@ -945,6 +1025,7 @@ pub(super) fn verify(
     let mut first_bad = None;
     let mut failures = 0;
     for (i, (name, answer)) in functions.iter().zip(lines).enumerate() {
+        let inhabited = domains.as_ref().map(|flags| flags[i]);
         if answer == "proved" {
             if runtime {
                 machine.push(MachineCase::Proved);
@@ -961,13 +1042,16 @@ theorem {prefix}_proved_{i} : {ns}.{correct} {inputs} {prefix}_file {i} :=
             )?;
             audits.push(format!("{prefix}_result_{i}"));
             audits.push(format!("{prefix}_proved_{i}"));
-            let inputs = if feature.generic() {
-                "all inputs in the modeled domains"
-            } else {
-                "all inputs"
+            let result = match inhabited {
+                Some(false) => "proved vacuously (no input in the modeled domain)",
+                Some(true) => "proved for all inputs in the modeled domains",
+                None => "proved for all inputs",
             };
-            messages.push(format!("{name}: proved for {inputs}"));
+            messages.push(format!("{name}: {result}"));
         } else {
+            if inhabited == Some(false) {
+                return Err("counterexample reported for an empty input domain".into());
+            }
             let bad = match feature {
                 Feature::Variance => variance_witness(name, answer)?,
                 Feature::TypeLevel => type_witness(name, answer)?,
@@ -1026,12 +1110,18 @@ theorem {prefix}_refuted_{i} : ¬ {ns}.{correct} {inputs} {prefix}_file {i} :=
     let results = observations.join(", ");
     let (more, data, second) = if let Some(values) = &counts {
         (
-            ", f.counts",
+            String::from(", f.counts"),
             format!(", {values:?}"),
             "(fun row => row.2.1)",
         )
+    } else if let Some(flags) = &domains {
+        (
+            format!(", f.functions.map (fun (fn : {ns}.Function) => fn.hasInput)"),
+            format!(", {flags:?}"),
+            "(fun row => row.2.1)",
+        )
     } else {
-        ("", String::new(), "Prod.snd")
+        (String::new(), String::new(), "Prod.snd")
     };
     writeln!(
         code,
@@ -1086,6 +1176,9 @@ theorem {prefix}_coverage :
   {prefix}_pair.coverage"
         )?;
         audits.extend(["instances", "coverage"].map(|s| format!("{prefix}_{s}")));
+    }
+    if let Some(flags) = &domains {
+        certify_inputs(&mut code, &mut audits, feature, flags)?;
     }
     if runtime {
         generic_execution(&mut code, &mut audits, feature, &machine, first_bad)?;
@@ -1173,6 +1266,7 @@ theorem {prefix}_erased :
     }
     let mut report = effects::certify(work, code, &audits, messages, failures)?;
     report.type_instances = counts;
+    report.generic_inputs = domains;
     Ok(report)
 }
 

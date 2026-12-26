@@ -173,7 +173,18 @@ const actual: typeof expected = both<Number, typeof expected>(-0, expected);
 
 Both type checkers accept this call without a cast. At runtime `actual` is `-0` and `actual.ok` is `undefined`. The [boundary proof](GenericPairBoundary.lean) shows that `both` returns its second argument on every admitted input. With `-0`, the empty string or `false` in the first position, the call falls outside the domain and returns the first argument. Run `node proofs/differential/generic-boxed.mjs` to type-check and execute the [client](generics/boxedClient.ts). These three observations contribute no successful proofs.
 
-When a parameter admits no inputs, as in `x: T` with `T extends never`, the universal guarantee holds vacuously. Existence of an input is a separate claim.
+### Checking whether a function has any inputs
+
+All five return contracts in the [input example](generics/emptyDomain.ts) hold. Three hold vacuously because their functions admit no inputs. For example, `impossible<T extends never>(x: T): T` passes even though it returns `1n`. Under the same bound, `optional` accepts `undefined` because its argument type is `T | undefined`.
+
+```sh
+target/debug/ts-verify --type-level proofs/generics/emptyDomain.ts
+target/debug/ts-verify --batch --type-level --json proofs/generics/emptyDomain.ts proofs/generics/emptyForward.ts
+```
+
+The message `proved vacuously` means the checker has also proved there are no admissible inputs. The contract still holds, so the exit code is 0. For those five functions the per-file `generic_inputs` in batch mode is `[false, false, true, false, true]` in source order. A CI job that requires an input for every generic function can additionally check `empty_generic_domains == 0`.
+
+The [proof](GenericFunction.lean) equates the computed Boolean to the existence of a permitted combination of type arguments and values. Type parameters occur only positively in argument types, so enlarging a refinement to its upper bound preserves any admissible input. At that bound only the value tags matter. Each certificate states `HasInput` or its negation for each function. An input for one instantiation does not imply an input for every instantiation.
 
 ## Scope
 

@@ -173,7 +173,18 @@ const actual: typeof expected = both<Number, typeof expected>(-0, expected);
 
 型アサーションを使わずに両コンパイラでこの呼び出しが通ります。実行すると `actual` は `-0` で、`actual.ok` は `undefined` です。[境界の証明](GenericPairBoundary.lean)は、モデルで許された全入力で `both` が第 2 引数を返すことと、第 1 引数が `-0`、空文字列、`false` の場合は許容範囲を外れて第 1 引数を返すことを示します。[呼び出し側](generics/boxedClient.ts)の型検査と実行は `node proofs/differential/generic-boxed.mjs` で再現できます。これらの 3 例は証明の件数に含めません。
 
-`T extends never` のように入力が存在しない場合、全入力についての仕様は空虚に成立します。入力が存在するという主張には別の証明が必要です。
+### 入力が存在するかの確認
+
+[入力の境界例](generics/emptyDomain.ts)では 5 関数すべてが戻り値の仕様を満たします。このうち 3 関数は許される入力が 1 つもないため、全称命題が空虚に成立します。たとえば `impossible<T extends never>(x: T): T` は `1n` を返しても合格します。一方、同じ制約でも `optional` の引数 `T | undefined` には `undefined` を渡せます。
+
+```sh
+target/debug/ts-verify --type-level proofs/generics/emptyDomain.ts
+target/debug/ts-verify --batch --type-level --json proofs/generics/emptyDomain.ts proofs/generics/emptyForward.ts
+```
+
+`proved vacuously` は許された入力が存在しないことも証明できた場合に表示されます。仕様が成立しているので終了コードは 0 です。バッチの `generic_inputs` はソース順で、上の 5 関数なら `[false, false, true, false, true]` です。入力を必須とする CI では成功に加えて `empty_generic_domains == 0` を条件にできます。
+
+[判定の証明](GenericFunction.lean)は、ある型引数と値の組が引数の型を満たすことと、計算される真偽値が `true` になることの同値を示します。引数の型に型変数が正の位置でしか現れないため、型引数を上限まで広げても、もとの入力は受理されます。上限での判定には値の分類だけを使えます。証明書には関数ごとに `HasInput` またはその否定を含めます。これはモデル内で少なくとも 1 組を選べるかを表します。すべての型引数に値があるとは限りません。
 
 ## 保証の境界
 

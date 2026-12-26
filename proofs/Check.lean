@@ -905,6 +905,7 @@ import NamespaceExportIdentity
 import NamespaceExportDirect
 import NamespaceExportTests
 import GenericPairBoundary
+import GenericInputTests
 
 open Primitive
 
@@ -8234,6 +8235,15 @@ open Primitive
 #print axioms Primitive.big_success
 #print axioms Primitive.bool_success
 #print axioms Primitive.same_tag
+#print axioms ECMA.GenericFunctions.Ty.hasValue_iff
+#print axioms ECMA.GenericFunctions.Function.hasInput_iff
+#print axioms ECMA.GenericFunctions.Function.empty_valid
+#print axioms ECMA.GenericPairs.Function.hasInput_iff
+#print axioms ECMA.GenericPairs.Function.empty_valid
+#print axioms ECMA.GenericModules.Function.hasInput_iff
+#print axioms ECMA.GenericModules.Function.empty_valid
+#print axioms ECMA.GenericInputs.mixed_results
+#print axioms ECMA.GenericInputs.forwarding_results
 
 def atomName : Atom → String
   | .str => "string"

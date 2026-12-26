@@ -33,6 +33,8 @@ target/release/ts-verify --harness --node --case for-await --strict --json > tar
 
 [`--harness --type-level`](../Types.ja.md) は出力 JS を使わない仕様だけを選択します。`--types` は両コンパイラでの検査までで停止するため、証明の件数には加えません。変性注釈の違反が TS2636 で報告された場合は `variance-rejected` として区別します。型エイリアスの `type_instances` は、反復を除いた各仕様の型引数の組み合わせ数です。集計値はハーネスの `coverage.type_instances`、バッチの `type_instances` にあります。ジェネリック関数の全称証明と変性の証明には有限の組み合わせ数を付けません。
 
+ジェネリック関数には、許された入力が 1 つでも存在するかを示す `generic_inputs` が宣言順に付きます。集計値の `generic_domains` はこの判定を証明した関数の数、`empty_generic_domains` はそのうち入力が存在しない関数の数です。ハーネスでは `coverage` の中、バッチではトップレベルにあります。入力がない場合も全称命題は成立するため `proved` に含みます。[入力の境界例](../generics/emptyDomain.ts)での検証手順は[型レベルのガイド](../Types.ja.md)を参照してください。
+
 `--harness --pure` は外部状態に依存しないことを証明するケースを選びます。`coverage.evidence` の `pure-js` は、外部へのアクセスがないことを証明したケース数です。仕様に反例のある純粋関数も含むため、仕様の判定は `proved`、`refuted`、`unknown` を確認してください。
 
 `--harness --pure-text` は型条件を満たす文字列に対する `.length` や、[範囲を検査してから先頭を読む例](../pureText/first.ts) を選びます。証拠の名前は `pure-text-js` です。[長さの例](../pureText/length.ts)は仕様を満たしますが、空文字列では `+0` と `-0` の両方が許されるため、一意性の集計では `ambiguous` です。

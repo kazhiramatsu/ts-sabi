@@ -275,4 +275,37 @@ theorem File.verdict_at {f : File} {i : Nat} {ans : Option Witness} :
 theorem File.verify_iff (f : File) : f.verify = true ↔ f.Valid := by
   simp [verify, verdicts, List.all_eq_true, Function.verdict_iff, Valid]
 
+-- Check the existence of an input independently of the return claim.
+-- Positive occurrences in the argument let us enlarge an admissible
+-- refinement to its entire upper bound. Any witness can then be replaced
+-- by its sample because the remaining tests only inspect the value tag.
+def Ty.hasValue (arg : Ty) (upper : Domain) : Bool :=
+  samples.any fun s => arg.holds s.value (upper.holds s.value)
+
+theorem Ty.hasValue_iff (arg : Ty) (upper : Domain) :
+    arg.hasValue upper = true ↔
+      ∃ (p : Refinement) (v : Input), Within upper p ∧ arg.Accepts p v := by
+  let bound : Refinement := fun v => upper.Accepts v
+  have decision (v : Input) : arg.holds v (upper.holds v) = true ↔ arg.Accepts bound v :=
+    arg.holds_iff (upper.holds_iff v)
+  rw [hasValue, List.any_eq_true]
+  constructor
+  · rintro ⟨s,_,ok⟩
+    exact ⟨bound,s.value,fun _ h => h,(decision _).mp ok⟩
+  · rintro ⟨p,v,within,ok⟩
+    refine ⟨v.sample,v.sample.mem,(decision _).mpr ?_⟩
+    exact arg.transfer v.sample_tag.symm
+      (fun inside => (domain_transfer upper v.sample_tag).mpr (within v inside)) ok
+
+def Function.HasInput (f : Function) :=
+  ∃ (p : Refinement) (v : Input), Within f.upper p ∧ f.argument.Accepts p v
+
+def Function.hasInput (f : Function) := f.argument.hasValue f.upper
+
+theorem Function.hasInput_iff (f : Function) : f.hasInput = true ↔ f.HasInput :=
+  f.argument.hasValue_iff f.upper
+
+theorem Function.empty_valid {f : Function} (empty : ¬f.HasInput) : f.Valid :=
+  fun p restricted v admitted => False.elim (empty ⟨p,v,restricted,admitted⟩)
+
 end ECMA.GenericFunctions

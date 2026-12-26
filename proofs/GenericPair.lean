@@ -337,4 +337,21 @@ theorem File.verify_iff (f : File) : f.verify = true ↔ f.Valid := by
   simp [verify, verdicts, List.all_eq_true, Function.verdict_iff, Valid]
 
 
+def Function.HasInput (f : Function) :=
+  ∃ (p q : Refinement) (x y : Input), f.first.Accepts p x ∧ f.second.Accepts q y
+
+def Function.hasInput (f : Function) :=
+  f.first.argument.hasValue f.first.upper && f.second.argument.hasValue f.second.upper
+
+theorem Function.hasInput_iff (f : Function) : f.hasInput = true ↔ f.HasInput := by
+  rw [hasInput,Bool.and_eq_true,GenericFunctions.Ty.hasValue_iff,GenericFunctions.Ty.hasValue_iff]
+  constructor
+  · rintro ⟨⟨p,x,l⟩,⟨q,y,r⟩⟩
+    exact ⟨p,q,x,y,l,r⟩
+  · rintro ⟨p,q,x,y,l,r⟩
+    exact ⟨⟨p,x,l⟩,⟨q,y,r⟩⟩
+
+theorem Function.empty_valid {f : Function} (empty : ¬f.HasInput) : f.Valid :=
+  fun p q x y a b => False.elim (empty ⟨p,q,x,y,a,b⟩)
+
 end ECMA.GenericPairs

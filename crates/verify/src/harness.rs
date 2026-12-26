@@ -612,6 +612,8 @@ fn registry(stage: Stage) -> Vec<Case> {
         ("scripts/wrongOuter", Feature::With, Goal::Functions { count: 1, violations: &[(0, "wrongOuter: counterexample (1n), returned 2n, expected 1n")] }),
         ("jsx/reducer", Feature::Jsx, Goal::Proved),
         ("jsx/reducerContracts", Feature::JsxContracts, Goal::Functions { count: 3, violations: &[] }),
+        ("generics/emptyDomain", Feature::GenericModuleType, Goal::Functions { count: 5, violations: &[] }),
+        ("generics/emptyForward", Feature::GenericCall, Goal::Functions { count: 3, violations: &[] }),
         ("generics/generic", Feature::Generic, Goal::Functions { count: 4, violations: &[] }),
         ("generics/genericFault", Feature::Generic, Goal::Functions { count: 5, violations: &[(0, "overwrite: counterexample (0n), type parameter = singleton(0n), returned 1n, outside the declared result type"), (1, "replace: counterexample (\"b\"), type parameter = singleton(\"b\"), returned \"a\", outside the declared result type"), (2, "forge: counterexample ({}), type parameter = singleton({}), returned 0n, outside the declared result type"), (3, "forget: counterexample (undefined), type parameter = never, returned undefined, outside the declared result type")] }),
         ("generics/returnType", Feature::GenericType, Goal::Functions { count: 3, violations: &[] }),
