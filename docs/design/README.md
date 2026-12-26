@@ -14,6 +14,8 @@ files. Historical M5/M6 test selections are preserved in
 The retired standalone CI prototype's documents and report are preserved in
 [archive/new-ci/](archive/new-ci/README.md).
 
+[JavaScript semantics in Lean](javascript-lean/README.md) is a portable design and proof example for a separate project. It includes a JSCert comparison, the verification harness, KPIs and a CI template.
+
 ## Document roles and precedence
 
 Do not infer authority from detail or file age. Follow this order:

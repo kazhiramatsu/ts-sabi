@@ -2,6 +2,8 @@
 
 [JSCert](https://github.com/jscert/jscert/tree/891828c11308350836cdb8e832e4d00ed3019d9c) は ECMAScript 5 の実行規則を Coq の関係として定義し、JSRef はその規則に沿って計算する参照インタプリタです。[原論文](https://doi.org/10.1145/2578855.2535876) は両者を結ぶ証明と Test262 によるテストを区別しています。以下は 2024 年 2 月 5 日のコミット `891828c11308350836cdb8e832e4d00ed3019d9c` のソースを調べた結果です。
 
+[独立プロジェクトの初期設計](../docs/design/javascript-lean/README.md)には、[短絡規則の移植と接続定理](../docs/design/javascript-lean/jscert.md)、単独実行できるハーネス、KPI、CI の例があります。
+
 ## このリポジトリの実装
 
 [EcmaRules.lean](EcmaRules.lean) の実行関係と [EcmaInterpreter.lean](EcmaInterpreter.lean) の実行器を Lean 4 で定義しました。JSCert の Coq コードを組み込む依存関係はありません。[EcmaTermination.lean](EcmaTermination.lean) は静的な呼び出しグラフに関する前提のもとで実行回数の上限を与えます。[EcmaEvalComplete.lean](EcmaEvalComplete.lean) で、対応する計算の結果を実行規則と照合します。

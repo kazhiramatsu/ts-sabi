@@ -1,0 +1,62 @@
+# Copy into .github/workflows/proof.yml only at the root of the independent project.
+name: JavaScript semantics
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: js-lean-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  seed:
+    name: Proof and differential
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LEAN_NUM_THREADS: "1"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "25.2.1"
+          package-manager-cache: false
+      - name: Install the pinned Lean release for Linux x86_64
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=lean-4.37.1-linux.tar.zst
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://github.com/leanprover/lean4/releases/download/v4.37.1/$archive" -o "$archive"
+          echo "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  $archive" | sha256sum --check -
+          tar --zstd -xf "$archive"
+          echo "$RUNNER_TEMP/lean-4.37.1-linux/bin" >> "$GITHUB_PATH"
+      - name: Test the report checks
+        run: node --test seed/measure.test.mjs
+      - name: Rebuild proofs and compare with Node
+        shell: bash
+        run: |
+          set -euo pipefail
+          node seed/check.mjs > "$RUNNER_TEMP/report.json"
+          jq -e '.schema == "js-lean.seed/1" and .profile == "bigint-expression-ast"
+            and .ok == true and .threads == 1 and .node == "v25.2.1"
+            and (.theorems | unique | length) == 8
+            and ([.claims[] | [.id,.verdict]] == [["guarded","proved"],["eager","refuted"]])
+            and .claims[1].witness == {"input":"0n","outcome":"throw:RangeError","theorem":"Gates.eager_at_zero"}
+            and .differential == {"total":35,"matches":35,"differences":[]}' "$RUNNER_TEMP/report.json"
+      - name: Keep the report even on a failed check
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: js-seed-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/report.json
+          if-no-files-found: error
+          retention-days: 14

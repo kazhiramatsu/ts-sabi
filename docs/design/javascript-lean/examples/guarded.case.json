@@ -1,0 +1,29 @@
+{
+  "schema": "js-lean.case/1",
+  "id": "bigint.short-circuit",
+  "profile": "pure-bigint-v1",
+  "source": "guarded.mjs",
+  "contract": "guarded.spec.json",
+  "expect": [
+    {
+      "name": "quotient",
+      "verdict": "proved"
+    },
+    {
+      "name": "guarded",
+      "verdict": "proved"
+    },
+    {
+      "name": "eager",
+      "verdict": "refuted",
+      "witness": {
+        "args": [
+          "0n"
+        ],
+        "completion": {
+          "throw": "RangeError"
+        }
+      }
+    }
+  ]
+}
