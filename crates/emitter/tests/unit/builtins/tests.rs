@@ -4411,7 +4411,7 @@ fn legacy_decorator_recovers_default_class_without_export() {
     assert!(!output.contains("export default"), "{output}");
 }
 
-fn transform_and_print_classic_jsx_at_target(source_text: &str, target: ScriptTarget) -> String {
+fn transform_and_print_jsx_at_target(source_text: &str, target: ScriptTarget, jsx: i32) -> String {
     let parsed = parse_source_file(
         "classic-jsx-spread.tsx",
         source_text,
@@ -4426,7 +4426,7 @@ fn transform_and_print_classic_jsx_at_target(source_text: &str, target: ScriptTa
     let source = arena.add_source(&parsed, Some(SourceFileId::from_raw(0)));
     let options = CompilerOptions {
         target: Some(target.bits()),
-        jsx: Some(2),
+        jsx: Some(jsx),
         always_strict: Some(false),
         ..CompilerOptions::default()
     };
@@ -4439,19 +4439,20 @@ fn transform_and_print_classic_jsx_at_target(source_text: &str, target: ScriptTa
         ],
         false,
     )
-    .expect("classic JSX spread transform");
+    .expect("JSX spread transform");
     create_printer(PrinterOptions::new(NewLineKind::LineFeed).with_target(target))
         .print(&mut result, PrintRequest::SourceFile(source), None)
-        .expect("print classic JSX spread transform")
+        .expect("print JSX spread transform")
         .text()
         .to_owned()
 }
 
 #[test]
 fn jsx_spread_attributes_keep_object_assign_at_es2015_and_above() {
-    let printed = transform_and_print_classic_jsx_at_target(
+    let printed = transform_and_print_jsx_at_target(
         "var attrs = { a: 1 };\nvar e = <div {...attrs} b=\"1\"/>;\n",
         ScriptTarget::ES2017,
+        2,
     );
     assert_eq!(
         printed,
@@ -4459,6 +4460,46 @@ fn jsx_spread_attributes_keep_object_assign_at_es2015_and_above() {
 var e = React.createElement("div", Object.assign({}, attrs, { b: "1" }));
 "#
     );
+}
+
+#[test]
+fn jsx_empty_spread_preserves_the_presence_of_attributes() {
+    let source = concat!(
+        "var bare = <div/>;\n",
+        "var single = <div {...{}}/>;\n",
+        "var double = <div {...{}} {...{}}/>;\n",
+        "var child = <div {...{}}>some</div>;\n",
+        "var key = <div key=\"x\"/>;\n",
+    );
+    // TypeScript 7.1.0-dev aa814927 branches on the original attributes,
+    // even when flattening the spread leaves an empty list of properties.
+    for (target, empty) in [
+        (ScriptTarget::ES2017, "Object.assign()"),
+        (ScriptTarget::ES2018, "{}"),
+    ] {
+        assert_eq!(
+            transform_and_print_jsx_at_target(source, target, 2),
+            format!(
+                r#"var bare = React.createElement("div", null);
+var single = React.createElement("div", {empty});
+var double = React.createElement("div", {empty});
+var child = React.createElement("div", {empty}, "some");
+var key = React.createElement("div", {{ key: "x" }});
+"#
+            )
+        );
+        assert_eq!(
+            transform_and_print_jsx_at_target(source, target, 4),
+            format!(
+                r#"var bare = _jsx("div", {{}});
+var single = _jsx("div", {empty});
+var double = _jsx("div", {empty});
+var child = _jsx("div", {{ children: "some" }});
+var key = _jsx("div", {{}}, "x");
+"#
+            )
+        );
+    }
 }
 
 #[test]

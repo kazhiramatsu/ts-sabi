@@ -450,7 +450,7 @@ impl<'context> JsxVisitor<'context> {
         if self.import_base.is_some() {
             let children = self.transform_jsx_children(data.children)?;
             let static_children = self.children_are_static(&children)?;
-            let props = self.create_automatic_props(Vec::new(), children.clone())?;
+            let props = self.create_automatic_props(None, children.clone())?;
             let tag = self.get_implicit_import_for_name("Fragment")?;
             return self.create_automatic_call(
                 original,
@@ -541,24 +541,26 @@ impl<'context> JsxVisitor<'context> {
         &mut self,
         attributes: Option<NodeId>,
     ) -> Result<TransformNode, TransformError> {
-        let properties = self.transform_attribute_properties(attributes, None)?;
-        if properties.is_empty() {
+        let Some(properties) = self.transform_attribute_properties(attributes, None)? else {
             return self.create_token(SyntaxKind::NullKeyword);
-        }
+        };
         self.create_props_expression(properties)
     }
 
+    // tsgo checks the attribute list before flattening inline spreads.
+    // None means no attributes (apart from an extracted key). Some([])
+    // means an attribute was present but contributed no properties.
     fn transform_attribute_properties(
         &mut self,
         attributes: Option<NodeId>,
         excluded: Option<NodeId>,
-    ) -> Result<Vec<TransformNode>, TransformError> {
+    ) -> Result<Option<Vec<TransformNode>>, TransformError> {
         let ids = self.attribute_nodes(attributes)?;
+        if ids.iter().all(|id| Some(*id) == excluded) {
+            return Ok(None);
+        }
         let mut properties = Vec::new();
-        for id in ids {
-            if excluded == Some(id) {
-                continue;
-            }
+        for id in ids.into_iter().filter(|id| Some(*id) != excluded) {
             let attribute = self.node(id);
             match self.context.arena().node(attribute)?.data() {
                 NodeData::JsxAttribute(data) => {
@@ -575,7 +577,7 @@ impl<'context> JsxVisitor<'context> {
                 }
             }
         }
-        Ok(properties)
+        Ok(Some(properties))
     }
 
     fn attribute_nodes(&self, attributes: Option<NodeId>) -> Result<Vec<NodeId>, TransformError> {
@@ -922,9 +924,11 @@ impl<'context> JsxVisitor<'context> {
 
     fn create_automatic_props(
         &mut self,
-        mut properties: Vec<TransformNode>,
+        attributes: Option<Vec<TransformNode>>,
         mut children: Vec<TransformNode>,
     ) -> Result<TransformNode, TransformError> {
+        let has_attributes = attributes.is_some();
+        let mut properties = attributes.unwrap_or_default();
         if !children.is_empty() {
             let initializer = if children.len() == 1
                 && self.context.arena().node(children[0])?.kind != SyntaxKind::SpreadElement
@@ -956,7 +960,11 @@ impl<'context> JsxVisitor<'context> {
             };
             properties.push(self.create_property_assignment("children", initializer)?);
         }
-        self.create_props_expression(properties)
+        if has_attributes {
+            self.create_props_expression(properties)
+        } else {
+            self.create_object_literal(properties)
+        }
     }
 
     fn create_props_expression(
@@ -986,10 +994,11 @@ impl<'context> JsxVisitor<'context> {
         if !chunk.is_empty() {
             operands.push(self.create_object_literal(chunk)?);
         }
-        if operands.is_empty() {
-            return self.create_object_literal(Vec::new());
-        }
-        if self.context.arena().node(operands[0])?.kind != SyntaxKind::ObjectLiteralExpression {
+        // A flattened empty spread still uses the assign helper on
+        // pre-ES2018 targets, with the same empty argument list as tsgo.
+        if !operands.is_empty()
+            && self.context.arena().node(operands[0])?.kind != SyntaxKind::ObjectLiteralExpression
+        {
             operands.insert(0, self.create_object_literal(Vec::new())?);
         }
         if operands.len() == 1 {
