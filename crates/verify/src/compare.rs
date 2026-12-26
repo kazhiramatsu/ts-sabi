@@ -594,9 +594,46 @@ fn compile(
     Ok(())
 }
 
+// Fast check for stale or omitted names before running the Lean build.
+// This follows the library's one-line namespace and theorem headers,
+// including declarations in mutual blocks. Only Lean checks the proofs.
+#[cfg(test)]
+fn collect_theorems(text: &str, names: &mut BTreeSet<String>) {
+    let mut scope = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if let Some(ns) = line.strip_prefix("namespace ") {
+            if !ns.contains(char::is_whitespace) {
+                scope.push(ns);
+            }
+            continue;
+        }
+        if let Some(ns) = line.strip_prefix("end ") {
+            if scope.last() == Some(&ns) {
+                scope.pop();
+            }
+            continue;
+        }
+        let header = line
+            .strip_prefix("@[")
+            .and_then(|l| l.split_once(']'))
+            .map_or(line, |(_, tail)| tail.trim_start());
+        let Some(rest) = header
+            .strip_prefix("theorem ")
+            .or_else(|| header.strip_prefix("lemma "))
+        else {
+            continue;
+        };
+        let name = rest.split([' ', '\t', ':', '(']).next().unwrap();
+        scope.push(name);
+        names.insert(scope.join("."));
+        scope.pop();
+    }
+}
+
 #[test]
 fn compiled_modules_cover_the_audit_and_are_topologically_ordered() -> Result<()> {
     let mut built = BTreeSet::from(["Lean", "Std"]);
+    let mut theorems = BTreeSet::new();
     for name in modules().chain(["Check"]) {
         let text = fs::read_to_string(ROOT.join(format!("proofs/{name}.lean")))?;
         for dependency in proof::library::dependencies(&text) {
@@ -606,6 +643,23 @@ fn compiled_modules_cover_the_audit_and_are_topologically_ordered() -> Result<()
             );
         }
         assert!(built.insert(name), "duplicate module {name}");
+        if name == "Check" {
+            let mut stale = Vec::new();
+            for item in text
+                .lines()
+                .filter_map(|l| l.strip_prefix("#print axioms "))
+            {
+                if !theorems.remove(item) {
+                    stale.push(item);
+                }
+            }
+            assert!(
+                stale.is_empty() && theorems.is_empty(),
+                "unknown or duplicate audits: {stale:?}\nmissing #print axioms: {theorems:?}"
+            );
+        } else {
+            collect_theorems(&text, &mut theorems);
+        }
     }
     Ok(())
 }
