@@ -687,8 +687,11 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "ObjectFluentRead",
     "JsxText",
     "JsxFactory",
+    "JsxCore",
+    "JsxLayout",
     "Jsx",
     "JsxPrelude",
+    "JsxBodyRead",
     "JsxRead",
     "JsxOrder",
     "ObjectEnum",
@@ -716,6 +719,14 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "UMDModel",
     "UMDRead",
     "UMDProgram",
+    "NamespaceProjectRead",
+    "NamespaceProjectGraph",
+    "NamespaceProjectLink",
+    "NamespaceProjectProgram",
+    "NamespaceProject",
+    "NamespaceProjectDirect",
+    "Overload",
+    "OverloadRead",
 ];
 
 #[derive(Clone, Copy)]

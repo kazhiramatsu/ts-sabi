@@ -26,6 +26,7 @@ struct Options {
     jobs: usize,
     json: bool,
     project: bool,
+    commonjs: bool,
     runtime: bool,
     mode: Mode,
 }
@@ -33,6 +34,7 @@ struct Options {
 impl Options {
     fn parse(mut args: &[OsString]) -> Result<Self> {
         let mut jobs = None;
+        let mut commonjs = false;
         let (mut json, mut project, mut runtime, mut unique, mut total) =
             (false, false, false, false, false);
         let mut paths = Vec::new();
@@ -41,6 +43,7 @@ impl Options {
             match arg.to_str() {
                 Some("--json") if !json => json = true,
                 Some("--project") if !project => project = true,
+                Some("--commonjs") if !commonjs => commonjs = true,
                 Some("--require-ecma") if !runtime => runtime = true,
                 Some("--require-unique") if !unique => unique = true,
                 Some("--require-total-spec") if !total => total = true,
@@ -66,7 +69,11 @@ impl Options {
             (false, true) => Mode::Total,
             _ => Mode::Source,
         };
+        if commonjs && (!project || mode != Mode::Source || runtime) {
+            return Err("use --batch --project --commonjs without direct-program options".into());
+        }
         Ok(Self {
+            commonjs,
             paths,
             jobs: jobs.unwrap_or(1),
             json,
@@ -82,6 +89,7 @@ type Callback = (Feature, Vec<String>);
 enum Input {
     Direct(String, Box<Program>, Option<Callback>),
     Project(Project, Box<Program>),
+    CommonJs(crate::project::CommonJs),
     State(String, stateful::Surface, usize),
     Heap(String, &'static str),
     Operation(String, Feature, Vec<String>, Option<Declaration>),
@@ -92,6 +100,9 @@ impl Input {
     // run user JavaScript. The extension selects the language, then the
     // declarations and contracts determine which proof is appropriate.
     fn read(path: &Path, opts: &Options) -> Result<Self> {
+        if opts.commonjs {
+            return Ok(Self::CommonJs(crate::project::CommonJs::load(path)?));
+        }
         if opts.project {
             let project = Project::load(path)?;
             let program = project.translate()?;
@@ -147,6 +158,7 @@ impl Input {
         match self {
             Self::Direct(_, p, _) => ("contract", p.claims.len()),
             Self::Project(_, p) => ("project", p.claims.len()),
+            Self::CommonJs(p) => (Feature::CommonJsProject.label(), p.names.len()),
             Self::State(_, _, count) => ("state", *count),
             Self::Heap(..) => ("heap", 1),
             Self::Operation(_, f, names, _) => (f.label(), names.len()),
@@ -162,6 +174,11 @@ impl Input {
                     groups.readers.insert(feature.model().into());
                 }
             }
+            Self::CommonJs(_) => {
+                groups
+                    .readers
+                    .insert(Feature::CommonJsProject.model().into());
+            }
             Self::State(..) => groups.state = true,
             Self::Heap(..) => groups.objects = true,
             Self::Operation(_, f, ..) => {
@@ -175,6 +192,11 @@ impl Input {
         if count == 0 {
             return Err("empty contract inventory".into());
         }
+        if let Self::CommonJs(input) = self {
+            let outputs = input.emit(work)?;
+            let report = proof::operations::verify_commonjs(work, input, &outputs, Model::Batch)?;
+            return Verdict::operation(count, None, report);
+        }
         if let Self::Project(input, p) = self {
             input.check(work)?;
             let r = proof::check_project(work, p, input, opts.mode, opts.runtime, Model::Batch)?;
@@ -185,7 +207,7 @@ impl Input {
             | Self::State(source, ..)
             | Self::Heap(source, _)
             | Self::Operation(source, ..) => source,
-            Self::Project(..) => unreachable!(),
+            Self::Project(..) | Self::CommonJs(..) => unreachable!(),
         };
         // emit_checked runs the strict compiler with noEmitOnError, isolates
         // type roots, checks the snapshot again and validates the JS syntax.
@@ -565,7 +587,8 @@ mod tests {
         let mut opts = Options::parse(&["f.ts".into()])?;
         for case in registry(Stage::Verify) {
             let path = ROOT.join("proofs").join(&case.path);
-            opts.project = matches!(case.suite, Suite::Project(_));
+            opts.commonjs = matches!(case.suite, Suite::Operation(Feature::CommonJsProject, _));
+            opts.project = opts.commonjs || matches!(case.suite, Suite::Project(_));
             let input = Input::read(&path, &opts);
             if case.suite.contracts() > 0 {
                 let report = input.map_err(|e| format!("{}: {e}", case.id))?;

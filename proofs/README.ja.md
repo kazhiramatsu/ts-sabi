@@ -56,6 +56,7 @@ Lean の起動には `-j1` を指定し、ハーネスとバッチの既定の�
 ```sh
 target/debug/ts-verify --require-js proofs/rawTemplate.ts
 target/debug/ts-verify --jsx-contracts proofs/jsx/contracts.tsx
+target/debug/ts-verify --jsx proofs/jsx/bodyContracts.tsx
 target/debug/ts-verify --jsx --emit-js target/render.js proofs/jsx/render.tsx --emit target/render.lean
 target/debug/ts-verify --jsx --match-js target/render.js proofs/jsx/render.tsx --replay target/render.lean
 ```
@@ -63,6 +64,18 @@ target/debug/ts-verify --jsx --match-js target/render.js proofs/jsx/render.tsx -
 [文字列の例](rawTemplate.ts) では `String.raw` がバックスラッシュとその後の文字を保持することを検証します。[TSX の例](jsx/render.tsx) は独自のファクトリ `h` を使います。Lean は属性の上書き、子の評価順、フラグメントを含めて、全ての `bigint` 入力で結果が `22n * x + 50n` になることを証明します。保存した JS と証明書の照合には最後のコマンドを使います。出力先には新しいファイル名を指定してください。[対応する TSX の範囲](Operations.ja.md) はファクトリと属性の形を限定しています。
 
 [各コンポーネントの仕様](jsx/contracts.tsx) も検証するには、各関数の直後に `_ensures` を書きます。`--jsx-contracts` は描画関数に加えて、使用されていないコンポーネントも全て検証します。`--jsx` と `--batch` はこの形式を自動判定します。
+
+## CommonJS のモジュール群とオーバーロード
+
+```sh
+target/debug/ts-verify --commonjs --project proofs/commonjs/project/app.ts
+target/debug/ts-verify --batch --jobs 1 --project --commonjs proofs/commonjs/project/app.ts
+target/debug/ts-verify --overload proofs/overloads/route.ts
+```
+
+[CommonJS の入口](commonjs/project/app.ts) から同じディレクトリの `import alias = require("./name.js");` をたどり、全ファイルの実装と仕様、出力 JS を照合します。2 経路から参照される [amounts.ts](commonjs/project/amounts.ts) は 1 回だけ数えます。[bill.ts](commonjs/project/bill.ts) を入口にすると、依存先の非公開関数と呼び出し元の反例をそれぞれ返します。
+
+[オーバーロードの例](overloads/overlap.ts) では、公開した各シグネチャの引数型に属する全ての値について、実際の戻り値が対応する戻り値型に属することを検証します。実装シグネチャも別に数えます。複数の宣言に適合する入力は、その全ての仕様を満たす必要があります。
 
 ## UMD ライブラリの公開 API を検証する
 

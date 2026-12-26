@@ -25,10 +25,14 @@ private def row (f : File) (j : Nat) (q : Task) (x : Int) : Option String := do
   _root_.guard (run == output && answer == q.answer f x)
   let some check := f.verdicts[j]? | none
   let wanted := q.wanted x
-  let calls := match q with
-    | .component _ => []
-    | .renderer .. =>
-      (f.renderer.root.events ECMA.JSX.attributes x).filterMap call
+  let events := match q with
+    | .component c => f.renderer.componentEvents ECMA.JSX.attributes c.fn x
+    | .renderer .. => f.renderer.events ECMA.JSX.attributes x
+  let lowered := match q with
+    | .component c => f.lowered.renderer.componentEvents ECMA.JSX.properties c.fn x
+    | .renderer .. => f.lowered.renderer.events ECMA.JSX.properties x
+  _root_.guard (events == lowered && run.calls == events.filterMap ECMA.JSX.Step.called)
+  let calls := events.filterMap call
   return String.intercalate " " [text q.name, toString x, toString answer, toString wanted,
     toString (answer == wanted), verdict check, String.intercalate "|" ("calls" :: calls)]
 

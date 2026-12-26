@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { compare, runLean } from "./runner.mjs";
-import { inputs, factory, nullable, dispatch, nested, compile, instrument } from "./jsx-support.mjs";
+import { inputs, factory, nullable, dispatch, nested, withBodies, compile, instrument } from "./jsx-support.mjs";
 
 if (process.argv.length !== 2) throw Error("This check takes no arguments.");
 
@@ -38,7 +38,17 @@ zwnj`.split(/\s+/);
 if (new Set(names).size !== 253) throw Error("Unexpected JSX entity count");
 const references = names.map(name => "&" + name + ";").join("");
 
+const privateMember = withBodies(generic + nested.slice(dispatch.length))
+  .replace("<Score value=", "<UI.Score<bigint> value=") + "\nconst UI = { Score, Shift };\n";
+const weightedBodies = withBodies(nested).replace("a * 2n", "a * -3n").replace("? 1n :", "? -5n :");
+const bodyText = nested
+  .replace("return props.value * 3n + 2n;", "return <a value={props.value}>a&amp;b</a>;")
+  .replace("return props.value - 5n;", "return <Score value={-props.value}/>;");
 const cases = [
+  [`<UI.Shift value={x}/>`, "x - 5n", undefined, privateMember],
+  [`<Shift value={x}/>`, "x + 10n", undefined, weightedBodies],
+  [`<Shift value={x}/>`, "-2n * x + 3n", undefined, bodyText],
+  [`<Shift value={x}><Score value={x + 1n}/><Score value={2n}/></Shift>`, "10n * x + 13n", "componentBody", withBodies(nested)],
   [`<UI.Score<bigint> value={x}>{...[x + 1n, x - 1n]}</UI.Score>`, "21n * x + 5n", "member", member],
   [`<UI.Score<bigint> value={x}>{...[x + 1n, x - 1n]}</UI.Score>`, "21n * x + 4n", "memberBroken", member],
   [`<box active value={x}>{...[x + 1n, x - 1n]}</box>`, "7n * x + 5n", "flags", flags],

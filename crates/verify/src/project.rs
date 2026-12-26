@@ -2,15 +2,16 @@
 //! entry. Rust proposes a dependency order. Lean checks it against the
 //! imports in every original source file.
 mod access;
+mod commonjs;
+pub(crate) use commonjs::CommonJs;
 pub(crate) mod artifacts;
 pub(crate) mod compare;
 pub(crate) mod output;
-use crate::{compiler, output_text, program, typecheck, Result};
+mod snapshot;
+use crate::{compiler, program, typecheck, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Write;
 use std::path::Path;
-use std::process::Command;
 use tsc_syntax::{NodeArena, NodeId};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -98,7 +99,16 @@ fn import(a: &NodeArena, id: NodeId, text: &str) -> Result<Import> {
         }
         None
     };
-    let spec = node(a, data.module_specifier)?;
+    let file = path_stem(a, data.module_specifier, text)?;
+    Ok(Import {
+        file,
+        namespace,
+        names,
+    })
+}
+
+fn path_stem(a: &NodeArena, id: Option<NodeId>, text: &str) -> Result<String> {
+    let spec = node(a, id)?;
     let literal = spec
         .as_string_literal()
         .ok_or("expected a literal module path")?;
@@ -113,11 +123,7 @@ fn import(a: &NodeArena, id: NodeId, text: &str) -> Result<Import> {
     if !valid_name(file) || (raw != format!("'{path}'") && raw != format!("\"{path}\"")) {
         return Err("expected an unescaped module name in the entry directory".into());
     }
-    Ok(Import {
-        file: file.to_owned(),
-        namespace,
-        names,
-    })
+    Ok(file.to_owned())
 }
 
 impl Module {
@@ -240,19 +246,6 @@ impl Module {
         })
     }
 
-    fn load(dir: &Path, name: String) -> Result<Self> {
-        let filename = format!("{name}.ts");
-        let path = dir.join(&filename);
-        if !path
-            .symlink_metadata()
-            .map_err(|e| format!("{filename}: {e}"))?
-            .is_file()
-        {
-            return Err(format!("{filename}: expected a regular TypeScript file").into());
-        }
-        Self::parse(name, fs::read_to_string(path)?).map_err(|e| format!("{filename}: {e}").into())
-    }
-
     pub fn body(&self) -> &str {
         self.resolved
             .as_deref()
@@ -274,38 +267,11 @@ impl Module {
 
 impl Project {
     pub fn load(path: &Path) -> Result<Self> {
-        let entry = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .and_then(|s| s.strip_suffix(".ts"))
-            .filter(|s| valid_name(s))
-            .ok_or("expected a module named NAME.ts")?
-            .to_owned();
-        let dir = path.parent().ok_or("missing module directory")?;
-        let mut modules = Vec::new();
-        let mut completed = BTreeSet::new();
-        let mut pending = BTreeSet::new();
-        let mut stack = vec![(entry.clone(), None)];
-        while let Some((name, module)) = stack.pop() {
-            if let Some(unit) = module {
-                pending.remove(&name);
-                completed.insert(name);
-                modules.push(unit);
-            } else if !completed.contains(&name) {
-                if !pending.insert(name.clone()) {
-                    return Err(format!("cyclic import at {name}.ts").into());
-                }
-                let unit = Module::load(dir, name.clone())?;
-                let deps = unit
-                    .imports
-                    .iter()
-                    .rev()
-                    .map(|i| (i.file.clone(), None))
-                    .collect::<Vec<_>>();
-                stack.push((name, Some(unit)));
-                stack.extend(deps);
-            }
-        }
+        let (entry, modules) = snapshot::load(path, |name, text| {
+            let unit = Module::parse(name, text)?;
+            let dependencies = unit.imports.iter().map(|i| i.file.clone()).collect();
+            Ok((unit, dependencies))
+        })?;
         let mut joined = String::new();
         for module in &modules {
             joined.push_str(module.body());
@@ -421,45 +387,15 @@ impl Project {
         Ok(program)
     }
 
-    fn stage(&self, work: &Path) -> Result<tempfile::TempDir> {
-        let dir = tempfile::tempdir_in(work)?;
-        for module in &self.modules {
-            fs::File::create_new(dir.path().join(format!("{}.ts", module.name)))?
-                .write_all(module.text.as_bytes())?;
+    fn snapshot(&self) -> snapshot::Snapshot<'_> {
+        snapshot::Snapshot {
+            format: crate::ModuleTarget::Es,
+            modules: self
+                .modules
+                .iter()
+                .map(|m| (m.name.as_str(), m.text.as_str()))
+                .collect(),
         }
-        Ok(dir)
-    }
-
-    fn command(&self, dir: &Path, types: &Path, ext: &str) -> Command {
-        self.command_with(&compiler(), dir, types, ext)
-    }
-
-    fn command_with(&self, binary: &Path, dir: &Path, types: &Path, ext: &str) -> Command {
-        let mut cmd = Command::new(binary);
-        cmd.current_dir(dir)
-            .env("TSRS_FAST", "0")
-            .args([
-                "--ignoreConfig",
-                "--strict",
-                "--pretty",
-                "false",
-                "--locale",
-                "en",
-                "--target",
-                "esnext",
-                "--module",
-                "esnext",
-                "--moduleResolution",
-                "bundler",
-                "--moduleDetection",
-                "force",
-                "--rootDir",
-                ".",
-                "--typeRoots",
-            ])
-            .arg(types)
-            .args(self.modules.iter().map(|m| format!("{}.{ext}", m.name)));
-        cmd
     }
 
     pub fn check(&self, work: &Path) -> Result<()> {
@@ -467,15 +403,7 @@ impl Project {
     }
 
     pub fn check_with(&self, work: &Path, binary: &Path) -> Result<()> {
-        let dir = self.stage(work)?;
-        let types = tempfile::tempdir_in(work)?;
-        let output = self
-            .command_with(binary, dir.path(), types.path(), "ts")
-            .arg("--noEmit")
-            .output()?;
-        if !output.status.success() || !output.stdout.is_empty() || !output.stderr.is_empty() {
-            return Err(format!("project type check failed\n{}", output_text(output)?).into());
-        }
+        self.snapshot().check_with(work, binary)?;
         let snapshot = work.join("input.ts");
         fs::write(&snapshot, &self.joined)?;
         typecheck(binary, &snapshot)

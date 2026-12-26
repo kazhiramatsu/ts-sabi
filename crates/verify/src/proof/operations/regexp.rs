@@ -34,7 +34,7 @@ fn parse(answer: &str) -> Result<Option<Witness>> {
     }))
 }
 
-fn units<'a>(fields: impl Iterator<Item = &'a str>) -> Result<Vec<u16>> {
+pub(super) fn units<'a>(fields: impl Iterator<Item = &'a str>) -> Result<Vec<u16>> {
     fields
         .map(|v| {
             if !natural(v) {

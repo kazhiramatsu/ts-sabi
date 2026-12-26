@@ -579,8 +579,8 @@ pub(super) fn verify(
             code,
             "
 theorem jsx_order (x : Int) :
-    (readTS sourceText).map (fun source => source.root.events attributes x) =
-    (readJS emittedText).map (fun target => target.root.events properties x) :=
+    (readTS sourceText).map (fun source => source.events attributes x) =
+    (readJS emittedText).map (fun target => target.events properties x) :=
   jsx_pair.order x"
         )?;
         audits.push("jsx_order".into());

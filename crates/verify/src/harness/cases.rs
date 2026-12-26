@@ -513,7 +513,21 @@ impl Run<'_> {
         } else {
             None
         };
-        let (project, source) = if matches!(case.suite, Suite::Project(_)) {
+        let commonjs = if matches!(
+            case.suite,
+            Suite::Operation(super::Feature::CommonJsProject, _)
+        ) {
+            let input = crate::project::CommonJs::load(&input)?;
+            for m in &input.modules {
+                include(&format!("{}.ts", m.name), &m.text)?;
+            }
+            Some(input)
+        } else {
+            None
+        };
+        let (project, source) = if commonjs.is_some() {
+            (None, String::new())
+        } else if matches!(case.suite, Suite::Project(_)) {
             let input = Project::load(&input)?;
             for m in &input.modules {
                 include(&m.name, &m.text)?;
@@ -534,11 +548,13 @@ impl Run<'_> {
             _ => crate::Language::Ts,
         };
         let snapshot = self.work.join(language.snapshot());
-        if project.is_none() {
+        if project.is_none() && commonjs.is_none() {
             fs::write(&snapshot, &source)?;
         }
         let check = |binary: &Path| -> Result<()> {
-            if let Some(input) = &project {
+            if let Some(input) = &commonjs {
+                input.check_with(self.work, binary)
+            } else if let Some(input) = &project {
                 input.check_with(self.work, binary)
             } else if let Suite::Operation(feature, _) = case.suite {
                 if let Some(decl) = &declaration {
@@ -575,16 +591,34 @@ impl Run<'_> {
                 obs.project(self, project.as_ref().ok_or("missing project")?, goal)
             }
             Suite::Operation(f, expected) => {
-                let (selected, name, js) = f.emit(self.work, &source)?;
-                if selected != f {
-                    return Err("fixture selected a different operational model".into());
-                }
-                let texts = proof::operations::Texts {
-                    source: &source,
-                    js: &js,
-                    declaration: declaration.as_ref(),
+                let report = if let Some(input) = &commonjs {
+                    let outputs = input.emit(self.work)?;
+                    let report =
+                        proof::operations::verify_commonjs(self.work, input, &outputs, self.model)?;
+                    if !report
+                        .certificate
+                        .contains("#print axioms commonjs_project_direct\n")
+                        || (0..input.names.len()).any(|i| {
+                            !report
+                                .certificate
+                                .contains(&format!("#print axioms commonjs_project_original_{i}\n"))
+                        })
+                    {
+                        return Err("missing direct CommonJS machine proof".into());
+                    }
+                    report
+                } else {
+                    let (selected, name, js) = f.emit(self.work, &source)?;
+                    if selected != f {
+                        return Err("fixture selected a different operational model".into());
+                    }
+                    let texts = proof::operations::Texts {
+                        source: &source,
+                        js: &js,
+                        declaration: declaration.as_ref(),
+                    };
+                    f.verify(self.work, texts, name, self.model)?
                 };
-                let report = f.verify(self.work, texts, name, self.model)?;
                 if !report
                     .certificate
                     .contains(&format!("#print axioms {}_program\n", f.label()))

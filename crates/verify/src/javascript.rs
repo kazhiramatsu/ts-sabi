@@ -76,7 +76,7 @@ impl<'a> Target<'a> {
 
     /// A project can publish an entire directory, whereas a single
     /// source can only publish its own module.
-    fn project(rest: &'a [OsString]) -> Result<(Self, &'a [OsString])> {
+    pub(super) fn project(rest: &'a [OsString]) -> Result<(Self, &'a [OsString])> {
         let (target, tail) = match rest {
             [flag, dir, tail @ ..] if flag == "--emit-js-dir" || flag == "--match-js-dir" => {
                 if dir.is_empty() {

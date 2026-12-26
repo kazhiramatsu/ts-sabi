@@ -277,6 +277,25 @@ fn runtime_verdict(correct: bool) {
     }
 }
 
+fn check_project_output(
+    dir: &Path,
+    modules: &[project::output::Output],
+    emit: Option<&Path>,
+) -> Result<()> {
+    project::artifacts::check(dir, modules)?;
+    if let Some(cert) = emit {
+        let parent = cert
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        if parent.canonicalize()? == dir.canonicalize()? {
+            return Err("write the certificate outside the matched JavaScript directory".into());
+        }
+    }
+
+    Ok(())
+}
+
 fn verify_project<'a>(
     entry: &Path,
     request: impl Into<javascript::Request<'a>>,
@@ -303,18 +322,7 @@ fn verify_project<'a>(
         .then(|| project::output::emit(&input, &work))
         .transpose()?;
     if let (javascript::Target::Match(dir), Some(modules)) = (target, &outputs) {
-        project::artifacts::check(dir, modules)?;
-        if let Some(cert) = emit {
-            let parent = cert
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(Path::new("."));
-            if parent.canonicalize()? == dir.canonicalize()? {
-                return Err(
-                    "write the certificate outside the matched JavaScript directory".into(),
-                );
-            }
-        }
+        check_project_output(dir, modules, emit)?;
     }
     let report = proof::verify_project(&work, &program, &input, mode, outputs.as_deref(), runtime)?;
     let correct = report.failures == 0;
@@ -533,6 +541,26 @@ fn verdict(program: &program::Program, report: proof::Report) -> ExitCode {
     }
 }
 
+fn operation_result(scope: &str, report: &proof::effects::Report) -> ExitCode {
+    if report.failures == 0 {
+        println!("{scope}.ProgramCorrect proved for this source and emission");
+    } else {
+        println!("{scope}.Corresponds proved");
+    }
+    for line in &report.messages {
+        println!("{line}");
+    }
+    if report.failures == 0 {
+        ExitCode::SUCCESS
+    } else {
+        println!(
+            "{scope}.ProgramCorrect refuted by {} counterexample(s)",
+            report.failures
+        );
+        ExitCode::FAILURE
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Execution {
     State,
@@ -541,7 +569,15 @@ enum Execution {
 }
 
 fn verify_execution(args: &[std::ffi::OsString], execution: Execution) -> Result<ExitCode> {
-    let (target, rest) = javascript::Target::parse(args)?;
+    let commonjs_project = matches!(
+        execution,
+        Execution::Operation(proof::operations::Feature::CommonJsProject)
+    );
+    let (target, rest) = if commonjs_project {
+        javascript::Target::project(args)?
+    } else {
+        javascript::Target::parse(args)?
+    };
     let (declaration, rest) = if matches!(
         execution,
         Execution::Operation(proof::operations::Feature::Umd)
@@ -567,6 +603,31 @@ fn verify_execution(args: &[std::ffi::OsString], execution: Execution) -> Result
         }
     }
     let path = Path::new(path);
+    if commonjs_project {
+        let temp = tempfile::tempdir()?;
+        let work = temp.path().canonicalize()?;
+        let input = project::CommonJs::load(path)?;
+        let outputs = input.emit(&work)?;
+        if let javascript::Target::Match(dir) = target {
+            check_project_output(dir, &outputs, emit)?;
+        }
+        let report =
+            proof::operations::verify_commonjs(&work, &input, &outputs, proof::Model::Standalone)?;
+        certificate(&report.certificate, emit, replay)?;
+        if let javascript::Target::Save(dir) = target {
+            if report.failures == 0 {
+                project::artifacts::save(dir, &outputs)?;
+            }
+        }
+        println!(
+            "CommonJS project: {} reachable module(s)",
+            input.modules.len()
+        );
+        return Ok(operation_result(
+            proof::operations::Feature::CommonJsProject.scope(),
+            &report,
+        ));
+    }
     let language = match &execution {
         Execution::Operation(feature) => feature.language(),
         _ => Language::Ts,
@@ -615,18 +676,10 @@ fn verify_execution(args: &[std::ffi::OsString], execution: Execution) -> Result
     if report.failures == 0 {
         target.save(&js)?;
     }
-    if matches!(execution, Execution::Operation(_)) && report.failures == 0 {
-        println!("{scope}.ProgramCorrect proved for this source and emission");
-        for line in report.messages {
-            println!("{line}");
-        }
-        return Ok(ExitCode::SUCCESS);
-    }
     if matches!(execution, Execution::Operation(_)) {
-        println!("{scope}.Corresponds proved");
-    } else {
-        println!("{scope}.Corresponds proved ({note})");
+        return Ok(operation_result(scope, &report));
     }
+    println!("{scope}.Corresponds proved ({note})");
     for line in &report.messages {
         println!("{line}");
     }
@@ -645,7 +698,7 @@ fn verify_execution(args: &[std::ffi::OsString], execution: Execution) -> Result
     }
 }
 
-const USAGE: &str = "Usage: ts-verify [--require-ecma] [--require-js | --emit-js NEW.js | --match-js FILE.js] [--require-source | --allow-translation | [--require-unique] [--require-total-spec]] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --project [--require-ecma] [--require-js | --emit-js-dir NEW_DIR | --match-js-dir DIR] [--require-unique] [--require-total-spec] ENTRY.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify [--project] [--require-js] (--equivalent | --refines) BEFORE.ts AFTER.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify (--stateful | --heap | --async | --async-spec | --resources | --async-chain | --generator | --yields | --returns | --delegate | --async-generator | --async-yields | --async-returns | --async-queue | --for-await | --async-iteration | --async-array-fold | --async-array-find | --async-using | --disposable-stack | --consume | --for-of | --regexp | --regexp-index | --regexp-position | --array-read | --array-methods | --array-search | --array-indexed | --array-sort | --array-stack | --array-splice | --array-range | --array-sparse | --array-foreach | --for-in | --object-assign | --object-script | --object-graph | --fluent | --enum | --namespace | --commonjs | --asserts | --assign-spec | --define | --delete | --collections | --collection-spec | --class | --class-spec | --static-spec | --local | --constructor | --computed | --factory | --receiver | --setter | --visibility | --decorators | --construct | --blocks | --closure | --proxy | --proxy-spec | --prototype | --prototype-spec | --promise | --thenable | --deferred | --adoption | --combinator | --destructure | --loop) [--emit-js NEW.js | --match-js FILE.js] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --umd [--emit-js NEW.js | --match-js FILE.js] IMPLEMENTATION.ts API.d.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify (--jsx | --jsx-contracts) [--emit-js NEW.js | --match-js FILE.js] FILE.tsx [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --proof-only | --check\n       ts-verify --batch [--json] [--jobs N] [--project] [--require-ecma] [--require-unique] [--require-total-spec] FILE...\n       ts-verify --harness [--syntax | --types | --node [--strict]] [--case NAME]... [--repeat N] [--jobs N] [--json] [--baseline REPORT.json]";
+const USAGE: &str = "Usage: ts-verify [--require-ecma] [--require-js | --emit-js NEW.js | --match-js FILE.js] [--require-source | --allow-translation | [--require-unique] [--require-total-spec]] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --project [--require-ecma] [--require-js | --emit-js-dir NEW_DIR | --match-js-dir DIR] [--require-unique] [--require-total-spec] ENTRY.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify [--project] [--require-js] (--equivalent | --refines) BEFORE.ts AFTER.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify (--stateful | --heap | --async | --async-spec | --resources | --async-chain | --generator | --yields | --returns | --delegate | --async-generator | --async-yields | --async-returns | --async-queue | --for-await | --async-iteration | --async-array-fold | --async-array-find | --async-using | --disposable-stack | --consume | --for-of | --regexp | --regexp-index | --regexp-position | --array-read | --array-methods | --array-search | --array-indexed | --array-sort | --array-stack | --array-splice | --array-range | --array-sparse | --array-foreach | --for-in | --object-assign | --object-script | --object-graph | --fluent | --enum | --namespace | --commonjs | --overload | --asserts | --assign-spec | --define | --delete | --collections | --collection-spec | --class | --class-spec | --static-spec | --local | --constructor | --computed | --factory | --receiver | --setter | --visibility | --decorators | --construct | --blocks | --closure | --proxy | --proxy-spec | --prototype | --prototype-spec | --promise | --thenable | --deferred | --adoption | --combinator | --destructure | --loop) [--emit-js NEW.js | --match-js FILE.js] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify (--commonjs --project | --commonjs-project) [--emit-js-dir NEW_DIR | --match-js-dir DIR] ENTRY.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --umd [--emit-js NEW.js | --match-js FILE.js] IMPLEMENTATION.ts API.d.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify (--jsx | --jsx-contracts) [--emit-js NEW.js | --match-js FILE.js] FILE.tsx [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --proof-only | --check\n       ts-verify --batch [--json] [--jobs N] [--project [--commonjs]] [--require-ecma] [--require-unique] [--require-total-spec] FILE...\n       ts-verify --harness [--syntax | --types | --node [--strict]] [--case NAME]... [--repeat N] [--jobs N] [--json] [--baseline REPORT.json]";
 fn run() -> Result<ExitCode> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let [flag, input @ ..] = args.as_slice() {
@@ -654,6 +707,16 @@ fn run() -> Result<ExitCode> {
         }
         if flag == "--harness" {
             return harness::run(input);
+        }
+        if let [next, tail @ ..] = input {
+            if (flag == "--commonjs" && next == "--project")
+                || (flag == "--project" && next == "--commonjs")
+            {
+                return verify_execution(
+                    tail,
+                    Execution::Operation(proof::operations::Feature::CommonJsProject),
+                );
+            }
         }
         let execution = match flag.to_str() {
             Some("--stateful") => Some(Execution::State),

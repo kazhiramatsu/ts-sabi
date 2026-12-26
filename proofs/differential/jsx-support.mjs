@@ -36,6 +36,12 @@ function Shift(props: { value: bigint }): bigint {
 }
 `;
 
+export function withBodies(source) {
+  return source
+    .replace("return props.value * 3n + 2n;", "return <badge value={props.value}><small value={props.value + 2n}/></badge>;")
+    .replace("return props.value - 5n;", "return <row value={-props.value - 2n}><Score value={props.value - 1n}/></row>;");
+}
+
 export function compile(dir, [expression, post, fixture, prelude = factory], i, name = fixture ?? "use") {
   const ts = prelude + `
 export function ${name}(x: bigint): bigint {
@@ -144,7 +150,7 @@ export function instrument(js) {
     .replace(/function (Score|Shift)\(props\) \{\s*return ([^;]+);\s*}/g, (_, name, body) =>
       `function ${name}(props) {
         if (arguments.length !== 1 || Reflect.ownKeys(props).join() !== "value") throw Error("Component argument");
-        const answer = ${body};
+        const answer = ${tapFields(body)};
         events.push("call:${name}(" + props.value + ")=" + answer);
         return answer;
       }`);

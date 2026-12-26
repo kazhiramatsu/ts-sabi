@@ -820,6 +820,21 @@ import UMDModel
 import UMDRead
 import UMDProgram
 import UMDTests
+import NamespaceProjectRead
+import NamespaceProjectGraph
+import NamespaceProjectLink
+import NamespaceProjectProgram
+import NamespaceProject
+import NamespaceProjectDirect
+import NamespaceProjectTests
+import NamespaceProjectDirectTests
+import Overload
+import OverloadRead
+import OverloadTests
+import JsxCore
+import JsxLayout
+import JsxBodyRead
+import JsxBodyTests
 
 open Primitive
 
@@ -6890,6 +6905,142 @@ open Primitive
 #print axioms ECMA.UMD.Corresponds.checkedAll
 #print axioms ECMA.UMD.Corresponds.allProved
 #print axioms ECMA.UMD.program_iff
+#print axioms ECMA.Namespaces.Project.prelude_origin
+#print axioms ECMA.Namespaces.Project.local_signatures
+#print axioms ECMA.Namespaces.Project.decode_origin
+#print axioms ECMA.Namespaces.Project.decode_list
+#print axioms ECMA.Namespaces.Project.unique_name
+#print axioms ECMA.Namespaces.Project.Ordered.unique
+#print axioms ECMA.Namespaces.Project.Chunk.request_mem
+#print axioms ECMA.Namespaces.Project.Ordered.find
+#print axioms ECMA.Namespaces.Project.Ordered.request
+#print axioms ECMA.Namespaces.Project.Ordered.decreases
+#print axioms ECMA.Namespaces.Project.Ordered.acyclic
+#print axioms ECMA.Namespaces.Project.Ordered.closure
+#print axioms ECMA.Namespaces.Project.assemble_iff
+#print axioms ECMA.Namespaces.Project.relocate_implementation
+#print axioms ECMA.Namespaces.Project.implementations
+#print axioms ECMA.Namespaces.Project.agrees_iff
+#print axioms ECMA.Namespaces.Project.linked_calls
+#print axioms ECMA.Namespaces.Project.linked_assignment
+#print axioms ECMA.Namespaces.Project.imported_call
+#print axioms ECMA.Namespaces.Project.local_call
+#print axioms ECMA.Namespaces.Project.readPair_iff
+#print axioms ECMA.Namespaces.Project.Corresponds.sources
+#print axioms ECMA.Namespaces.Project.Corresponds.origin
+#print axioms ECMA.Namespaces.Project.Corresponds.linked
+#print axioms ECMA.Namespaces.Project.Corresponds.entrypoint
+#print axioms ECMA.Namespaces.Project.Corresponds.coverage
+#print axioms ECMA.Namespaces.Project.Corresponds.allImplementations
+#print axioms ECMA.Namespaces.Project.Corresponds.checked
+#print axioms ECMA.Namespaces.Project.Corresponds.names
+#print axioms ECMA.Namespaces.Project.Corresponds.distinct
+#print axioms ECMA.Namespaces.Project.Corresponds.invoked
+#print axioms ECMA.Namespaces.Project.Corresponds.main_returns
+#print axioms ECMA.Namespaces.Project.Corresponds.checkedAll
+#print axioms ECMA.Namespaces.Project.Corresponds.violates
+#print axioms ECMA.Namespaces.Project.Corresponds.correct
+#print axioms ECMA.Namespaces.Project.proved_all
+#print axioms ECMA.Namespaces.Project.exact_failure
+#print axioms ECMA.Namespaces.Project.Failure.refutes
+#print axioms ECMA.Namespaces.Project.program_iff
+#print axioms ECMA.Namespaces.Project.decide_pair_iff
+#print axioms ECMA.Namespaces.Project.failure_pair
+#print axioms ECMA.Namespaces.Project.Corresponds.verdicts
+#print axioms ECMA.Namespaces.Project.verdict_pair
+#print axioms ECMA.Namespaces.Project.Corresponds.verdictAt
+#print axioms ECMA.Namespaces.Project.Corresponds.correctAt
+#print axioms ECMA.Namespaces.Project.Corresponds.exposesAt
+#print axioms ECMA.Namespaces.Project.Corresponds.refutedAt
+#print axioms ECMA.Namespaces.Project.Corresponds.refutedProgram
+#print axioms ECMA.Namespaces.Project.Corresponds.satisfies
+#print axioms ECMA.Namespaces.Project.Corresponds.allProved
+#print axioms ECMA.Namespaces.Project.Corresponds.module_iff
+#print axioms ECMA.Namespaces.Project.Corresponds.full
+#print axioms ECMA.Namespaces.Project.Direct.lexical_mem
+#print axioms ECMA.Namespaces.Project.Direct.selected_mem
+#print axioms ECMA.Namespaces.Project.Direct.target_mem
+#print axioms ECMA.Namespaces.Project.Direct.destination_mem
+#print axioms ECMA.Namespaces.Project.Direct.Bound.append
+#print axioms ECMA.Namespaces.Project.Direct.Bound.cons
+#print axioms ECMA.Namespaces.Project.Direct.bound_body
+#print axioms ECMA.Namespaces.Project.Direct.dispatch_linked
+#print axioms ECMA.Namespaces.Project.Direct.argument_count
+#print axioms ECMA.Namespaces.Project.Direct.erased_result
+#print axioms ECMA.Namespaces.Project.Direct.advance_bound
+#print axioms ECMA.Namespaces.Project.Direct.erased_step
+#print axioms ECMA.Namespaces.Project.Direct.execute_eq
+#print axioms ECMA.Namespaces.Project.Direct.evaluates_iff
+#print axioms ECMA.Namespaces.Project.Direct.local_lookup
+#print axioms ECMA.Namespaces.Project.Direct.qualified
+#print axioms ECMA.Namespaces.Project.Direct.original_slot
+#print axioms ECMA.Namespaces.Project.Direct.source_contract
+#print axioms ECMA.Namespaces.Project.Direct.aligned
+#print axioms ECMA.Namespaces.Project.Direct.interpreted
+#print axioms ECMA.Namespaces.Project.Direct.fulfills_iff
+#print axioms ECMA.Namespaces.Project.Direct.replay
+#print axioms ECMA.Namespaces.Project.Direct.correct_iff
+#print axioms ECMA.Namespaces.Project.Direct.source_index
+#print axioms ECMA.Namespaces.Project.Direct.approved
+#print axioms ECMA.Namespaces.Project.Direct.refuted
+#print axioms ECMA.Namespaces.Project.Direct.program
+#print axioms ECMA.Namespaces.Project.Direct.original_publication
+#print axioms ECMA.Namespaces.Project.Direct.observe
+#print axioms ECMA.Namespaces.Project.Direct.invoked
+#print axioms ECMA.Namespaces.Project.Direct.main_returns
+#print axioms ECMA.Overloads.typeof_matches
+#print axioms ECMA.Overloads.Answer.stable
+#print axioms ECMA.Overloads.Body.stable
+#print axioms ECMA.Overloads.Script.returned_argument
+#print axioms ECMA.Overloads.Script.stable
+#print axioms ECMA.Overloads.File.wellFormed_iff
+#print axioms ECMA.Overloads.File.admits
+#print axioms ECMA.Overloads.Signature.issue_iff
+#print axioms ECMA.Overloads.Signature.stable
+#print axioms ECMA.Overloads.Signature.verdict_iff
+#print axioms ECMA.Overloads.Signature.reproduces
+#print axioms ECMA.Overloads.Signature.Reproduces.refutes
+#print axioms ECMA.Overloads.File.count_eq
+#print axioms ECMA.Overloads.File.name_at
+#print axioms ECMA.Overloads.File.verdict_at
+#print axioms ECMA.Overloads.File.verify_iff
+#print axioms ECMA.Overloads.File.implementation_valid
+#print axioms ECMA.Overloads.File.overload_valid
+#print axioms ECMA.Overloads.File.public_result
+#print axioms ECMA.Overloads.readPair_iff
+#print axioms ECMA.Overloads.Corresponds.same
+#print axioms ECMA.Overloads.Corresponds.agrees
+#print axioms ECMA.Overloads.Corresponds.admissible
+#print axioms ECMA.Overloads.Corresponds.correctAt
+#print axioms ECMA.Overloads.Corresponds.exposesAt
+#print axioms ECMA.Overloads.CounterexampleAt.replay
+#print axioms ECMA.Overloads.Corresponds.refutedAt
+#print axioms ECMA.Overloads.Corresponds.refutedProgram
+#print axioms ECMA.Overloads.Corresponds.allProved
+#print axioms ECMA.Overloads.program_iff
+#print axioms ECMA.Overloads.Corresponds.public_result
+#print axioms ECMA.JSX.exchange_eval
+#print axioms ECMA.JSX.Tree.element_value
+#print axioms ECMA.JSX.Layout.exact
+#print axioms ECMA.JSX.wellScoped_member
+#print axioms ECMA.JSX.expand_append
+#print axioms ECMA.JSX.expand_component
+#print axioms ECMA.JSX.Layout.ordered
+#print axioms ECMA.JSX.expand_ordered
+#print axioms ECMA.JSX.File.direct_compile
+#print axioms ECMA.JSX.Reader.source_checked
+#print axioms ECMA.JSX.Corresponds.checked
+#print axioms ECMA.JSX.Corresponds.component
+#print axioms ECMA.JSX.Tree.issued
+#print axioms ECMA.JSX.Forest.issued
+#print axioms ECMA.JSX.Issued.weaken
+#print axioms ECMA.JSX.Issued.expand
+#print axioms ECMA.JSX.File.issued
+#print axioms ECMA.JSX.expand_body
+#print axioms ECMA.JSX.File.component_order
+#print axioms ECMA.JSX.Contracts.Corresponds.scoped
+#print axioms ECMA.JSX.Contracts.Corresponds.component
+#print axioms ECMA.JSX.Contracts.Corresponds.directDispatch
 
 def atomName : Atom → String
   | .str => "string"

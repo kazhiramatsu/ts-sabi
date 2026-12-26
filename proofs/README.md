@@ -62,6 +62,7 @@ from starting several checks at once.
 ```sh
 target/debug/ts-verify --require-js proofs/rawTemplate.ts
 target/debug/ts-verify --jsx-contracts proofs/jsx/contracts.tsx
+target/debug/ts-verify --jsx proofs/jsx/bodyContracts.tsx
 target/debug/ts-verify --jsx --emit-js target/render.js proofs/jsx/render.tsx --emit target/render.lean
 target/debug/ts-verify --jsx --match-js target/render.js proofs/jsx/render.tsx --replay target/render.lean
 ```
@@ -78,6 +79,25 @@ For [component contracts](jsx/contracts.tsx), place a matching `_ensures`
 function after each implementation. `--jsx-contracts` checks every component,
 including unused ones, and the renderer. Both `--jsx` and `--batch` recognize
 this form automatically.
+
+## CommonJS projects and overloads
+
+```sh
+target/debug/ts-verify --commonjs --project proofs/commonjs/project/app.ts
+target/debug/ts-verify --batch --jobs 1 --project --commonjs proofs/commonjs/project/app.ts
+target/debug/ts-verify --overload proofs/overloads/route.ts
+```
+
+The [CommonJS entry](commonjs/project/app.ts) binds sibling modules with
+`import alias = require("./name.js");`. The verifier follows these imports,
+checks every implementation, contract and emitted JS module, and counts
+[amounts.ts](commonjs/project/amounts.ts) once even though two paths reach it.
+The [failing project](commonjs/project/bill.ts) exposes distinct counterexamples
+in the private dependency and the entry.
+
+For [overloads](overloads/overlap.ts), the result must belong to the declared
+return type on the entire argument domain of each applicable signature.
+The verifier checks the implementation signature separately.
 
 ## Verify a UMD library's public API
 

@@ -4,6 +4,60 @@ use super::{effects, integer, program, Feature, Proposal, Result, K};
 use std::{collections::BTreeMap, fmt::Write, path::Path};
 use tsc_syntax::{NodeArena, NodeId};
 
+pub(super) fn overload_names(a: &NodeArena, items: &[NodeId]) -> Result<Vec<String>> {
+    if items.len() < 2 {
+        return Err("expected overload declarations followed by their implementation".into());
+    }
+    let mut expected = None;
+    let mut names = Vec::with_capacity(items.len());
+    for (i, &id) in items.iter().enumerate() {
+        let f = a
+            .node(id)
+            .as_function_declaration()
+            .ok_or("expected overloads of one function")?;
+        let name = program::ident(a, f.name)?;
+        let implementation = i + 1 == items.len();
+        if expected.is_some_and(|n| n != name)
+            || !f.modifiers.is_some_and(|mods| {
+                matches!(a.node_array(mods).nodes, [id]
+                if a.node(*id).kind == K::ExportKeyword)
+            })
+            || f.asterisk_token.is_some()
+            || f.type_parameters.is_some()
+            || f.r#type.is_none()
+            || f.body.is_some() != implementation
+        {
+            return Err("expected matching exported overloads and one typed implementation".into());
+        }
+        let [param] = a
+            .node_array(f.parameters.ok_or("expected parameters")?)
+            .nodes
+        else {
+            return Err("expected one required overload parameter".into());
+        };
+        let param = a
+            .node(*param)
+            .as_parameter()
+            .ok_or("expected a parameter")?;
+        if param.r#type.is_none()
+            || param.dot_dot_dot_token.is_some()
+            || param.initializer.is_some()
+            || param.question_token.is_some()
+            || param.modifiers.is_some()
+        {
+            return Err("expected a required typed overload parameter".into());
+        }
+        program::ident(a, param.name)?;
+        expected = Some(name);
+        names.push(if implementation {
+            format!("{name}.implementation")
+        } else {
+            format!("{name}.{}", i + 1)
+        });
+    }
+    Ok(names)
+}
+
 pub(super) fn assertion_names(a: &NodeArena, items: &[NodeId]) -> Result<Vec<String>> {
     if !(1..=2).contains(&items.len()) {
         return Err("expected an assertion and an optional private predicate".into());
@@ -169,11 +223,7 @@ struct Evidence {
     detail: String,
 }
 
-fn assertion_witness(name: &str, line: &str) -> Result<Evidence> {
-    let fields = line.split_ascii_whitespace().collect::<Vec<_>>();
-    let &[helper, sample, actual, expected] = fields.as_slice() else {
-        return Err("incomplete assertion observation".into());
-    };
+fn sample_value(sample: &str) -> Result<&'static str> {
     let input = match sample {
         "emptyText" => "\"\"",
         "text" => "\"a\"",
@@ -190,6 +240,69 @@ fn assertion_witness(name: &str, line: &str) -> Result<Evidence> {
         "fn" => "() => {}",
         _ => return Err("unexpected assertion sample".into()),
     };
+    Ok(input)
+}
+
+fn overload_witness(name: &str, line: &str) -> Result<Evidence> {
+    let fields = line.split_ascii_whitespace().collect::<Vec<_>>();
+    let [sample, result @ ..] = fields.as_slice() else {
+        return Err("missing overload counterexample".into());
+    };
+    let input = sample_value(sample)?;
+    let (term, returned) = match result {
+        ["argument"] => (".argument".into(), input.into()),
+        ["zero"] => (".zero".into(), "0".into()),
+        ["one"] => (".one".into(), "1".into()),
+        ["null"] => (".null".into(), "null".into()),
+        ["undef"] => (".undef".into(), "undefined".into()),
+        ["bool", "0"] => (".bool false".into(), "false".into()),
+        ["bool", "1"] => (".bool true".into(), "true".into()),
+        ["big", n] if integer(n) => (format!(".big ({n})"), format!("{n}n")),
+        ["text", len, values @ ..]
+            if super::natural(len) && len.parse::<usize>()? == values.len() =>
+        {
+            let units = super::regexp::units(values.iter().copied())?;
+            (
+                format!(".text {units:?}"),
+                crate::proof::samples::display_text(&units),
+            )
+        }
+        _ => return Err("invalid overload result".into()),
+    };
+    Ok(Evidence {
+        term: format!("⟨.{sample}, {term}⟩"),
+        detail: format!("{name}: counterexample ({input}), returned {returned}, outside the declared result type"),
+    })
+}
+
+#[test]
+fn overload_evidence_checks_tags_arity_and_text() -> Result<()> {
+    let w = overload_witness("f.1", "fn text 1 55296")?;
+    assert_eq!(w.term, "⟨.fn, .text [55296]⟩");
+    assert!(w.detail.contains("\"\\ud800\""));
+    for bad in [
+        "",
+        "unknown null",
+        "truth text 2 0",
+        "big text 1 65536",
+        "fn bool 2",
+        "fn big -0",
+        "fn null true",
+        "text text 0 #eval",
+        "big big 01",
+        "text argument 1",
+    ] {
+        assert!(overload_witness("f.1", bad).is_err(), "{bad}");
+    }
+    Ok(())
+}
+
+fn assertion_witness(name: &str, line: &str) -> Result<Evidence> {
+    let fields = line.split_ascii_whitespace().collect::<Vec<_>>();
+    let &[helper, sample, actual, expected] = fields.as_slice() else {
+        return Err("incomplete assertion observation".into());
+    };
+    let input = sample_value(sample)?;
     let detail = match (helper, actual, expected) {
         ("true", "true", "false") | ("true", "false", "true") => {
             format!("{name}: counterexample ({input}), returned {actual}, expected {expected}")
@@ -240,11 +353,16 @@ pub(super) fn verify(
     let (reader, inputs) = feature.reader();
     let prefix = feature.label();
     let (expression, observation) = match feature {
+        Feature::Overload => ("[o.input.label, o.returned.tokens]", "Witness"),
         Feature::Asserts => (
             "[toString o.inGuard, o.sample.label, toString o.actual, toString o.expected]",
             "Observation",
         ),
-        Feature::Namespace | Feature::CommonJs | Feature::JsxContracts | Feature::Umd => (
+        Feature::Namespace
+        | Feature::CommonJs
+        | Feature::CommonJsProject
+        | Feature::JsxContracts
+        | Feature::Umd => (
             "[toString o.returned, toString o.wanted] ++ o.inputs.map toString",
             "Witness",
         ),
@@ -296,10 +414,13 @@ theorem {prefix}_proved_{i} : {ns}.CorrectAt {inputs} {prefix}_file {i} :=
             messages.push(format!("{name}: proved for all inputs"));
         } else {
             let bad = match feature {
+                Feature::Overload => overload_witness(name, answer)?,
                 Feature::Asserts => assertion_witness(name, answer)?,
-                Feature::Namespace | Feature::CommonJs | Feature::JsxContracts | Feature::Umd => {
-                    namespace_witness(name, answer)?
-                }
+                Feature::Namespace
+                | Feature::CommonJs
+                | Feature::CommonJsProject
+                | Feature::JsxContracts
+                | Feature::Umd => namespace_witness(name, answer)?,
                 _ => return Err("unexpected group verdict".into()),
             };
             writeln!(
@@ -362,6 +483,66 @@ theorem {prefix}_program : ¬ {ns}.ProgramCorrect {inputs} :=
 theorem {prefix}_program : {ns}.ProgramCorrect {inputs} :=
   {prefix}_pair.allProved (by rw [{prefix}_results]; rfl)"
         )?;
+    }
+    if feature == Feature::JsxContracts {
+        writeln!(
+            code,
+            "theorem {prefix}_order (x : Int) :
+    ({ns}.readTS sourceText).map (fun p => p.renderer.events ECMA.JSX.attributes x) =
+    ({ns}.readJS emittedText).map (fun p => p.renderer.events ECMA.JSX.properties x) :=
+  {prefix}_pair.order x"
+        )?;
+        audits.push(format!("{prefix}_order"));
+    }
+    if feature == Feature::CommonJsProject {
+        // The direct machine retains module-local bodies and looks up
+        // requires on each call. Link the verdict back to that machine.
+        let (neg, proof) = if first_bad.is_some() {
+            (
+                "¬ ",
+                format!("fun h => {prefix}_program (({ns}.Direct.program {prefix}_pair).mpr h)"),
+            )
+        } else {
+            (
+                "",
+                format!("({ns}.Direct.program {prefix}_pair).mp {prefix}_program"),
+            )
+        };
+        writeln!(
+            code,
+            "theorem {prefix}_direct : {neg}{ns}.Direct.Correct {prefix}_file.chunks := {proof}"
+        )?;
+        audits.push(format!("{prefix}_direct"));
+        for (i, evidence) in observations.iter().enumerate() {
+            let (lemma, origin, claim) = if evidence == "none" {
+                (
+                    "approved",
+                    "proved",
+                    format!(
+                        "{prefix}_file.names[{i}]? = some (m.key ++ [46] ++ e.qualified) ∧
+      {ns}.Direct.Fulfills {prefix}_file.chunks m e"
+                    ),
+                )
+            } else {
+                (
+                    "refuted",
+                    "output",
+                    format!(
+                        "{prefix}_file.names[{i}]? = some {prefix}_example_{i}.name ∧
+      {ns}.Direct.Replays {prefix}_file.chunks m e {prefix}_example_{i} ∧
+      ¬ {ns}.Direct.Fulfills {prefix}_file.chunks m e"
+                    ),
+                )
+            };
+            writeln!(
+                code,
+                "theorem {prefix}_original_{i} :
+    ∃ m e, ({ns}.Direct.bodies {prefix}_file.chunks)[{i}]? = some (m,e) ∧
+      {claim} :=
+  {ns}.Direct.{lemma} {prefix}_{origin}_{i}"
+            )?;
+            audits.push(format!("{prefix}_original_{i}"));
+        }
     }
     effects::certify(work, code, &audits, messages, failures)
 }

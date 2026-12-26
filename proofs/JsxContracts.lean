@@ -130,14 +130,12 @@ theorem program_iff (parsed : readPair ts js = some f) :
   obtain ⟨j,at_j⟩ := List.mem_iff_getElem?.mp mem
   exact False.elim (h.refutedProgram at_j program)
 
--- In particular each component call in the actual rendering trace
--- satisfies the separately checked postcondition on its *own* argument.
-theorem Corresponds.dispatch (h : Corresponds ts js f)
-    (ok : f.verdicts.all Option.isNone = true) {x arg result : Int} {fn : Component}
-    (called : Step.component fn arg result ∈ f.renderer.root.events attributes x) :
+private theorem Corresponds.observed (h : Corresponds ts js f)
+    (ok : f.verdicts.all Option.isNone = true) {arg result : Int} {fn : Component}
+    {events : List Step} (issued : Issued f.renderer.components events)
+    (called : Step.component fn arg result ∈ events) :
     ∃ c ∈ f.privateChecks, c.fn = fn ∧ result = c.expected.eval 0 arg := by
-  obtain ⟨coverage,_,_,bound,_,_⟩ := h.2.2
-  have issued := f.renderer.root.issued attributes x bound
+  have coverage := h.2.2.1
   have ⟨mem,run⟩ : fn ∈ f.renderer.components ∧ result = fn.invoke arg := issued _ called
   rw [← coverage] at mem
   obtain ⟨c,decl,rfl⟩ := List.mem_map.mp mem
@@ -145,9 +143,31 @@ theorem Corresponds.dispatch (h : Corresponds ts js f)
     List.mem_append_left _ (List.mem_map_of_mem decl)
   exact ⟨c,decl,rfl,run.trans ((Task.component c).proves (allChecked ok listed) arg)⟩
 
+-- In particular each component call in the actual rendering trace
+-- satisfies the separately checked postcondition on its *own* argument.
+theorem Corresponds.dispatch (h : Corresponds ts js f)
+    (ok : f.verdicts.all Option.isNone = true) {x arg result : Int} {fn : Component}
+    (called : Step.component fn arg result ∈ f.renderer.events attributes x) :
+    ∃ c ∈ f.privateChecks, c.fn = fn ∧ result = c.expected.eval 0 arg := by
+  have bound := h.2.2.2.2.2.1
+  exact h.observed ok (JSX.File.issued f.renderer x h.scoped bound) called
+
+-- Dispatch originating at a private entry must also match its contract
+-- even if that entry is unreachable from the exported renderer.
+theorem Corresponds.directDispatch (h : Corresponds ts js f)
+    (ok : f.verdicts.all Option.isNone = true) {entry : Component} (mem : entry ∈ f.renderer.components)
+    {x arg result : Int} {fn : Component}
+    (called : Step.component fn arg result ∈ f.renderer.componentEvents attributes entry x) :
+    ∃ c ∈ f.privateChecks, c.fn = fn ∧ result = c.expected.eval 0 arg := by
+  have root : Issued f.renderer.components [.component entry x (entry.invoke x)] := by
+    intro e here
+    rw [List.mem_singleton.mp here]
+    exact ⟨mem,rfl⟩
+  exact h.observed ok (root.expand (List.Subset.refl _) h.scoped) called
+
 theorem Corresponds.dispatchJS (h : Corresponds ts js f)
     (ok : f.verdicts.all Option.isNone = true) {x arg result : Int} {fn : Component}
-    (called : Step.component fn arg result ∈ f.lowered.renderer.root.events properties x) :
+    (called : Step.component fn arg result ∈ f.lowered.renderer.events properties x) :
     ∃ c ∈ f.privateChecks, c.fn = fn ∧ result = c.expected.eval 0 arg := by
   apply h.dispatch ok (x := x)
   rw [JSX.File.order]

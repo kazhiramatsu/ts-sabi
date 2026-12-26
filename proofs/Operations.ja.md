@@ -99,6 +99,8 @@ v=target/release/ts-verify
 | `--jsx` [render.tsx](jsx/render.tsx)、[unicode.tsx](jsx/unicode.tsx)、[broken.tsx](jsx/broken.tsx) | `.tsx` を `--jsx react --jsxFactory h --jsxFragmentFactory Fragment` で変換します。固定の純粋な `h`、新しいオブジェクトのデータ属性、子の値、フラグメントを扱い、[評価順](JsxOrder.lean) と戻り値を検証します。[JSX のテキスト](JsxText.lean) は文字参照を解釈してから UTF-16 コード単位で数えます。[属性の有無](jsx/presence.tsx) と空オブジェクトの展開の違いや、[ローカルの関数コンポーネント](jsx/nested.tsx) が集計結果を変換する場合も検証します。[メンバー式と型引数](jsx/member.tsx)、[省略属性](jsx/flags.tsx)、[JSX 式を属性に指定した例](jsx/attribute.tsx) もあります。外部の React ランタイムや DOM は対象外です。 |
 | `--jsx-contracts` [contracts.tsx](jsx/contracts.tsx)、[contractsMixed.tsx](jsx/contractsMixed.tsx)、[contractsUnusedBroken.tsx](jsx/contractsUnusedBroken.tsx) | 各コンポーネントと描画関数の直後に `_ensures` を置きます。引数はファクトリが作る新しい `{ value: bigint }` で、反例にはその `value` を表示します。[アフィン式の証明](JsxContracts.lean) で全入力についての等式を確認し、実際の全呼び出しも仕様を満たすことを示します。 |
 | `--umd` [toolkit.ts](umd/toolkit.ts) [toolkit.d.ts](umd/toolkit.d.ts)、[equals.d.ts](umd/equals.d.ts)、[fault.ts](umd/fault.ts) | `export as namespace` と関数宣言または `export =` に対応します。[UMD モデル](UMDModel.lean) は固定の即時実行関数を読み、CommonJS、AMD、グローバルの順に分岐を調べます。ローダーの判定値が安定し、公開先に書き込めて、AMD の登録と取得にフックがないと仮定します。 |
+| `--commonjs --project` [app.ts](commonjs/project/app.ts)、[bill.ts](commonjs/project/bill.ts) | 入口からたどれる同一ディレクトリの閉じた非循環グラフを調べます。各モジュールの最終文は `export =`。出力の `require` と公開パスを照合し、[直接実行](NamespaceProjectDirect.lean) でも元の本体と仕様を確認します。 |
+| `--overload` [route.ts](overloads/route.ts)、[overlap.ts](overloads/overlap.ts)、[fault.ts](overloads/fault.ts) | 単項の公開関数で、1 個以上のシグネチャと最後の実装全てに引数型と結果型を書きます。プリミティブとオブジェクトの和・交差、`typeof`、真偽値、null 判定を扱います。[全入力への拡張](Overload.lean) を証明し、違反時は両方の実行で同じ反例を確認します。 |
 | `--commonjs` [money.ts](commonjs/money.ts)、[member.ts](commonjs/member.ts)、[hiddenFault.ts](commonjs/hiddenFault.ts) | `export =` が指す関数または名前空間と出力 JS の `module.exports` を照合します。公開経路と引数の個数を検査し、選ばれなかった関数や非公開関数にも独立の仕様を要求します。 |
 | `--namespace` [nested.ts](namespace/nested.ts)、[classMerge.ts](namespace/classMerge.ts)、[manyFaults.ts](namespace/manyFaults.ts) | 同じスコープにある `_ensures` と全 `bigint` 関数を照合します。非公開関数、入れ子、宣言のマージ、クラスの静的メソッドを含め、完全修飾名ごとに証明と反証を報告します。 |
 | `--asserts` [assertObject.ts](objects/assertObject.ts)、[assertTruthy.ts](objects/assertTruthy.ts)、[assertBothFault.ts](objects/assertBothFault.ts) | 正常復帰する全入力で `asserts x` または `asserts x is T` を確認します。非公開の型ガード `x is T` があれば、型と判定の両方向の一致を独立に検証します。 |
@@ -124,6 +126,10 @@ v=target/release/ts-verify
 | `--async` [recover.ts](async/recover.ts) | 1 個の `bigint` 引数を取る `async` 関数が、実装した `await` と `try/catch/finally` の規則で有限回のジョブ処理後に `bigint` で履行され、`_ensures` が真になります。 |
 | `--async-chain` [returnAwait.ts](async/returnAwait.ts) | `return await` では拒否が `catch` に入り、負数の入力でも仕様が成立します。[同じ Promise を直接返す例](async/returnBare.ts) の入力 `-1n` は `1n` を理由に拒否されます。ジョブの順序と `finally` も検証します。 |
 | `--promise` [then.ts](async/then.ts) と [finally.ts](async/finally.ts) | `Promise.resolve` または `Promise.reject` から有限の `then`、`catch`、`finally` をつなぎ、履行値と仕様を検査します。引数を捕捉する算術式、条件分岐、例外に対応します。 |
+
+[JSX を返すコンポーネント](jsx/bodyContracts.tsx) は、それ以前に宣言したコンポーネントを呼び出せます。[呼び出し順の証明](JsxComponents.lean) はレンダラーに加え、関数本体に現れる子要素やファクトリの完了順も扱います。
+
+`--commonjs --project` と `--commonjs-project` は同じ動作です。入口の前に `--emit-js-dir 新規ディレクトリ` または `--match-js-dir 既存ディレクトリ` を指定できます。[依存順](NamespaceProjectGraph.lean) は依存先の初期化が完了してから利用する場合に限定します。循環、ローダーフック、外部パッケージは対象外です。
 
 [名前空間の読み取り](NamespaceRead.lean) は TS のスコープと出力 JS の初期化処理を照合します。各関数の本体は `bigint` のリテラル、加減乗算、検証対象の関数呼び出しからなる多項式を返し、仕様は戻り値が別の多項式と等しいことを要求します。[判定器](NamespacePolynomial.lean) は、差の多項式の各変数の次数から格子点を選びます。全格子点で差がゼロなら、任意の整数入力でもゼロになることを証明しています。1 関数で格子点が 4,096 個、または格子点数と式のノード数の積が 65,536 を超えると検証を拒否します。入力値の大きさに探索上の上限はありません。[privateFault.ts](namespace/privateFault.ts) は `main()` が正しく、非公開関数に違反があります。
 

@@ -36,8 +36,8 @@ private def describe : Step → String
 
 private def row (f : File) (x : Int) : Option String := do
   let evaluated := f.execute x
-  let events := f.root.events attributes x
-  _root_.guard (events == f.lowered.root.events properties x &&
+  let events := f.events attributes x
+  _root_.guard (events == f.lowered.events properties x &&
     evaluated == f.lowered.execute x && evaluated.calls == events.filterMap Step.called)
   let .big answer := evaluated.value | none
   _root_.guard (answer == (f.observe x).result)

@@ -23,6 +23,44 @@ mod sparse;
 mod umd;
 pub(crate) use umd::Declaration;
 
+pub(crate) fn commonjs_names(
+    a: &tsc_syntax::NodeArena,
+    items: &[tsc_syntax::NodeId],
+) -> Result<Vec<String>> {
+    group::namespace_names(a, items, true)
+}
+
+pub(crate) fn verify_commonjs(
+    work: &Path,
+    input: &crate::project::CommonJs,
+    outputs: &[crate::project::output::Output],
+    format: Model,
+) -> Result<effects::Report> {
+    let feature = Feature::CommonJsProject;
+    if outputs.len() != input.modules.len()
+        || outputs
+            .iter()
+            .zip(&input.modules)
+            .any(|(js, ts)| js.name != ts.name)
+    {
+        return Err("CommonJS emission inventory differs from source".into());
+    }
+    let mut code = library::operation(format, feature.model())?;
+    let mut source = String::new();
+    let mut emitted = String::new();
+    for (i, (ts, js)) in input.modules.iter().zip(outputs).enumerate() {
+        encode_text(&mut code, &format!("moduleSource_{i}"), &ts.text)?;
+        encode_text(&mut code, &format!("moduleEmission_{i}"), &js.text)?;
+        let name: Vec<u32> = ts.name.chars().map(u32::from).collect();
+        writeln!(source, "  ({name:?}, moduleSource_{i}),")?;
+        writeln!(emitted, "  ({name:?}, moduleEmission_{i}),")?;
+    }
+    let ns = feature.scope();
+    writeln!(code, "def sourceText : {ns}.Sources := [\n{source}]")?;
+    writeln!(code, "def emittedText : {ns}.Sources := [\n{emitted}]")?;
+    group::verify(feature, work, code, &input.names)
+}
+
 pub(crate) struct Texts<'a> {
     pub source: &'a str,
     pub js: &'a str,
@@ -221,7 +259,7 @@ impl Feature {
 
     pub(crate) fn target(self) -> crate::ModuleTarget {
         match self {
-            Self::CommonJs => crate::ModuleTarget::CommonJs,
+            Self::CommonJs | Self::CommonJsProject => crate::ModuleTarget::CommonJs,
             Self::Umd => crate::ModuleTarget::Script,
             _ => crate::ModuleTarget::Es,
         }
@@ -278,7 +316,12 @@ impl Feature {
         encode_text(&mut code, "emittedText", js)?;
         if matches!(
             self,
-            Self::Namespace | Self::CommonJs | Self::Asserts | Self::JsxContracts | Self::Umd
+            Self::Namespace
+                | Self::CommonJs
+                | Self::Overload
+                | Self::Asserts
+                | Self::JsxContracts
+                | Self::Umd
         ) {
             return group::verify(self, work, code, &exports);
         }

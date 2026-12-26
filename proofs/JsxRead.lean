@@ -1,4 +1,4 @@
-import JsxPrelude
+import JsxBodyRead
 
 /- Pairs a private JSX factory in the TSX and emitted JS with one
    exported renderer and its affine contract. Intrinsics have lower-case
@@ -13,8 +13,16 @@ open Source
 
 namespace Reader
 
-private def term (x : Ident) (fuel : Nat) (es : List Item) :=
-  Objects.Locals.Reader.term fuel (some x) es
+private inductive Input where
+  | argument (name : Ident)
+  | property (parameter : Ident)
+
+private def term (x : Input) (fuel : Nat) (es : List Item) : Option Formula := do
+  match x with
+  | .argument name => Objects.Locals.Reader.term fuel (some name) es
+  | .property p =>
+    let e ← Objects.Locals.Reader.scalar fuel es
+    return exchange (← Objects.Locals.Reader.arithmetic {target := some p} e)
 
 private def lowerName (n : Ident) : Bool :=
   n.head?.any (fun c => 97 ≤ c && c ≤ 122) &&
@@ -26,7 +34,7 @@ private def intrinsic (tag : Ident) : Bool :=
   | [ns, s] => lowerName ns && lowerName s
   | _ => false
 
-private def assigned (x : Ident) (fuel : Nat) (flag : Bool) (key : Ident)
+private def assigned (x : Input) (fuel : Nat) (flag : Bool) (key : Ident)
     (expr : List Item) : Option (Field Formula) := do
   if flag && key == letters "active" then
     let [.word b] := expr | none
@@ -35,14 +43,14 @@ private def assigned (x : Ident) (fuel : Nat) (flag : Bool) (key : Ident)
   _root_.guard (key == letters "value")
   return .value (← term x fuel expr)
 
-private def property (x : Ident) (fuel : Nat) (flag : Bool) : List Item → Option (Field Formula)
+private def property (x : Input) (fuel : Nat) (flag : Bool) : List Item → Option (Field Formula)
   | .word key :: .punct 58 :: expr => assigned x fuel flag key expr
   | [.quoted key, .punct 58, .quoted s] => do
     _root_.guard (key == letters "xml:lang")
     return .language (← Source.decode s)
   | _ => none
 
-private def fields (x : Ident) (fuel : Nat) (flag : Bool) (raw : List Item) : Option (List (Field Formula)) :=
+private def fields (x : Input) (fuel : Nat) (flag : Bool) (raw : List Item) : Option (List (Field Formula)) :=
   if raw.isEmpty then some [] else (raw.splitOnP (Item.atCode 44)).mapM (property x fuel flag)
 
 private def unique (fs : List (Field Formula)) : Bool :=
@@ -52,7 +60,7 @@ private def unique (fs : List (Field Formula)) : Bool :=
     | .active _ => 2)
   indices.eraseDups.length == fs.length
 
-private def attrs (flag : Bool) (x : Ident) (fuel : Nat) : List Item → Option Attributes
+private def attrs (flag : Bool) (x : Input) (fuel : Nat) : List Item → Option Attributes
   | [] => some []
   | .word name :: .punct 61 :: .group 123 expr :: rest => do
     return .direct (← assigned x fuel flag name expr) :: (← attrs flag x fuel rest)
@@ -85,7 +93,7 @@ private def openTag (ctx : Context) (s : List Nat) : Option (Tag × List Nat) :=
     return (← ctx.component n true typed, tail)
   | _ => none
 
-private def attributesOf (ctx : Context) (x : Ident) (s : List Nat) : Option Attributes := do
+private def attributesOf (ctx : Context) (x : Input) (s : List Nat) : Option Attributes := do
   let as ← attrs ctx.factory.hasFlag x (s.length + 1) (← items s)
   _root_.guard (unique (as.filterMap fun a => match a with
     | .direct p => some p
@@ -99,12 +107,12 @@ private def closeTag (t : Tag) (s : List Nat) : Bool :=
   | .component f => s == f.name
   | .member f => s == letters "UI." ++ f.name
 
-private def scalarChild (x : Ident) (fuel : Nat) (raw : List Item) : Option (Tree α) := do
+private def scalarChild (x : Input) (fuel : Nat) (raw : List Item) : Option (Tree α) := do
   if let [.quoted value] := raw then
     return .text (← Source.decode value)
   return .expr (← term x fuel raw)
 
-private def dense (x : Ident) (fuel : Nat) (raw : List Item) : Option (Forest α) := do
+private def dense (x : Input) (fuel : Nat) (raw : List Item) : Option (Forest α) := do
   if raw.isEmpty then return .nil
   let values ← (raw.splitOnP (Item.atCode 44)).mapM (scalarChild (α := α) x fuel)
   return values.foldr Forest.cons .nil
@@ -159,7 +167,7 @@ private def comment (s : List Nat) : Option (List Nat) := do
   return more
 
 mutual
-  private def element (ctx : Context) (x : Ident) : Nat → List Nat → Option (Tree Attributes × List Nat)
+  private def element (ctx : Context) (x : Input) : Nat → List Nat → Option (Tree Attributes × List Nat)
     | 0, _ => none
     | fuel + 1, 60 :: rest => do
       if let 62 :: tail := rest then
@@ -185,7 +193,7 @@ mutual
       let (cs, more) ← children ctx x fuel tag tail
       return (.node tag as cs, more)
     | _, _ => none
-  private def children (ctx : Context) (x : Ident) : Nat → Tag → List Nat → Option (Forest Attributes × List Nat)
+  private def children (ctx : Context) (x : Input) : Nat → Tag → List Nat → Option (Forest Attributes × List Nat)
     | 0, _, _ => none
     | _ + 1, t, 60 :: 47 :: rest => do
       let (name, 62 :: tail) := rest.span (· != 62) | none
@@ -231,9 +239,9 @@ private def placeholder : Nat → List Item → Bool
 private def render (ctx : Context) (e : Objects.Locals.Reader.Entry)
     (x : Ident) (empty : α) : Tree α → Option (Render α)
   | .node tag p cs =>
-    some ⟨e.name, x, ctx.components, ctx.members, tag, p, none, cs, e.post⟩
+    some ⟨e.name, x, ctx.components, ctx.members, tag, p, none, cs, e.post, []⟩
   | .nested tag arg cs =>
-    some ⟨e.name, x, ctx.components, ctx.members, tag, empty, some arg, cs, e.post⟩
+    some ⟨e.name, x, ctx.components, ctx.members, tag, empty, some arg, cs, e.post, []⟩
   | _ => none
 
 def sourceBody (ctx : Context) (body : List Nat) : Option File := do
@@ -241,7 +249,7 @@ def sourceBody (ctx : Context) (body : List Nat) : Option File := do
   -- A semicolon may terminate a character reference inside the JSX.
   -- Consume the element before checking the statement terminator.
   let .word _ :: .word _ :: .word _ :: .punct 40 :: .word binder :: _ ← lex head | none
-  let (tree, suffix) ← element ctx binder (rest.length + 1) rest
+  let (tree, suffix) ← element ctx (.argument binder) (rest.length + 1) rest
   -- Group the signature and contract independently. Preserve the
   -- newline-sensitive return production in the masked body.
   let (e, x) ← entry ctx true (head ++ letters " __jsx" ++ suffix)
@@ -259,7 +267,7 @@ private def jsTag (ctx : Context) : List Item → Option Tag
     return ⟨ctx.factory,.intrinsic name⟩
   | _ => none
 
-private def argument (ctx : Context) (x : Ident) (fuel : Nat) : Item → Option Argument
+private def argument (ctx : Context) (x : Input) (fuel : Nat) : Item → Option Argument
   | .word k => if k == letters "null" then some none else none
   | .group 123 members => do return some (← fields x fuel ctx.factory.hasFlag members)
   | _ => none
@@ -270,7 +278,7 @@ private def factoryCall : Nat → List Item → Bool
   | _, _ => false
 
 mutual
-  private def expression (ctx : Context) (x : Ident) : Nat → List Item → Option (Tree Argument)
+  private def expression (ctx : Context) (x : Input) : Nat → List Item → Option (Tree Argument)
     | 0, _ => none
     | fuel + 1, [.group 40 inner] => expression ctx x fuel inner
     | fuel + 1, [.word name, .group 40 args] => do
@@ -285,7 +293,7 @@ mutual
     | _ + 1, [.quoted s] => do
       return .text (← Source.decode s)
     | fuel + 1, raw => do return .expr (← term x fuel raw)
-  private def arguments (ctx : Context) (x : Ident) : Nat → List (List Item) → Option (Forest Argument)
+  private def arguments (ctx : Context) (x : Input) : Nat → List (List Item) → Option (Forest Argument)
     | 0, _ => none
     | _ + 1, [] => some .nil
     | fuel + 1, [.punct 46, .punct 46, .punct 46, .group 91 ds] :: rest => do
@@ -296,15 +304,58 @@ end
 
 def emissionBody (ctx : Context) (body : List Nat) : Option Emitted := do
   let (e, x) ← entry ctx false body
-  render ctx e x none (← expression ctx x body.length (← returned e.code))
+  render ctx e x none (← expression ctx (.argument x) body.length (← returned e.code))
+
+private def parens : Nat → List Nat → Option (List Nat)
+  | 0, rest => some rest
+  | n+1, rest => do
+    let 41 :: tail := rest.dropWhile space | none
+    parens n tail
+
+private def sourceComponent : ReadBody Attributes := fun ctx p raw => do
+  let (depth,expr) := openings 0 raw
+  if expr.head? == some 60 then
+    let (t,tail) ← element ctx (.property p) (raw.length+1) expr
+    return (t, ← parens depth tail)
+  let (es,tail) := raw.span (· != 59)
+  return (.expr (← term (.property p) raw.length (← items es)),tail)
+
+private def emittedComponent : ReadBody Argument := fun ctx p raw => do
+  let (es,tail) ← before 59 0 false [] raw
+  let t ← expression ctx (.property p) (es.length+1) (← items es)
+  match t with
+  | .text _ => none
+  | _ => return (t,59 :: tail)
+
+def sourceWith (next : Following β) (text : List Nat) : Option (File × List β) := do
+  let block ← withBodies true Tree.lowered sourceComponent next text
+  let f ← sourceBody block.context block.exported
+  if wellScoped f.components block.layouts then
+    some ({f with layouts := block.layouts}, block.checks)
+  else none
+
+def emissionWith (next : Following β) (text : List Nat) : Option (Emitted × List β) := do
+  let block ← withBodies false id emittedComponent next text
+  let g ← emissionBody block.context block.exported
+  return ({g with layouts := block.layouts}, block.checks)
+
+theorem source_checked {next : Following β} {text : List Nat} {f : File} {checks : List β}
+    (ok : sourceWith next text = some (f, checks)) : wellScoped f.components f.layouts = true := by
+  unfold sourceWith at ok
+  obtain ⟨block,_,rest⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨r,_,checked⟩ := Option.bind_eq_some_iff.mp rest
+  split at checked
+  · cases checked
+    assumption
+  contradiction
 
 def source (text : List Nat) : Option File := do
-  let (ctx, body) ← afterFactory true text
-  sourceBody ctx body
+  let (f,_) ← sourceWith (fun _ _ tail => some ((),tail)) text
+  return f
 
 def emission (text : List Nat) : Option Emitted := do
-  let (ctx, body) ← afterFactory false text
-  emissionBody ctx body
+  let (g,_) ← emissionWith (fun _ _ tail => some ((),tail)) text
+  return g
 
 end Reader
 
@@ -348,6 +399,11 @@ theorem readPair_iff : readPair ts js = some f ↔ Corresponds ts js f := by
     contradiction
   · intro pair
     simp [readPair, pair.1, pair.2]
+
+theorem Corresponds.checked (pair : Corresponds ts js f) : wellScoped f.components f.layouts = true := by
+  obtain ⟨⟨_,checks⟩,decoded,found⟩ := Option.bind_eq_some_iff.mp pair.1
+  cases found
+  exact Reader.source_checked decoded
 
 theorem Corresponds.execution (pair : Corresponds ts js f) (x : Int) :
     executeTS ts x = executeJS js x := by

@@ -82,17 +82,18 @@ private def assemble (render : Render α) (checks : List Check) : Option (Module
   return ⟨render, checks, wanted⟩
 
 def readTS (ts : List Nat) : Option File := do
-  let (ctx, checks, body) ← JSX.Reader.afterFactoryWith true (assertion true) ts
-  assemble (← JSX.Reader.sourceBody ctx body) checks
+  let (renderer, checks) ← JSX.Reader.sourceWith (assertion true) ts
+  assemble renderer checks
 
 def readJS (js : List Nat) : Option Emitted := do
-  let (ctx, checks, body) ← JSX.Reader.afterFactoryWith false (assertion false) js
-  assemble (← JSX.Reader.emissionBody ctx body) checks
+  let (renderer, checks) ← JSX.Reader.emissionWith (assertion false) js
+  assemble renderer checks
 
 def File.Valid (f : File) : Prop :=
   f.privateChecks.map Check.fn = f.renderer.components ∧
   f.privateChecks ≠ [] ∧ f.names.Nodup ∧
   f.renderer.root.bound f.renderer.components = true ∧
+  wellScoped f.renderer.components f.renderer.layouts = true ∧
   f.renderer.clauses = [.equal (.sub .value f.expected)] ∧ independent f.expected = true
 
 instance (f : File) : Decidable f.Valid := by
@@ -130,18 +131,28 @@ theorem Corresponds.coverage (h : Corresponds ts js f) :
 
 theorem Corresponds.assertion (h : Corresponds ts js f) (x v : Int) :
     JSX.File.holds f.renderer ⟨x,v⟩ = true ↔ v = f.expected.eval x 0 := by
-  obtain ⟨_,_,_,_,clauses,ok⟩ := h.2.2
+  obtain ⟨_,_,_,_,_,clauses,ok⟩ := h.2.2
   simp [JSX.File.holds, clauses, Objects.Locals.Clause.eval, Objects.Locals.Expr.eval,
     independent_eval f.expected ok x v, Int.sub_eq_zero]
 
+theorem Corresponds.scoped (h : Corresponds ts js f) :
+    wellScoped f.renderer.components f.renderer.layouts = true := h.2.2.2.2.2.2.1
+
+theorem Corresponds.component (h : Corresponds ts js f)
+    {b : Layout Attributes} (mem : b ∈ f.renderer.layouts) (x : Int) :
+    (b.root.run attributes x).value = .big (b.fn.invoke x) ∧
+      (b.lowered.root.run properties x).value = .big (b.fn.invoke x) := by
+  obtain ⟨_,_,ok⟩ := wellScoped_member h.scoped mem
+  exact Layout.exact ok x
+
 theorem Corresponds.order (h : Corresponds ts js f) (x : Int) :
-    (readTS ts).map (fun p => p.renderer.root.events attributes x) =
-    (readJS js).map (fun p => p.renderer.root.events properties x) := by
+    (readTS ts).map (fun p => p.renderer.events attributes x) =
+    (readJS js).map (fun p => p.renderer.events properties x) := by
   simp [h.1, h.2.1, File.lowered, JSX.File.order]
 
 def Task.invoke (run : Int → α → Writes) (r : Render α) (x : Int) : Task → Evaluation
-  | .component c => ⟨.big (c.fn.invoke x), []⟩
-  | .renderer .. => r.root.run run x
+  | .component c => r.direct run c.fn x
+  | .renderer .. => r.evaluate run x
 
 def Module.invoke (m : Module α) (run : Int → α → Writes) (i : Nat) (x : Int) :=
   m.tasks[i]?.map (Task.invoke run m.renderer x)
@@ -175,7 +186,7 @@ def Task.wanted (x : Int) : Task → Int
 private theorem Task.same (f : File) (q : Task) (x : Int) :
     q.invoke attributes f.renderer x = q.invoke properties f.lowered.renderer x := by
   cases q with
-  | component => rfl
+  | component c => exact JSX.File.direct_compile f.renderer c.fn x
   | renderer => exact JSX.File.compile f.renderer x
 
 private theorem Task.returned (f : File) (q : Task) (x : Int) :

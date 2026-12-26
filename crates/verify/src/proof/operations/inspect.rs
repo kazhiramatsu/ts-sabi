@@ -158,6 +158,9 @@ impl Feature {
         if self == Self::Umd {
             return super::umd::names(arena, items);
         }
+        if self == Self::Overload {
+            return super::group::overload_names(arena, items);
+        }
         if self == Self::Asserts {
             return super::group::assertion_names(arena, items);
         }

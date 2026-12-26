@@ -132,6 +132,26 @@ private def policy (typed : Bool) (raw : List Token) : Option (Factory × List T
   | [w, missing] => return (.nullable w missing dispatch, rest)
   | _ => none
 
+-- Delimit the candidate prelude without lexing following TSX as JS.
+-- Accept it only if the complete template, including the fragment
+-- declaration, passes the same token-level checks as a scalar module.
+private def beforeBodies (acc : List Nat) : List Nat → Option (List Nat × List Nat)
+  | [] => none
+  | c :: cs => do
+    if c == 70 && cs.take 7 == letters "ragment" then
+      let (endOfDecl,59 :: tail) := cs.span (· != 59) | none
+      return (acc.reverse ++ c :: endOfDecl ++ [59],tail)
+    beforeBodies (c :: acc) cs
+
+def dispatchPrelude (typed : Bool) (text : List Nat) : Option (Factory × List Nat) := do
+  if let some rest := skipPrefix (letters (prelude typed true true "2n" "1n")) text then
+    return (.nullable 2 1 true,rest)
+  let (head,rest) ← beforeBodies [] text
+  _root_.guard (clean 0 false false head)
+  let (factory,[]) ← policy typed (← lex head) | none
+  _root_.guard factory.dispatch
+  return (factory,rest)
+
 def componentParam (typed generic : Bool) : List Item → Option Ident
   | [.word p] => if typed then none else some p
   | [.word p, .punct 58, .group 123 [.word key, .punct 58, .word kind]] => do
@@ -154,7 +174,18 @@ private def typeParameter (typed : Bool) : List Item → Option (Bool × List It
 abbrev Following (α : Type) :=
   Nat → Component → List Item → Option (α × List Item)
 
-private def declarations (typed : Bool) (factory : Factory) (next : Following α) :
+def componentHeader (typed : Bool) (raw : List Item) :
+    Option (Ident × Ident × Bool × List Item) := do
+  let .word kw :: .word name :: params := raw | none
+  _root_.guard (kw == letters "function" && permitted name &&
+    Effect.Reader.binding name && name.head?.any (fun c => 65 ≤ c && c ≤ 90))
+  let (generic, .group 40 args :: rest) ← typeParameter typed params | none
+  let p ← componentParam typed generic args
+  _root_.guard (permitted p && Effect.Reader.binding p && name != p)
+  let body ← Objects.Locals.Reader.annotation typed "bigint" rest
+  return (name,p,generic,body)
+
+def declarations (typed : Bool) (factory : Factory) (next : Following α) :
     Nat → List Item → Option (Context × List α)
   | _, [] => some (⟨factory,[],[],[]⟩, [])
   | _, [.word kw, .word obj, .punct 61, .group 123 members, .punct 59] => do
@@ -163,12 +194,8 @@ private def declarations (typed : Bool) (factory : Factory) (next : Following α
     _root_.guard (keys.eraseDups.length == keys.length)
     return (⟨factory,[],keys,[]⟩, [])
   | fuel + 1, .word kw :: .word name :: params => do
-    _root_.guard (kw == letters "function" && permitted name &&
-      Effect.Reader.binding name && name.head?.any (fun c => 65 ≤ c && c ≤ 90))
-    let (generic, .group 40 args :: rest) ← typeParameter typed params | none
-    let p ← componentParam typed generic args
-    _root_.guard (permitted p && Effect.Reader.binding p && name != p)
-    let .group 123 (.word ret :: terms) :: tail ← Objects.Locals.Reader.annotation typed "bigint" rest | none
+    let (name,p,generic,.group 123 (.word ret :: terms) :: tail) ←
+      componentHeader typed (.word kw :: .word name :: params) | none
     _root_.guard (ret == letters "return")
     let (expr, [.punct 59]) ← Scalar.parse fuel 1 terms | none
     let body ← Objects.Locals.Reader.arithmetic {target := some p} expr

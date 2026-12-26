@@ -1,10 +1,8 @@
 //! Preserve the import graph in the emitted ES modules. Syntax checks
 //! operate on private snapshots and never load or execute a module.
 use super::{import, Module, Project};
-use crate::{output_text, Result};
+use crate::Result;
 use std::collections::BTreeSet;
-use std::ffi::OsString;
-use std::fs;
 use std::path::Path;
 use tsc_syntax::{parse_source_file, ParseOptions, ScriptKind};
 
@@ -14,29 +12,6 @@ pub(crate) struct Output {
     pub text: String,
     /// Byte offset of the end of the import prefix, as in the TS snapshot.
     pub offset: usize,
-}
-
-// Read the directory itself to catch case-only changes on a case-insensitive
-// filesystem, and reject links and subdirectories before reading any bytes.
-fn inventory(project: &Project, dir: &Path, ext: &str) -> Result<()> {
-    let mut expected: BTreeSet<OsString> = project
-        .modules
-        .iter()
-        .map(|m| format!("{}.{ext}", m.name).into())
-        .collect();
-    if expected.len() != project.modules.len() || !dir.symlink_metadata()?.is_dir() {
-        return Err("expected unique module files in a regular directory".into());
-    }
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        if !entry.file_type()?.is_file() || !expected.remove(&entry.file_name()) {
-            return Err(format!("unexpected module file {:?}", entry.file_name()).into());
-        }
-    }
-    if !expected.is_empty() {
-        return Err(format!("missing module files: {expected:?}").into());
-    }
-    Ok(())
 }
 
 fn parse(module: &Module, text: String) -> Result<Output> {
@@ -136,62 +111,20 @@ fn parse(module: &Module, text: String) -> Result<Output> {
     })
 }
 
-fn collect(project: &Project, dir: &Path) -> Result<Vec<Output>> {
-    inventory(project, dir, "js")?;
+pub(crate) fn emit(project: &Project, work: &Path) -> Result<Vec<Output>> {
+    let outputs = project.snapshot().emit(work)?;
     project
         .modules
         .iter()
-        .map(|m| parse(m, fs::read_to_string(dir.join(format!("{}.js", m.name)))?))
+        .zip(outputs)
+        .map(|(m, output)| parse(m, output.text))
         .collect()
-}
-
-pub(crate) fn emit(project: &Project, work: &Path) -> Result<Vec<Output>> {
-    let src = project.stage(work)?;
-    let types = tempfile::tempdir_in(work)?;
-    let out = tempfile::tempdir_in(work)?;
-    let emitted = project
-        .command(src.path(), types.path(), "ts")
-        .args([
-            "--noEmitOnError",
-            "--verbatimModuleSyntax",
-            "--removeComments",
-            "--outDir",
-        ])
-        .arg(out.path())
-        .output()?;
-    if !emitted.status.success() || !emitted.stdout.is_empty() || !emitted.stderr.is_empty() {
-        return Err(format!(
-            "project JavaScript emission failed\n{}",
-            output_text(emitted)?
-        )
-        .into());
-    }
-    inventory(project, src.path(), "ts")?;
-    for m in &project.modules {
-        if fs::read(src.path().join(format!("{}.ts", m.name)))? != m.text.as_bytes() {
-            return Err(format!("{}.ts changed during emission", m.name).into());
-        }
-    }
-    let modules = collect(project, out.path())?;
-    let checked = project
-        .command(out.path(), types.path(), "js")
-        .args(["--allowJs", "--checkJs", "false", "--noEmit", "--noResolve"])
-        .output()?;
-    if !checked.status.success() || !checked.stdout.is_empty() || !checked.stderr.is_empty() {
-        return Err(format!("invalid project JavaScript\n{}", output_text(checked)?).into());
-    }
-    inventory(project, out.path(), "js")?;
-    for m in &modules {
-        if fs::read(out.path().join(format!("{}.js", m.name)))? != m.text.as_bytes() {
-            return Err(format!("{}.js changed during validation", m.name).into());
-        }
-    }
-    Ok(modules)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     const LIBRARY: &str = "export function add(x: bigint): bigint {return x + 1n;}
         function add_ensures(x: bigint, y: bigint): boolean {return y === x + 1n;}
@@ -260,21 +193,21 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let out = dir.path();
         fs::write(out.join("main.js"), "partial")?;
-        assert!(inventory(&project, out, "js").is_err());
+        assert!(project.snapshot().inventory(out, "js").is_err());
         fs::write(out.join("math.js"), [0xff])?;
-        inventory(&project, out, "js")?;
-        assert!(collect(&project, out).is_err());
+        project.snapshot().inventory(out, "js")?;
+        assert!(project.snapshot().collect(out).is_err());
         fs::write(out.join("unexpected.js"), "")?;
-        assert!(inventory(&project, out, "js").is_err());
+        assert!(project.snapshot().inventory(out, "js").is_err());
         fs::remove_file(out.join("unexpected.js"))?;
         fs::remove_file(out.join("math.js"))?;
         fs::create_dir(out.join("math.js"))?;
-        assert!(inventory(&project, out, "js").is_err());
+        assert!(project.snapshot().inventory(out, "js").is_err());
         #[cfg(unix)]
         {
             fs::remove_dir(out.join("math.js"))?;
             std::os::unix::fs::symlink(src.path().join("math.ts"), out.join("math.js"))?;
-            assert!(inventory(&project, out, "js").is_err());
+            assert!(project.snapshot().inventory(out, "js").is_err());
         }
         Ok(())
     }
