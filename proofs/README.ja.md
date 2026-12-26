@@ -122,7 +122,9 @@ v=target/debug/ts-verify
 "$v" --batch --jobs 1 proofs/imports/invoice.ts proofs/imports/fault.ts
 ```
 
-[`invoice.ts`](imports/invoice.ts) は `import("./types.js").Count` や `Types.Nested.Rate` を型注釈に使います。`--import-types` は指定した実装と [`types.d.ts`](imports/types.d.ts) だけを同じ一時ディレクトリに置き、型検査と出力を行います。`--batch` は実装と同じ場所の `types.d.ts` を選びます。
+[`invoice.ts`](imports/invoice.ts) は `import("./types.js").Count` や `Types.Nested.Rate` を型注釈に使います。`--import-types` は指定した実装と [`types.d.ts`](imports/types.d.ts) だけを同じ一時ディレクトリに置き、検証器のコンパイラ設定で型検査と出力を行います。宣言ファイルは別のディレクトリからも指定できます。`--batch` は実装と同じ場所の `types.d.ts` を選びます。
+
+証明は `./types.js` が指定の宣言ファイルに解決されることを前提とします。検証器はコピー前に実装の元のディレクトリを調べます。`types.ts` または `types.tsx` がある場合、そのファイルが `types.d.ts` より優先されるため、実装自身の場合も含めて検証を拒否します。この確認ではファイルへのリンクをたどり、大文字と小文字の区別はファイルシステムに従います。
 
 [Lean の証明](ImportTypeProgram.lean)は宣言元、型消去後の関数一覧、全ての `bigint` 入力での仕様を結び付けます。非公開の `addFee` も対象です。[反例](imports/fault.ts)では `price(1n)` の期待値が `2n`、実際の値が `3n` です。この場合も反例の証明書を保存できます。検証済み JS は出力されません。
 

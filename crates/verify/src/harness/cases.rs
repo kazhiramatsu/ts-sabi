@@ -554,7 +554,8 @@ impl Run<'_> {
             Suite::Operation(f, _) => f
                 .declaration_path(Path::new(&case.path))
                 .map(|path| -> Result<_> {
-                    let decl = proof::operations::Declaration::read(f, &self.proofs.join(&path))?;
+                    let decl =
+                        proof::operations::Declaration::read(f, &input, &self.proofs.join(&path))?;
                     include(&path.to_string_lossy(), decl.text())?;
                     Ok(decl)
                 })

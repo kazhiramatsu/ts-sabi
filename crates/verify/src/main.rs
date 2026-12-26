@@ -624,10 +624,11 @@ fn verify_execution(args: &[std::ffi::OsString], execution: Execution) -> Result
         return Err("a type-level check has no JavaScript output".into());
     }
     let (path, rest) = rest.split_first().ok_or(USAGE)?;
+    let path = Path::new(path);
     let (declaration, options) = match execution {
         Execution::Operation(feature) if feature.needs_declaration() => {
             let (decl, options) = rest.split_first().ok_or(USAGE)?;
-            let declaration = proof::operations::Declaration::read(feature, Path::new(decl))?;
+            let declaration = proof::operations::Declaration::read(feature, path, Path::new(decl))?;
             (Some(declaration), options)
         }
         _ => (None, rest),
@@ -648,7 +649,6 @@ fn verify_execution(args: &[std::ffi::OsString], execution: Execution) -> Result
             return Err(format!("expected a new JavaScript {kind}: {}", dest.display()).into());
         }
     }
-    let path = Path::new(path);
     if let Some(feature) = contract_project {
         let temp = tempfile::tempdir()?;
         let work = temp.path().canonicalize()?;

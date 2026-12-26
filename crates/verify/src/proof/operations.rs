@@ -1080,7 +1080,7 @@ mod tests {
         let cert = tmp.path().join("proof.lean");
         let bind = |ts: &str, decl: &str, js: &str| {
             std::fs::write(&sibling, decl)?;
-            let declaration = Declaration::read(feature, &sibling)?;
+            let declaration = Declaration::read(feature, &tmp.path().join("input.ts"), &sibling)?;
             feature.bind(
                 Texts {
                     source: ts,

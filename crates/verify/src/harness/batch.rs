@@ -172,7 +172,7 @@ impl Input {
             if let Some((feature, exports)) = Feature::contract(&file) {
                 let declaration = feature
                     .declaration_path(path)
-                    .map(|decl| Declaration::read(feature, &decl))
+                    .map(|decl| Declaration::read(feature, path, &decl))
                     .transpose()?;
                 return Ok(Self::Operation(source, feature, exports, declaration));
             }
@@ -722,6 +722,31 @@ mod tests {
             Input::read(&arbitrary, &ordinary)?,
             Input::Direct(_, _, None)
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn import_types_batch_rejects_a_shadowing_implementation() -> Result<()> {
+        use std::fs;
+        let tmp = tempfile::tempdir()?;
+        let entry = tmp.path().join("invoice.ts");
+        let opts = Options::parse(&[entry.clone().into()])?;
+        let base = ROOT.join("proofs/imports");
+        fs::copy(base.join("invoice.ts"), &entry)?;
+        fs::copy(base.join("types.d.ts"), tmp.path().join("types.d.ts"))?;
+        assert!(matches!(
+            Input::read(&entry, &opts)?,
+            Input::Operation(_, Feature::ImportTypes, ..)
+        ));
+        for name in ["types.ts", "types.tsx"] {
+            let shadow = tmp.path().join(name);
+            fs::copy(&entry, &shadow)?;
+            assert!(Input::read(&entry, &opts).is_err());
+            if name == "types.ts" {
+                assert!(Input::read(&shadow, &opts).is_err());
+            }
+            fs::remove_file(shadow)?;
+        }
         Ok(())
     }
 

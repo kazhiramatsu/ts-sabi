@@ -27,13 +27,38 @@ impl Feature {
     }
 }
 
+// For a literal ./types.js the bundler resolver tries these implementations
+// before types.d.ts. Check the original location before staging as input.ts.
+// Metadata follows file links and respects the volume's case sensitivity.
+fn check_sibling(source: &Path) -> Result<()> {
+    for name in ["types.ts", "types.tsx"] {
+        let candidate = source.with_file_name(name);
+        let shadows = match fs::metadata(&candidate) {
+            Ok(metadata) => metadata.is_file(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => return Err(format!("cannot check {}: {e}", candidate.display()).into()),
+        };
+        if source == candidate || shadows {
+            return Err(format!(
+                "{} takes precedence over types.d.ts for ./types.js",
+                candidate.display()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
 impl Declaration {
-    pub(crate) fn read(feature: Feature, path: &Path) -> Result<Self> {
+    pub(crate) fn read(feature: Feature, source: &Path, path: &Path) -> Result<Self> {
         if !feature.needs_declaration() || !path.to_string_lossy().ends_with(".d.ts") {
             return Err("expected a declaration file (.d.ts)".into());
         }
-        if feature == Feature::ImportTypes && !path.file_name().is_some_and(|p| p == "types.d.ts") {
-            return Err("expected types.d.ts for ./types.js".into());
+        if feature == Feature::ImportTypes {
+            if !path.file_name().is_some_and(|p| p == "types.d.ts") {
+                return Err("expected types.d.ts for ./types.js".into());
+            }
+            check_sibling(source)?;
         }
         let text = fs::read_to_string(path)?;
         let file = program::parse_declaration(&text)?;

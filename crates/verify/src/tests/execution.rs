@@ -220,9 +220,9 @@ fn umd_contracts_cover_the_factory_and_require_a_separate_declaration() -> Resul
     use proof::operations::Declaration;
     let file = ROOT.join("proofs/umd/toolkit.ts");
     let source = read_ts(&file)?;
-    let decl = Declaration::read(Feature::Umd, &file.with_extension("d.ts"))?;
+    let decl = Declaration::read(Feature::Umd, &file, &file.with_extension("d.ts"))?;
     assert_eq!(Feature::Umd.inspect(&source)?, ["bump", "fee", "total"]);
-    assert!(Declaration::read(Feature::Umd, &file).is_err());
+    assert!(Declaration::read(Feature::Umd, &file, &file).is_err());
     assert!(decl.text().starts_with("export as namespace Toolkit;"));
     assert!(Feature::Umd
         .inspect(&source.replace("bump_ensures", "extra_ensures"))
@@ -242,7 +242,7 @@ fn umd_contracts_cover_the_factory_and_require_a_separate_declaration() -> Resul
         format!("{}\nimport './other.js';", decl.text()),
     ] {
         fs::write(&api, bad)?;
-        assert!(Declaration::read(Feature::Umd, &api).is_err());
+        assert!(Declaration::read(Feature::Umd, &file, &api).is_err());
     }
     Ok(())
 }
@@ -256,8 +256,8 @@ fn import_types_bind_the_sibling_and_every_function_in_order() -> Result<()> {
     let source = read_ts(&path)?;
     let decl = mode.declaration_path(&path).unwrap();
     assert_eq!(decl, dir.join("types.d.ts"));
-    assert!(Declaration::read(mode, &decl).is_ok());
-    assert!(Declaration::read(mode, &path).is_err());
+    assert!(Declaration::read(mode, &path, &decl).is_ok());
+    assert!(Declaration::read(mode, &path, &path).is_err());
     assert_eq!(mode.inspect(&source)?, ["addFee", "invoice"]);
     assert_eq!(mode.inspect(&read_ts(&dir.join("fault.ts"))?)?, ["price"]);
     assert_eq!(
@@ -284,7 +284,78 @@ fn import_types_bind_the_sibling_and_every_function_in_order() -> Result<()> {
         "// @ts-nocheck\nexport type Money = bigint;",
     ] {
         fs::write(&api, bad)?;
-        assert!(Declaration::read(mode, &api).is_err());
+        assert!(Declaration::read(mode, &path, &api).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn import_types_check_the_original_implementation_directory() -> Result<()> {
+    use proof::operations::Declaration;
+    let dir = tempfile::tempdir()?;
+    let api = tempfile::tempdir()?;
+    let decl = api.path().join("types.d.ts");
+    let entry = dir.path().join("invoice.ts");
+    let read = || Declaration::read(Feature::ImportTypes, &entry, &decl);
+    fs::copy(ROOT.join("proofs/imports/invoice.ts"), &entry)?;
+    fs::copy(ROOT.join("proofs/imports/types.d.ts"), &decl)?;
+    // Lookup starts at the implementation. An explicitly supplied API
+    // may be stored separately from the snapshot it describes.
+    fs::write(api.path().join("types.ts"), "")?;
+    for name in [
+        "types.js",
+        "types.jsx",
+        "types.mts",
+        "types.cts",
+        "types.d.js.ts",
+    ] {
+        fs::write(dir.path().join(name), "")?;
+    }
+    read()?;
+    for name in ["types.ts", "types.tsx", "Types.ts", "types.TSX"] {
+        let shadow = dir.path().join(name);
+        fs::write(&shadow, "")?;
+        let resolved = dir.path().join(name.to_ascii_lowercase()).is_file();
+        assert_eq!(read().is_err(), resolved, "{name}");
+        fs::remove_file(shadow)?;
+    }
+    let shadow = dir.path().join("types.ts");
+    fs::create_dir(&shadow)?;
+    read()?;
+    #[cfg(unix)]
+    {
+        fs::remove_dir(&shadow)?;
+        std::os::unix::fs::symlink(&entry, &shadow)?;
+        assert!(read().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires the release compiler and pinned TypeScript"]
+fn import_types_resolution_changes_when_types_ts_is_renamed() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let original = dir.path().join("types.ts");
+    let renamed = dir.path().join("input.ts");
+    fs::write(dir.path().join("types.d.ts"), "export type Cash = bigint;")?;
+    fs::write(
+        &original,
+        r#"type Cash = import("./types.js").Cash;
+export function fee(x: Cash): Cash { return x + 1n; }
+function fee_ensures(x: Cash, r: Cash): boolean { return r === x + 1n; }"#,
+    )?;
+    assert!(proof::operations::Declaration::read(
+        Feature::ImportTypes,
+        &original,
+        &dir.path().join("types.d.ts")
+    )
+    .is_err());
+    for binary in [compiler(), ROOT.join("target/typescript7/bin/tsc")] {
+        let check = tsc_for(&binary, &original, ModuleTarget::ImportTypes)?;
+        assert!(!check.status.success() && output_text(check)?.contains("TS2694"));
+        fs::rename(&original, &renamed)?;
+        typecheck_for(&binary, &renamed, ModuleTarget::ImportTypes)?;
+        fs::rename(&renamed, &original)?;
     }
     Ok(())
 }
@@ -295,12 +366,13 @@ fn import_types_emit_only_from_the_two_captured_files() -> Result<()> {
     use proof::operations::Declaration;
     let feature = Feature::ImportTypes;
     let base = ROOT.join("proofs/imports");
-    let source = read_ts(&base.join("invoice.ts"))?;
+    let entry = base.join("invoice.ts");
+    let source = read_ts(&entry)?;
     let dir = tempfile::tempdir()?;
     let work = dir.path().canonicalize()?;
     let sibling = work.join("types.d.ts");
     fs::copy(base.join("types.d.ts"), &sibling)?;
-    let decl = Declaration::read(feature, &sibling)?;
+    let decl = Declaration::read(feature, &entry, &sibling)?;
     fs::write(
         &sibling,
         decl.text().replace("Money = bigint", "Money = string"),
@@ -312,7 +384,7 @@ fn import_types_emit_only_from_the_two_captured_files() -> Result<()> {
     let (_, names, js) = feature.emit(&work, &source, Some(&decl))?;
     assert_eq!(names, ["addFee", "invoice"]);
     assert!(!js.contains("types.js") && !js.contains("import"));
-    let bad = Declaration::read(feature, &sibling)?;
+    let bad = Declaration::read(feature, &entry, &sibling)?;
     assert!(bad.check(&compiler(), &work, &source).is_err());
     assert!(bad.emit(&work, &source).is_err());
     fs::write(&input, format!("{source} "))?;

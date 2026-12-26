@@ -162,8 +162,17 @@ v=target/debug/ts-verify
 [`invoice.ts`](imports/invoice.ts) uses `import("./types.js").Count` and
 `Types.Nested.Rate` in annotations. The `--import-types` command places
 the implementation and [`types.d.ts`](imports/types.d.ts) together in
-an isolated directory for checking and emission. Batch mode uses the
-`types.d.ts` next to the input.
+an isolated directory for checking and emission. You can supply the
+declaration from another directory. Batch mode uses the `types.d.ts`
+next to the input.
+
+The proof assumes that `./types.js` resolves to the supplied declaration.
+Before copying either file, the verifier checks the original implementation
+directory for `types.ts` and `types.tsx`. Both take precedence over
+`types.d.ts` in this resolution mode. Either file causes rejection, even
+when it is the implementation itself. This check follows file links and
+uses the file system's case sensitivity. The compiler sees only the two
+captured inputs under the verifier's own compiler options.
 
 The [Lean proof](ImportTypeProgram.lean) links the declaration of each
 type, the functions left after erasure and the contracts for all `bigint`
