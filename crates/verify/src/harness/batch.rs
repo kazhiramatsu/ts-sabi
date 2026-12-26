@@ -27,6 +27,7 @@ struct Options {
     json: bool,
     project: bool,
     commonjs: bool,
+    type_level: bool,
     runtime: Runtime,
     mode: Mode,
 }
@@ -35,6 +36,7 @@ impl Options {
     fn parse(mut args: &[OsString]) -> Result<Self> {
         let mut jobs = None;
         let mut commonjs = false;
+        let mut type_level = false;
         let (mut json, mut project, mut runtime, mut unique, mut total) =
             (false, false, Runtime::Off, false, false);
         let mut paths = Vec::new();
@@ -44,6 +46,7 @@ impl Options {
                 Some("--json") if !json => json = true,
                 Some("--project") if !project => project = true,
                 Some("--commonjs") if !commonjs => commonjs = true,
+                Some("--type-level") if !type_level => type_level = true,
                 Some("--require-ecma") if !runtime.enabled() => runtime = Runtime::Ecma,
                 Some("--pure") if !runtime.enabled() => runtime = Runtime::Pure,
                 Some("--require-unique") if !unique => unique = true,
@@ -70,10 +73,16 @@ impl Options {
             (false, true) => Mode::Total,
             _ => Mode::Source,
         };
+        if type_level && (project || commonjs || mode != Mode::Source || runtime.enabled()) {
+            return Err(
+                "type-level checks accept individual TS files without JavaScript options".into(),
+            );
+        }
         if commonjs && (!project || mode != Mode::Source || runtime.enabled()) {
             return Err("use --batch --project --commonjs without direct-program options".into());
         }
         Ok(Self {
+            type_level,
             commonjs,
             paths,
             jobs: jobs.unwrap_or(1),
@@ -101,6 +110,11 @@ impl Input {
     // run user JavaScript. The extension selects the language, then the
     // declarations and contracts determine which proof is appropriate.
     fn read(path: &Path, opts: &Options) -> Result<Self> {
+        if opts.type_level {
+            let source = crate::read_ts(path)?;
+            let (feature, names) = Feature::type_contract(&source)?;
+            return Ok(Self::Operation(source, feature, names, None));
+        }
         if opts.commonjs {
             return Ok(Self::CommonJs(crate::project::CommonJs::load(path)?));
         }
@@ -226,6 +240,13 @@ impl Input {
             _ => crate::Language::Ts,
         };
         fs::write(work.join(language.snapshot()), source)?;
+        if let Self::Operation(_, f, names, _) = self {
+            if f.type_only() {
+                let rejected = f.check_types(&crate::compiler(), work, source)?;
+                let report = f.verify_types(work, source, names, &rejected, Model::Batch)?;
+                return Verdict::operation(count, None, report);
+            }
+        }
         let target = match self {
             Self::Operation(_, feature, ..) => feature.target(),
             _ => crate::ModuleTarget::Es,
@@ -326,6 +347,7 @@ impl Counts {
 
 #[derive(Default)]
 struct Verdict {
+    type_instances: Option<Vec<usize>>,
     selected: Option<&'static str>,
     claims: Counts,
     unique: Option<Counts>,
@@ -339,6 +361,7 @@ impl Verdict {
             return Err("incomplete contract report".into());
         }
         Ok(Self {
+            type_instances: r.type_instances,
             claims: Counts::checked(count, r.failures, 0)?,
             messages: r.messages,
             selected,
@@ -359,6 +382,7 @@ impl Verdict {
         };
         Ok(Self {
             selected: None,
+            type_instances: None,
             claims: Counts::checked(count, r.failures, r.unknown)?,
             unique: quality(mode.unique(), r.uniqueness)?,
             total: quality(mode.total(), r.totality)?,
@@ -468,6 +492,7 @@ fn collect(opts: &Options) -> Result<(Value, ExitCode)> {
     let batch_us = micros(batch);
     let mut files = Counts::default();
     let mut claims = Counts::default();
+    let mut type_instances = 0usize;
     let mut unique = Counts::default();
     let mut total = Counts::default();
     let mut reports = Vec::with_capacity(items.len());
@@ -490,6 +515,7 @@ fn collect(opts: &Options) -> Result<(Value, ExitCode)> {
             _ => files.unknown += 1,
         }
         claims.include(result.claims);
+        type_instances += result.type_instances.iter().flatten().sum::<usize>();
         if let Some(c) = result.unique {
             unique.include(c);
         }
@@ -501,7 +527,7 @@ fn collect(opts: &Options) -> Result<(Value, ExitCode)> {
         }
         reports.push(json!({
             "path":item.path.to_string_lossy(), "status":status, "kind":result.selected.unwrap_or(kind),
-            "expected_claims":expected, "claims":result.claims.json(),
+            "expected_claims":expected, "claims":result.claims.json(), "type_instances":result.type_instances,
             "uniqueness":result.unique.map(Counts::json), "totality":result.total.map(Counts::json),
             "messages":result.messages, "error":row.error,
             "read_us":item.read_us, "verify_us":row.verification_us,"lean":row.lean.json(),
@@ -518,9 +544,9 @@ fn collect(opts: &Options) -> Result<(Value, ExitCode)> {
     Ok((
         json!({
             "schema":report::SCHEMA, "command":"batch", "ok":code == ExitCode::SUCCESS,
-            "requirements":{"emission":true, "project":opts.project, "ecma":opts.runtime.enabled(), "pure": opts.runtime == Runtime::Pure,
+            "requirements":{"emission":!opts.type_level, "type_level":opts.type_level, "project":opts.project, "ecma":opts.runtime.enabled(), "pure": opts.runtime == Runtime::Pure,
                 "unique":opts.mode.unique(),"total_spec":opts.mode.total()},
-            "files":files.json(), "unclassified_files":items.len()-accepted, "claims":claims.json(),
+            "type_instances":type_instances, "files":files.json(), "unclassified_files":items.len()-accepted, "claims":claims.json(),
             "uniqueness":opts.mode.unique().then(|| unique.json()),
             "totality":opts.mode.total().then(|| total.json()),
             "performance":{
@@ -597,6 +623,7 @@ mod tests {
         let mut opts = Options::parse(&["f.ts".into()])?;
         for case in registry(Stage::Verify) {
             let path = ROOT.join("proofs").join(&case.path);
+            opts.type_level = matches!(case.suite, Suite::Operation(f, _) if f.type_only());
             opts.commonjs = matches!(case.suite, Suite::Operation(Feature::CommonJsProject, _));
             opts.project = opts.commonjs || matches!(case.suite, Suite::Project(_));
             let input = Input::read(&path, &opts);
@@ -677,6 +704,28 @@ mod tests {
             Input::read(&arbitrary, &ordinary)?,
             Input::Direct(_, _, None)
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn source_only_batches_are_explicit() -> Result<()> {
+        let type_only = Options::parse(&["--type-level".into(), "f.ts".into()])?;
+        let ordinary = Options::parse(&["f.ts".into()])?;
+        let alias = ROOT.join("proofs/types/conditional.ts");
+        assert!(Input::read(&alias, &type_only).is_ok());
+        assert!(Input::read(&alias, &ordinary).is_err());
+        assert!(Input::read(&ROOT.join("proofs/runtime/pure.ts"), &type_only).is_err());
+        for flag in [
+            "--type-level",
+            "--require-ecma",
+            "--pure",
+            "--project",
+            "--commonjs",
+            "--require-total-spec",
+            "--require-unique",
+        ] {
+            assert!(Options::parse(&["--type-level".into(), flag.into(), "f.ts".into()]).is_err());
+        }
         Ok(())
     }
 

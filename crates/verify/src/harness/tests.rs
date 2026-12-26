@@ -340,13 +340,36 @@ fn pure_selection_is_explicit_and_closed() -> Result<()> {
     let cases = options(&["--pure"])?.select()?;
     assert!(cases.iter().any(|c| c.id == "project/main"));
     assert!(cases.iter().any(|c| c.id == "runtime/pureFault"));
-    assert!(!cases.iter().any(|c| c.id == "unique"));
+    for name in ["unique", "quoted"] {
+        assert!(!cases.iter().any(|c| c.id == name));
+        assert!(catalog::runtime(name));
+    }
     for args in [
         &["--pure", "--case", "unique"][..],
         &["--pure", "--node"],
         &["--pure", "--pure"],
     ] {
         assert!(options(args).and_then(|o| o.select()).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn source_only_cases_exclude_execution_proofs() -> Result<()> {
+    let cases = options(&["--type-level"])?.select()?;
+    for id in ["generics/returnType", "types/template", "variance/broken"] {
+        assert!(cases.iter().any(|c| c.id == id));
+    }
+    assert!(cases
+        .iter()
+        .all(|c| matches!(c.suite, Suite::Operation(f, _) if f.type_only())));
+    for args in [
+        &["--type-level", "--case", "generics/generic"][..],
+        &["--type-level", "--node"],
+        &["--pure", "--type-level"],
+        &["--type-level", "--type-level"],
+    ] {
+        assert!(options(args).and_then(|o| o.select()).is_err(), "{args:?}");
     }
     Ok(())
 }

@@ -1,5 +1,6 @@
 import GuardSource
-import EcmaOperatorLaws
+import PrimitiveObservations
+import Nullish
 
 /- Assertion functions operate on a unary primitive or object input.
    Objects are opaque identities, distinguished only by callability.
@@ -24,7 +25,7 @@ def Input.typeof : Input → Primitive.Guard
 
 theorem primitive_typeof (v : Value) :
     Source.nameTag ((typeName v).map UInt16.toNat) = some (Input.prim v).typeof :=
-  typeName_spec v
+  by cases v <;> rfl
 
 def Input.missing (t : NullTest) : Input → Bool
   | .prim v => match t with
@@ -32,10 +33,6 @@ def Input.missing (t : NullTest) : Input → Bool
     | .undef => strict v .undef
     | .either => v.nullish
   | _ => false
-
-theorem nullish_eq (v : Value) :
-    binary .looseEq v .null = some (.ok (.bool ((Input.prim v).missing .either))) :=
-  (loose_nullish v).1
 
 def Input.tag : Input → Option Atom
   | .prim v => some v.tag

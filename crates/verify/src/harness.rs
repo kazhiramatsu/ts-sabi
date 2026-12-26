@@ -610,6 +610,21 @@ fn registry(stage: Stage) -> Vec<Case> {
         ("scripts/wrongOuter", Feature::With, Goal::Functions { count: 1, violations: &[(0, "wrongOuter: counterexample (1n), returned 2n, expected 1n")] }),
         ("jsx/reducer", Feature::Jsx, Goal::Proved),
         ("jsx/reducerContracts", Feature::JsxContracts, Goal::Functions { count: 3, violations: &[] }),
+        ("generics/generic", Feature::Generic, Goal::Functions { count: 4, violations: &[] }),
+        ("generics/genericFault", Feature::Generic, Goal::Functions { count: 5, violations: &[(0, "overwrite: counterexample (0n), type parameter = singleton(0n), returned 1n, outside the declared result type"), (1, "replace: counterexample (\"b\"), type parameter = singleton(\"b\"), returned \"a\", outside the declared result type"), (2, "forge: counterexample ({}), type parameter = singleton({}), returned 0n, outside the declared result type"), (3, "forget: counterexample (undefined), type parameter = never, returned undefined, outside the declared result type")] }),
+        ("generics/returnType", Feature::GenericType, Goal::Functions { count: 3, violations: &[] }),
+        ("generics/falseType", Feature::GenericType, Goal::Functions { count: 2, violations: &[(0, "changed: counterexample (0n), type parameter = singleton(0n), returned 1n, outside the declared result type")] }),
+        ("types/conditional", Feature::TypeLevel, Goal::Functions { count: 8, violations: &[] }),
+        ("types/conditionalFault", Feature::TypeLevel, Goal::Functions { count: 4, violations: &[(0, "check_elements: inferred \"id\" | 5n, expected \"id\", 5n is not assignable to \"id\""), (2, "Joined<\"x\" | \"y\">: inferred 2, expected 1 | 2, 1 is not assignable to 2"), (3, "check_widening: inferred \"narrow\", expected string, string is not assignable to \"narrow\"")] }),
+        ("types/template", Feature::TypeLevel, Goal::Functions { count: 8, violations: &[] }),
+        ("types/templateFault", Feature::TypeLevel, Goal::Functions { count: 3, violations: &[(0, "check_actual: inferred \"id\" | \"\\uD83D\\uDCE6\", expected \"id\", \"\\uD83D\\uDCE6\" is not assignable to \"id\""), (2, "Tag<\"name\">: inferred \"on:name!\", expected \"on:name\", \"on:name!\" is not assignable to \"on:name\"")] }),
+        ("variance/valid", Feature::Variance, Goal::Functions { count: 7, violations: &[] }),
+        ("variance/nested", Feature::Variance, Goal::Functions { count: 2, violations: &[] }),
+        ("variance/methods", Feature::Variance, Goal::Functions { count: 6, violations: &[] }),
+        ("variance/broken", Feature::Variance, Goal::Functions { count: 4, violations: &[(0, "BadSink: counterexample for out T, substitution string -> string | number violates assignability"), (1, "BadSource: counterexample for in T, substitution string | number -> string violates assignability"), (3, "BadNested: counterexample for in T, substitution string | number -> string violates assignability")] }),
+        ("variance/methodsBroken", Feature::Variance, Goal::Functions { count: 5, violations: &[(1, "BadField: counterexample for out T, substitution string -> string | number violates assignability"), (2, "BadResult: counterexample for in T, substitution string | number -> string violates assignability"), (3, "BadMixed: counterexample for out Value, substitution string -> string | number violates assignability"), (4, "BadCallback: counterexample for in T, substitution string | number -> string violates assignability")] }),
+        ("types/tupleInference", Feature::TypeLevel, Goal::Functions { count: 16, violations: &[] }),
+        ("types/tupleInferenceFault", Feature::TypeLevel, Goal::Functions { count: 4, violations: &[(0, "check_readonly: inferred \"blocked\", expected 1, \"blocked\" is not assignable to 1"), (2, "check_mismatch: inferred [2, 3], expected readonly [2, 3], readonly [2, 3] is not assignable to [2, 3]"), (3, "Take<\"y\">: inferred \"y\", expected never, \"y\" is not assignable to never")] }),
         ("arrays/arrayRead", Feature::ArrayRead, Goal::Proved),
         ("arrays/arrayLast", Feature::ArrayRead, Goal::Proved),
         ("arrays/arrayLength", Feature::ArrayRead, Goal::Proved),
@@ -680,11 +695,13 @@ fn registry(stage: Stage) -> Vec<Case> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Filter {
     Pure,
+    TypeLevel,
 }
 
 impl Filter {
     fn includes(self, case: &Case) -> bool {
         match self {
+            Self::TypeLevel => matches!(case.suite, Suite::Operation(f, _) if f.type_only()),
             Self::Pure => match case.suite {
                 Suite::Contract(..) => catalog::pure(&case.id),
                 Suite::Project(goal) => goal.name == "main",
@@ -729,6 +746,10 @@ impl Options {
         let mut baseline = None;
         while !args.is_empty() {
             match args {
+                [flag, rest @ ..] if flag == "--type-level" && filter.is_none() => {
+                    filter = Some(Filter::TypeLevel);
+                    args = rest;
+                }
                 [flag, rest @ ..] if flag == "--pure" && filter.is_none() => {
                     filter = Some(Filter::Pure);
                     args = rest;

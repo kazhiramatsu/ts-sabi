@@ -2,6 +2,8 @@
 
 [日本語](Operations.ja.md) · [Pure contracts](README.md) · [Node comparisons](differential/README.md)
 
+[`--generic`](Types.md) connects the return type of a pure generic function to its emitted JS. The source-only `--type-level` check omits the execution guarantee.
+
 Use Rust, the pinned Lean toolchain, and this checkout's release compiler. All commands below run from the repository root. The verifier reads both complete texts without executing the submitted program. Each mode has its own input domain. An extra declaration, an unsupported operation, or an unclosed proof prevents success.
 
 ```sh

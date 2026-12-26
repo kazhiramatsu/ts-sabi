@@ -146,7 +146,7 @@ impl Feature {
         uses_callback.then_some((feature, names))
     }
 
-    fn inspect_file(self, file: &tsc_syntax::SourceFile) -> Result<Vec<String>> {
+    pub(super) fn inspect_file(self, file: &tsc_syntax::SourceFile) -> Result<Vec<String>> {
         let arena = &file.arena;
         let root = arena
             .node(file.root)
@@ -188,6 +188,15 @@ impl Feature {
         }
         if self == Self::Umd {
             return super::umd::names(arena, items);
+        }
+        if self == Self::Variance {
+            return super::types::variance(arena, items);
+        }
+        if self == Self::TypeLevel {
+            return super::types::aliases(arena, items);
+        }
+        if matches!(self, Self::Generic | Self::GenericType) {
+            return super::types::generics(arena, items);
         }
         if self == Self::Overload {
             return super::group::overload_names(arena, items);

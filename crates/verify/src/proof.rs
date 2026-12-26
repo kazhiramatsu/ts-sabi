@@ -217,7 +217,20 @@ pub(crate) const MODELS: &[&str] = &[
     "RawTemplateLaws",
 ];
 
+// Type-only readers have no import of the JavaScript interpreter.
+// Register them separately so direct runtime certificates do not grow.
+pub(crate) const TYPE_MODELS: &[&str] = &[
+    "TypeLevelTypes",
+    "TypeLevelSemantics",
+    "TypeLevel",
+    "Variance",
+    "VarianceWitness",
+    "VarianceRead",
+    "VarianceProgram",
+];
+
 pub(crate) const ECMA_MODELS: &[&str] = &[
+    "PrimitiveObservations",
     "EcmaOperators",
     "EcmaOperatorLaws",
     "EcmaIntrinsics",
@@ -712,6 +725,7 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "NamespaceRead",
     "NamespaceProgram",
     "Assertions",
+    "AssertionsOperatorLaws",
     "AssertionsRead",
     "NamespaceAssignmentRead",
     "NamespaceAssignmentCall",
@@ -733,6 +747,10 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "WithEnvironment",
     "WithScript",
     "WithRead",
+    "GenericFunction",
+    "GenericFunctionRead",
+    "GenericFunctionExpr",
+    "GenericFunctionMachine",
 ];
 
 #[derive(Clone, Copy)]

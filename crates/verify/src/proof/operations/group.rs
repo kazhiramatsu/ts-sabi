@@ -223,6 +223,116 @@ struct Evidence {
     detail: String,
 }
 
+// Keep every producer-controlled character out of Lean syntax. Witnesses
+// are reconstructed entirely from validated naturals and Booleans.
+fn printed_type(field: &str) -> Result<(Vec<u32>, String)> {
+    let mut codes = Vec::new();
+    let mut text = String::new();
+    for token in field.split(',') {
+        if !super::natural(token) {
+            return Err("expected decimal type data".into());
+        }
+        let n: u8 = token.parse()?;
+        if !(32..=126).contains(&n) {
+            return Err("expected escaped ASCII type spelling".into());
+        }
+        codes.push(u32::from(n));
+        text.push(char::from(n));
+    }
+    Ok((codes, text))
+}
+
+fn type_witness(name: &str, line: &str) -> Result<Evidence> {
+    let fields = line.split_ascii_whitespace().collect::<Vec<_>>();
+    let &[reverse @ ("true" | "false"), returned, wanted, offending, ref args @ ..] =
+        fields.as_slice()
+    else {
+        return Err("incomplete type counterexample".into());
+    };
+    let (actual, actual_text) = printed_type(returned)?;
+    let (expected, expected_text) = printed_type(wanted)?;
+    let (part, part_text) = printed_type(offending)?;
+    let mut inputs = Vec::new();
+    let mut input_names = Vec::new();
+    for arg in args {
+        let (ns, text) = printed_type(arg)?;
+        inputs.push(ns);
+        input_names.push(text);
+    }
+    let instance = if inputs.is_empty() {
+        String::new()
+    } else {
+        format!("<{}>", input_names.join(", "))
+    };
+    let target = if reverse == "true" {
+        &actual_text
+    } else {
+        &expected_text
+    };
+    let id: Vec<_> = name.chars().map(u32::from).collect();
+    Ok(Evidence {
+        term: format!("⟨{id:?}, {inputs:?}, {actual:?}, {expected:?}, {reverse}, {part:?}⟩"),
+        detail: format!("{name}{instance}: inferred {actual_text}, expected {expected_text}, {part_text} is not assignable to {target}"),
+    })
+}
+
+fn type_counts(line: &str, declarations: usize) -> Result<Vec<usize>> {
+    let mut values = Vec::new();
+    for field in line
+        .strip_prefix("counts ")
+        .ok_or("missing type instantiation counts")?
+        .split(' ')
+    {
+        if !super::natural(field) {
+            return Err("malformed type instantiation count".into());
+        }
+        let n: usize = field.parse()?;
+        if !n.is_power_of_two() || n > 1024 {
+            return Err("invalid finite type argument domain".into());
+        }
+        values.push(n);
+    }
+    if values.len() != declarations {
+        return Err("incorrect number of type argument domains".into());
+    }
+    Ok(values)
+}
+
+#[test]
+fn type_evidence_contains_only_escaped_type_spellings() -> Result<()> {
+    let w = type_witness("Id", "true 50 49,32,124,32,50 49 34,97,34")?;
+    assert_eq!(
+        w.term,
+        "⟨[73, 100], [[34, 97, 34]], [50], [49, 32, 124, 32, 50], true, [49]⟩"
+    );
+    assert_eq!(
+        w.detail,
+        "Id<\"a\">: inferred 2, expected 1 | 2, 1 is not assignable to 2"
+    );
+    assert_eq!(type_counts("counts 1 32 1024", 3)?, [1, 32, 1024]);
+    for bad in [
+        "",
+        "counts 4",
+        "counts 0 4",
+        "counts 1 01",
+        "counts 1 2048",
+        "counts 1 5",
+    ] {
+        assert!(type_counts(bad, 2).is_err(), "{bad}");
+    }
+    for bad in [
+        "",
+        "true 1",
+        "false 50 51, 52",
+        "false 50 51 52 #eval",
+        "true 50 51 0",
+        "false 50 -1 52",
+    ] {
+        assert!(type_witness("f", bad).is_err(), "{bad}");
+    }
+    Ok(())
+}
+
 fn sample_value(sample: &str) -> Result<&'static str> {
     let input = match sample {
         "emptyText" => "\"\"",
@@ -249,7 +359,15 @@ fn overload_witness(name: &str, line: &str) -> Result<Evidence> {
         return Err("missing overload counterexample".into());
     };
     let input = sample_value(sample)?;
-    let (term, returned) = match result {
+    let (term, returned) = return_value(input, result)?;
+    Ok(Evidence {
+        term: format!("⟨.{sample}, {term}⟩"),
+        detail: format!("{name}: counterexample ({input}), returned {returned}, outside the declared result type"),
+    })
+}
+
+fn return_value(input: &str, result: &[&str]) -> Result<(String, String)> {
+    Ok(match result {
         ["argument"] => (".argument".into(), input.into()),
         ["zero"] => (".zero".into(), "0".into()),
         ["one"] => (".one".into(), "1".into()),
@@ -267,12 +385,90 @@ fn overload_witness(name: &str, line: &str) -> Result<Evidence> {
                 crate::proof::samples::display_text(&units),
             )
         }
-        _ => return Err("invalid overload result".into()),
-    };
-    Ok(Evidence {
-        term: format!("⟨.{sample}, {term}⟩"),
-        detail: format!("{name}: counterexample ({input}), returned {returned}, outside the declared result type"),
+        _ => return Err("invalid result token".into()),
     })
+}
+
+fn variance_witness(name: &str, line: &str) -> Result<Evidence> {
+    let mut tokens = line.split_ascii_whitespace();
+    let (reverse, annotation, from, to) = match tokens.next() {
+        Some("true") => (true, "in", "string | number", "string"),
+        Some("false") => (false, "out", "string", "string | number"),
+        _ => return Err("invalid variance direction".into()),
+    };
+    let mut parameter = Vec::new();
+    let mut id = String::new();
+    for t in tokens {
+        let c: u8 = t.parse()?;
+        if !super::natural(t)
+            || !(c.is_ascii_alphabetic()
+                || matches!(c, b'_' | b'$')
+                || (!id.is_empty() && c.is_ascii_digit()))
+        {
+            return Err("invalid variance parameter".into());
+        }
+        parameter.push(c);
+        id.push(c as char);
+    }
+    if id.is_empty() {
+        return Err("missing variance parameter".into());
+    }
+    let key = name.chars().map(u32::from).collect::<Vec<_>>();
+    Ok(Evidence {
+        term: format!("⟨{key:?}, {parameter:?}, {reverse}⟩"),
+        detail: format!("{name}: counterexample for {annotation} {id}, substitution {from} -> {to} violates assignability"),
+    })
+}
+
+fn generic_witness(name: &str, line: &str) -> Result<Evidence> {
+    let fields = line.split_ascii_whitespace().collect::<Vec<_>>();
+    let &[sample, second @ ("true" | "false"), singleton @ ("true" | "false"), ref result @ ..] =
+        fields.as_slice()
+    else {
+        return Err("missing generic input or invalid instantiation".into());
+    };
+    let first = sample_value(sample)?;
+    let input = match (sample, second) {
+        ("text", "true") => "\"b\"",
+        ("zeroNumber", "true") => "-0",
+        ("number", "true") => "-1",
+        ("big", "true") => "-1n",
+        ("object", "true") => "object#1",
+        ("fn", "true") => "function#1",
+        ("symbol", "true") => "symbol#1",
+        _ => first,
+    };
+    let instance = if singleton == "true" {
+        format!("singleton({input})")
+    } else {
+        "never".into()
+    };
+    let (term, returned) = return_value(input, result)?;
+    Ok(Evidence {
+        term: format!("⟨.{sample}, {second}, {singleton}, {term}⟩"),
+        detail: format!("{name}: counterexample ({input}), type parameter = {instance}, returned {returned}, outside the declared result type"),
+    })
+}
+
+#[test]
+fn generic_evidence_keeps_the_instantiation_and_input() -> Result<()> {
+    let alt = generic_witness("f", "text true true text 1 97")?;
+    assert_eq!(alt.term, "⟨.text, true, true, .text [97]⟩");
+    assert!(alt.detail.contains("singleton(\"b\")"));
+    let empty = generic_witness("f", "undef false false argument")?;
+    assert!(empty.detail.contains("never, returned undefined"));
+    for bad in [
+        "",
+        "text 1 1 null",
+        "unknown true true undef",
+        "text true false text 1 65536",
+        "text true true argument )",
+        "big false true big -0",
+        "big true true big 1 #eval",
+    ] {
+        assert!(generic_witness("f", bad).is_err(), "{bad}");
+    }
+    Ok(())
 }
 
 #[test]
@@ -348,11 +544,36 @@ pub(super) fn verify(
     work: &Path,
     mut code: String,
     functions: &[String],
+    rejected: &[String],
 ) -> Result<effects::Report> {
     let ns = feature.scope();
     let (reader, inputs) = feature.reader();
     let prefix = feature.label();
+    let (relation, program, correct, counterexample) = if feature == Feature::GenericType {
+        (
+            "Parsed",
+            "TypeCorrect",
+            "TypeCorrectAt",
+            "TypeCounterexampleAt",
+        )
+    } else {
+        (
+            "Corresponds",
+            "ProgramCorrect",
+            "CorrectAt",
+            "CounterexampleAt",
+        )
+    };
     let (expression, observation) = match feature {
+        Feature::Variance => ("[toString o.reverse] ++ o.parameter.map toString", "Witness"),
+        Feature::TypeLevel => (
+            "[toString o.reverse, pack o.returned, pack o.wanted, pack o.offending] ++ o.inputs.map pack",
+            "Witness",
+        ),
+        Feature::Generic | Feature::GenericType => (
+            "[o.input.label, toString o.second, toString o.singleton, o.returned.tokens]",
+            "Witness",
+        ),
         Feature::Overload => ("[o.input.label, o.returned.tokens]", "Witness"),
         Feature::Asserts => (
             "[toString o.inGuard, o.sample.label, toString o.actual, toString o.expected]",
@@ -369,19 +590,49 @@ pub(super) fn verify(
         ),
         _ => return Err("expected a group of contracts".into()),
     };
+    let setup = if feature == Feature::TypeLevel {
+        format!(
+            r#"  let pack := fun (xs : List Nat) => String.intercalate "," (xs.map toString)
+  IO.println ("counts " ++ String.intercalate " " ({prefix}_file.counts.map toString))
+"#
+        )
+    } else {
+        String::new()
+    };
     let answers = Proposal {
         model: &code,
         work,
         feature,
     }
     .run(&format!(
-        r#"  for result in {prefix}_file.verdicts do
+        r#"{setup}  for result in {prefix}_file.verdicts do
     match result with
     | none => IO.println "proved"
     | some o => IO.println (String.intercalate " " ({expression}))"#
     ))?;
-    if functions.is_empty() || answers.lines().count() != functions.len() {
+    let mut lines = answers.lines();
+    let counts = if feature == Feature::TypeLevel {
+        Some(type_counts(
+            lines.next().ok_or("missing type report")?,
+            functions.len(),
+        )?)
+    } else {
+        None
+    };
+    if functions.is_empty() || lines.clone().count() != functions.len() {
         return Err("incomplete list of function verdicts".into());
+    }
+    if feature == Feature::Variance {
+        let mut refuted = functions
+            .iter()
+            .zip(lines.clone())
+            .filter(|(_, a)| *a != "proved")
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>();
+        refuted.sort_unstable();
+        if !refuted.into_iter().eq(rejected) {
+            return Err("compiler and Lean disagree on rejected variance declarations".into());
+        }
     }
     let ids: Vec<_> = functions
         .iter()
@@ -396,9 +647,15 @@ pub(super) fn verify(
         .map(|s| format!("{prefix}_{s}"))
         .to_vec();
     let mut messages = Vec::with_capacity(functions.len());
+    let mut machine = Vec::new();
     let mut first_bad = None;
     let mut failures = 0;
-    for (i, (name, answer)) in functions.iter().zip(answers.lines()).enumerate() {
+    for (i, (name, answer)) in functions.iter().zip(lines).enumerate() {
+        if feature == Feature::Generic {
+            // Only the generic reader models opaque functions and objects.
+            // Primitive inputs also have independent small-step executions.
+            machine.push(answer.split_ascii_whitespace().next().unwrap_or_default());
+        }
         if answer == "proved" {
             observations.push("none".to_owned());
             writeln!(
@@ -407,7 +664,7 @@ pub(super) fn verify(
 theorem {prefix}_result_{i} : {prefix}_file.verdicts[{i}]? = some none := by
   rw [{prefix}_results]
   rfl
-theorem {prefix}_proved_{i} : {ns}.CorrectAt {inputs} {prefix}_file {i} :=
+theorem {prefix}_proved_{i} : {ns}.{correct} {inputs} {prefix}_file {i} :=
   {prefix}_pair.correctAt {prefix}_result_{i}"
             )?;
             audits.push(format!("{prefix}_result_{i}"));
@@ -415,6 +672,9 @@ theorem {prefix}_proved_{i} : {ns}.CorrectAt {inputs} {prefix}_file {i} :=
             messages.push(format!("{name}: proved for all inputs"));
         } else {
             let bad = match feature {
+                Feature::Variance => variance_witness(name, answer)?,
+                Feature::TypeLevel => type_witness(name, answer)?,
+                Feature::Generic | Feature::GenericType => generic_witness(name, answer)?,
                 Feature::Overload => overload_witness(name, answer)?,
                 Feature::Asserts => assertion_witness(name, answer)?,
                 Feature::Namespace
@@ -435,9 +695,9 @@ theorem {prefix}_proved_{i} : {ns}.CorrectAt {inputs} {prefix}_file {i} :=
 theorem {prefix}_witness_{i} : {prefix}_file.verdicts[{i}]? = some (some {prefix}_example_{i}) := by
   rw [{prefix}_results]
   rfl
-theorem {prefix}_output_{i} : {ns}.CounterexampleAt {inputs} {prefix}_file {i} {prefix}_example_{i} :=
+theorem {prefix}_output_{i} : {ns}.{counterexample} {inputs} {prefix}_file {i} {prefix}_example_{i} :=
   {prefix}_pair.exposesAt {prefix}_witness_{i}
-theorem {prefix}_refuted_{i} : ¬ {ns}.CorrectAt {inputs} {prefix}_file {i} :=
+theorem {prefix}_refuted_{i} : ¬ {ns}.{correct} {inputs} {prefix}_file {i} :=
   {prefix}_pair.refutedAt {prefix}_witness_{i}")?;
             audits.extend(["witness", "output", "refuted"].map(|s| format!("{prefix}_{s}_{i}")));
             messages.push(bad.detail);
@@ -446,28 +706,37 @@ theorem {prefix}_refuted_{i} : ¬ {ns}.CorrectAt {inputs} {prefix}_file {i} :=
         }
     }
     let results = observations.join(", ");
+    let (more, data, second) = if let Some(values) = &counts {
+        (
+            ", f.counts",
+            format!(", {values:?}"),
+            "(fun row => row.2.1)",
+        )
+    } else {
+        ("", String::new(), "Prod.snd")
+    };
     writeln!(
         code,
         "
 set_option maxRecDepth 32000
 set_option maxHeartbeats 12000000
 
-def {prefix}_summary (f : {ns}.File) := (f.names, f.verdicts)
+def {prefix}_summary (f : {ns}.File) := (f.names, f.verdicts{more})
 theorem {prefix}_report : ({ns}.{reader} {inputs}).map {prefix}_summary =
-    some ({ids:?}, [{results}]) := by rfl'
+    some ({ids:?}, [{results}]{data}) := by rfl'
 theorem {prefix}_read : ({ns}.{reader} {inputs}).isSome = true := by
   simpa using congrArg Option.isSome {prefix}_report
 def {prefix}_file := ({ns}.{reader} {inputs}).get {prefix}_read
-theorem {prefix}_pair : {ns}.Corresponds {inputs} {prefix}_file :=
+theorem {prefix}_pair : {ns}.{relation} {inputs} {prefix}_file :=
   {ns}.{reader}_iff.mp (Option.some_get {prefix}_read).symm
-theorem {prefix}_checked : {prefix}_summary {prefix}_file = ({ids:?}, [{results}]) := by
+theorem {prefix}_checked : {prefix}_summary {prefix}_file = ({ids:?}, [{results}]{data}) := by
   have h := {prefix}_report
   rw [← Option.some_get {prefix}_read] at h
   exact Option.some.inj h
 theorem {prefix}_names : {prefix}_file.names = {ids:?} :=
   congrArg Prod.fst {prefix}_checked
 theorem {prefix}_results : {prefix}_file.verdicts = [{results}] :=
-  congrArg Prod.snd {prefix}_checked
+  congrArg {second} {prefix}_checked
 {conclusions}"
     )?;
     audits.push(format!("{prefix}_checked"));
@@ -475,16 +744,86 @@ theorem {prefix}_results : {prefix}_file.verdicts = [{results}] :=
         writeln!(
             code,
             "
-theorem {prefix}_program : ¬ {ns}.ProgramCorrect {inputs} :=
+theorem {prefix}_program : ¬ {ns}.{program} {inputs} :=
   {prefix}_pair.refutedProgram {prefix}_witness_{i}"
         )?;
     } else {
         writeln!(
             code,
             "
-theorem {prefix}_program : {ns}.ProgramCorrect {inputs} :=
+theorem {prefix}_program : {ns}.{program} {inputs} :=
   {prefix}_pair.allProved (by rw [{prefix}_results]; rfl)"
         )?;
+    }
+    if let Some(values) = &counts {
+        writeln!(
+            code,
+            "theorem {prefix}_instances : {prefix}_file.counts = {values:?} :=
+  congrArg (fun row => row.2.2) {prefix}_checked
+theorem {prefix}_coverage :
+    ∃ jobs, {ns}.jobs sourceText = some jobs ∧
+      {prefix}_file.names = jobs.map {ns}.Job.name ∧
+      {prefix}_file.counts = jobs.map (fun j => 2 ^ j.domains.flatten.length) ∧
+      {prefix}_file.verdicts.length = jobs.length :=
+  {prefix}_pair.coverage"
+        )?;
+        audits.extend(["instances", "coverage"].map(|s| format!("{prefix}_{s}")));
+    }
+    if feature == Feature::Generic {
+        writeln!(
+            code,
+            "theorem {prefix}_agrees : {ns}.Agrees sourceText emittedText :=
+  {prefix}_pair.agrees"
+        )?;
+        audits.push(format!("{prefix}_agrees"));
+        if failures == 0 {
+            writeln!(
+                code,
+                "theorem {prefix}_typed : {ns}.TypeCorrect sourceText :=
+  {prefix}_program.typed"
+            )?;
+            audits.push(format!("{prefix}_typed"));
+        } else {
+            let i = first_bad.ok_or("missing generic counterexample")?;
+            writeln!(
+                code,
+                "theorem {prefix}_typed : ¬ {ns}.TypeCorrect sourceText :=
+  {prefix}_pair.parsed.refutedProgram {prefix}_witness_{i}"
+            )?;
+            audits.push(format!("{prefix}_typed"));
+        }
+    }
+    if feature == Feature::Generic {
+        let m = format!("{ns}.Machine");
+        let (neg, proof) = if first_bad.is_some() {
+            ("¬ ", "fun cert => generic_program cert.correct")
+        } else {
+            ("", "⟨generic_file, generic_machine, generic_link, generic_file.verify_iff.mp (by unfold ECMA.GenericFunctions.File.verify; rw [generic_results]; rfl)⟩")
+        };
+        writeln!(
+            code,
+            "theorem generic_connected : ({m}.attach generic_file.scripts emittedText).isSome = true := by rfl'
+def generic_machine := ({m}.attach generic_file.scripts emittedText).get generic_connected
+theorem generic_link : {m}.Attached sourceText emittedText generic_file generic_machine :=
+  ({m}.attached_iff generic_pair).mp (Option.some_get generic_connected).symm
+theorem generic_pure : ECMA.Purity.Certified generic_machine :=
+  generic_link.bridge.certified
+theorem generic_correct : {neg}{m}.Certified sourceText emittedText :=
+  {proof}"
+        )?;
+        audits.extend(["connected", "link", "pure", "correct"].map(|s| format!("generic_{s}")));
+        for (i, sample) in machine.iter().enumerate() {
+            match *sample {
+                "proved" => writeln!(code,
+                    "theorem generic_execution_{i} : {m}.SatisfiesAt sourceText emittedText generic_file generic_machine {i} :=
+  generic_link.satisfiesAt generic_result_{i}")?,
+                "object" | "fn" => continue,
+                _ => writeln!(code,
+                    "theorem generic_execution_{i} : {m}.ReplaysAt sourceText emittedText generic_file generic_machine {i} generic_example_{i} :=
+  generic_link.replaysAt generic_witness_{i} ⟨_, rfl⟩")?,
+            }
+            audits.push(format!("generic_execution_{i}"));
+        }
     }
     if feature == Feature::JsxContracts {
         writeln!(
@@ -546,7 +885,9 @@ theorem {prefix}_program : {ns}.ProgramCorrect {inputs} :=
             audits.push(format!("{prefix}_original_{i}"));
         }
     }
-    effects::certify(work, code, &audits, messages, failures)
+    let mut report = effects::certify(work, code, &audits, messages, failures)?;
+    report.type_instances = counts;
+    Ok(report)
 }
 
 #[test]
@@ -568,6 +909,26 @@ fn namespace_evidence_checks_every_integer() -> Result<()> {
         "1 2 0\n#eval",
     ] {
         assert!(namespace_witness("main", answer).is_err(), "{answer}");
+    }
+    Ok(())
+}
+
+#[test]
+fn variance_parameters_are_encoded_as_character_codes() -> Result<()> {
+    let example = variance_witness("Sink", "true 84 95 49")?;
+    assert_eq!(example.term, "⟨[83, 105, 110, 107], [84, 95, 49], true⟩");
+    for invalid in [
+        "",
+        "false",
+        "0 84",
+        "true 49",
+        "true 090",
+        "true -1",
+        "true 84 93",
+        "true T",
+        "false 10000",
+    ] {
+        assert!(variance_witness("Bad", invalid).is_err(), "{invalid}");
     }
     Ok(())
 }

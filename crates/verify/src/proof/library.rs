@@ -8,7 +8,7 @@ use std::path::Path;
 
 pub(super) fn append(code: &mut String, name: &str, previous: &[&str]) -> Result<()> {
     let module = fs::read_to_string(ROOT.join(format!("proofs/{name}.lean")))?;
-    let mut body = module.as_str();
+    let mut body = module.trim_start();
     while let Some(tail) = body.strip_prefix("import ") {
         let (import, rest) = tail.split_once('\n').ok_or("missing model body")?;
         if import != "Std" && !previous.contains(&import) {
@@ -171,7 +171,7 @@ pub(crate) fn differential(
     let mut batch = Batch::new();
     batch.extend("HarnessNode", selected)?;
     for (name, text) in scripts {
-        let mut body = text.as_str();
+        let mut body = text.trim_start();
         while let Some(import) = body.strip_prefix("import ") {
             let (name, tail) = import.split_once('\n').ok_or("missing entry point body")?;
             if name != "Std" && !selected.contains(&name) {
@@ -243,7 +243,8 @@ impl Groups {
 }
 
 pub(crate) fn dependencies(text: &str) -> impl Iterator<Item = &str> {
-    text.lines()
+    text.trim_start()
+        .lines()
         .take_while(|l| l.starts_with("import "))
         .filter_map(|l| l.strip_prefix("import "))
         .filter(|s| *s != "Std")
@@ -273,6 +274,7 @@ pub(crate) fn closure(
 fn readers() -> impl DoubleEndedIterator<Item = &'static str> {
     MODELS
         .iter()
+        .chain(super::TYPE_MODELS)
         .chain(ECMA_MODELS)
         .chain(EFFECT_MODELS)
         .chain(OBJECT_MODELS)
@@ -291,6 +293,27 @@ pub(super) fn operation(mode: Model, root: &'static str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_only_models_avoid_the_ecma_machine() -> Result<()> {
+        assert_eq!(
+            dependencies("\n  import TypeLevel\n").collect::<Vec<_>>(),
+            ["TypeLevel"]
+        );
+        for root in ["GenericFunctionRead", "VarianceProgram", "TypeLevel"] {
+            let modules = closure(readers(), [root.to_owned()].into())?;
+            assert!(modules.contains(&root));
+            assert!(
+                !modules
+                    .iter()
+                    .any(|m| m.starts_with("Ecma") || m.starts_with("Effect")),
+                "{root} loads a runtime"
+            );
+        }
+        let execution = closure(readers(), ["GenericFunctionMachine".to_owned()].into())?;
+        assert!(execution.contains(&"EcmaPurity") && execution.contains(&"EcmaEvaluate"));
+        Ok(())
+    }
 
     #[test]
     fn staged_units_check_dependencies_before_any_lean_job() -> Result<()> {

@@ -1,0 +1,30 @@
+type First<T> = T extends readonly [infer Head, ...unknown[]] ? Head : never;
+type Tail<T> = T extends readonly [unknown, ...infer Rest] ? Rest : never;
+type Last<T> = T extends readonly [...unknown[], infer End] ? End : never;
+type Middle<T> = T extends readonly [unknown, ...infer Rest, unknown] ? Rest : never;
+type Swap<T> = T extends readonly [infer A, infer B] ? [B, A] : never;
+type Edges<T> = T extends readonly [infer E, ...unknown[], infer E] ? E : never;
+type Mutable<T> = T extends [infer X, ...unknown[]] ? X : false;
+type Fixed<T> = [T] extends [readonly [infer A, infer B]] ? [A, B] : never;
+type Locked<T> = [T] extends [readonly [unknown, ...infer Rest]] ? Rest : never;
+type All<T> = [T] extends [readonly [...infer Rest]] ? Rest : never;
+type IsOne<T> = T extends [1] ? true : false;
+
+export type check_first = [First<readonly [1, 2] | ["a"] | number[]>, 1 | "a"];
+export type check_tail = [Tail<readonly ["x", 2, false]>, [2, false]];
+export type check_last = [Last<readonly [null, "end"]>, "end"];
+export type check_single = [Tail<readonly [0]>, []];
+export type check_middle = [Middle<[0, 1, 2, 3]>, [1, 2]];
+export type check_edges = [Edges<readonly ["a", "b", "c"]>, "a" | "c"];
+export type check_readonly = [Mutable<readonly [1]>, false];
+export type check_array = [First<readonly string[]>, never];
+export type check_swap = [Swap<readonly [1, 2] | [3, 4]>, [2, 1] | [4, 3]];
+export type check_fixed = [Fixed<readonly [1, 2] | [3, 4]>, [1 | 3, 2 | 4]];
+export type check_rest = [Locked<[0, 1, 2] | readonly [3, 4]>, [1, 2] | [4]];
+export type check_unknown = [Fixed<never>, [unknown, unknown]];
+export type check_uncertain = [Locked<never>, unknown[]];
+export type check_reduced = [IsOne<All<readonly [1] | [number]>>, false];
+export type check_unreduced = [IsOne<[1] | [number]>, boolean];
+
+type Take<T extends "red" | "blue" | 0> = First<readonly [T, null]>;
+export type Take_ensures<T> = T;

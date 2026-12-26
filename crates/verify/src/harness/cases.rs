@@ -93,6 +93,7 @@ pub(super) struct Observed {
     pub rejected_js: usize,
     pub node_differences: Vec<Value>,
     pub node_version: Option<String>,
+    pub type_instances: Option<Vec<usize>>,
     pub script_us: Option<(u64, u64)>,
     pub rust_us: Option<u64>,
     pub reference_us: Option<u64>,
@@ -103,6 +104,7 @@ pub(super) struct Observed {
 impl Observed {
     pub fn json(&self) -> Value {
         json!({
+            "type_instances":self.type_instances,
             "outcome": self.status, "evidence": self.evidence, "proved":self.proved,
             "refuted":self.refuted, "unknown":self.unknown,
             "ambiguous":self.quality.map(|(a,_)|a), "partial":self.quality.map(|(_,p)|p),
@@ -478,6 +480,8 @@ impl Observed {
             || text.lines().count() != 1
             || !text.starts_with("Node ")
             || !text.contains(&format!(" and Lean agreed on {matched} "))
+            || (name == "type-level"
+                && !text.contains(&format!(", {unsupported} unsupported inputs ")))
             || (name == "check" && !text.ends_with(&format!("Unsupported cases: {unsupported}.\n")))
         {
             return Err(format!(
@@ -577,7 +581,7 @@ impl Run<'_> {
         if project.is_none() && commonjs.is_none() {
             fs::write(&snapshot, &source)?;
         }
-        let check = |binary: &Path| -> Result<()> {
+        let check = |binary: &Path| -> Result<Vec<String>> {
             if language == crate::Language::Js {
                 javascript::parse_script(binary, &snapshot, &source)
             } else if let Some(input) = &commonjs {
@@ -588,10 +592,15 @@ impl Run<'_> {
                 if let Some(decl) = &declaration {
                     decl.check(binary, self.work)?;
                 }
-                crate::typecheck_for(binary, &snapshot, feature.target())
+                if feature.type_only() {
+                    return feature.check_types(binary, self.work, &source);
+                } else {
+                    crate::typecheck_for(binary, &snapshot, feature.target())
+                }
             } else {
                 typecheck(binary, &snapshot)
-            }
+            }?;
+            Ok(Vec::new())
         };
         let started = Instant::now();
         let rust = check(&compiler());
@@ -612,7 +621,17 @@ impl Run<'_> {
             )
             .into());
         }
-        obs.status = if script { "script-parsed" } else { "typed" };
+        let rejected = rust?;
+        if rejected != reference? {
+            return Err("compiler disagreement on rejected variance declarations".into());
+        }
+        obs.status = if script {
+            "script-parsed"
+        } else if rejected.is_empty() {
+            "typed"
+        } else {
+            "variance-rejected"
+        };
         if self.stage == Stage::Types {
             return Ok(());
         }
@@ -626,7 +645,15 @@ impl Run<'_> {
                 obs.project(self, project.as_ref().ok_or("missing project")?, goal)
             }
             Suite::Operation(f, expected) => {
-                let report = if let Some(input) = &commonjs {
+                let report = if f.type_only() {
+                    let names = f.inspect(&source)?;
+                    let report =
+                        f.verify_types(self.work, &source, &names, &rejected, self.model)?;
+                    if report.certificate.contains("def emittedText") {
+                        return Err("type-only proof unexpectedly contains JS output".into());
+                    }
+                    report
+                } else if let Some(input) = &commonjs {
                     let outputs = input.emit(self.work)?;
                     let report =
                         proof::operations::verify_commonjs(self.work, input, &outputs, self.model)?;
@@ -660,6 +687,32 @@ impl Run<'_> {
                 {
                     return Err("missing operational proof audit".into());
                 }
+                if f == super::Feature::Generic
+                    && ["agrees", "typed", "pure", "link", "correct", "execution_0"]
+                        .iter()
+                        .any(|s| {
+                            !report
+                                .certificate
+                                .contains(&format!("#print axioms generic_{s}\n"))
+                        })
+                {
+                    return Err("missing generic execution proof".into());
+                }
+                if f == super::Feature::TypeLevel {
+                    let expected =
+                        catalog::type_instances(&case.id).ok_or("missing type coverage target")?;
+                    if report.type_instances.as_deref() != Some(expected)
+                        || !report
+                            .certificate
+                            .contains("#print axioms type_level_coverage\n")
+                        || !report
+                            .certificate
+                            .contains("#print axioms type_level_instances\n")
+                    {
+                        return Err(format!("incorrect finite coverage for {}", case.id).into());
+                    }
+                }
+                obs.type_instances = report.type_instances;
                 obs.detail = report.messages;
                 obs.evidence = Some(f.label());
                 match expected {

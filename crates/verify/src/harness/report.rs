@@ -9,6 +9,7 @@ pub(super) const SCHEMA: u32 = 1;
 #[derive(Default)]
 pub(super) struct Totals {
     pub proved: usize,
+    type_instances: usize,
     pub refuted: usize,
     pub quality: usize,
     pub ambiguous: usize,
@@ -23,6 +24,7 @@ pub(super) struct Totals {
 impl Totals {
     pub fn include(&mut self, obs: &Observed) {
         self.proved += obs.proved;
+        self.type_instances += obs.type_instances.iter().flatten().sum::<usize>();
         self.refuted += obs.refuted;
         self.unknown += obs.unknown;
         self.matched += obs.matched_js;
@@ -264,6 +266,7 @@ pub(super) fn build(
                 result.unknown,
                 result.quality,
                 result.evidence,
+                &result.type_instances,
                 &result.detail,
                 result.matched_js,
                 result.unsupported_js,
@@ -338,7 +341,7 @@ pub(super) fn build(
             && totals.unknown==0 && scheduled==claims,
         "changed_results":changed_results,
         "failures":failed+strict_failures,"strict_failures":strict_failures,"changed_inputs":changed,
-        "coverage":{"cases":outcomes,"evidence":evidence,"proved":totals.proved,"refuted":totals.refuted,
+        "coverage":{"cases":outcomes, "type_instances":totals.type_instances,"evidence":evidence,"proved":totals.proved,"refuted":totals.refuted,
             "unknown":totals.unknown,"claims":claims,"expected_claims":scheduled,
             "unaccounted":scheduled.saturating_sub(claims),
             "quality_checked":totals.quality,"unique":totals.quality-totals.ambiguous,"total":totals.quality-totals.partial,

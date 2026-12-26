@@ -405,3 +405,55 @@ fn rejected_effects_and_async_contracts_never_publish_javascript() -> Result<()>
     }
     Ok(())
 }
+
+#[test]
+fn type_proofs_cannot_publish_or_consume_js() {
+    for args in [
+        vec!["--emit-js".into(), "file.js".into(), "a.ts".into()],
+        vec!["--match-js".into(), "file.js".into(), "a.ts".into()],
+    ] {
+        for exec in [
+            Execution::TypeLevel,
+            Execution::Operation(Feature::GenericType),
+            Execution::Operation(Feature::Variance),
+        ] {
+            let err = verify_execution(&args, exec).unwrap_err();
+            assert!(err.to_string().contains("no JavaScript output"));
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the release compiler and Lean"]
+fn source_only_certificates_bind_all_claims_and_reject_unsupported_domains() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let source = temp.path().join("input.ts");
+    let cert = temp.path().join("checked.lean");
+    let check = |flag: &str| {
+        verify_execution(
+            &[source.clone().into(), flag.into(), cert.clone().into()],
+            Execution::TypeLevel,
+        )
+    };
+    for invalid in [
+        "type check_x = [any, string];",
+        "type check_x<T extends string> = [T, T];",
+        "type Bound = 1; type check_x<Bound extends 1|2, X extends Bound> = [X|1,1];",
+        "type Bad<out T> = (x: T) => Missing;",
+    ] {
+        fs::write(&source, invalid)?;
+        assert!(check("--emit").is_err(), "{invalid}");
+        assert!(!cert.exists());
+    }
+    let valid = "type check_x<T extends 1|2> = [T, T]; type check_y = [boolean, true|false];";
+    fs::write(&source, valid)?;
+    assert_eq!(check("--emit")?, ExitCode::SUCCESS);
+    let proof = fs::read_to_string(&cert)?;
+    assert!(!proof.contains("def emittedText"));
+    assert!(proof.contains("#print axioms type_level_coverage\n"));
+    assert!(proof.contains("type_level_file.counts = [4, 1]"));
+    assert_eq!(check("--replay")?, ExitCode::SUCCESS);
+    fs::write(&source, format!("{valid}\n"))?;
+    assert!(check("--replay").is_err());
+    Ok(())
+}

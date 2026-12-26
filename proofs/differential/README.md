@@ -14,6 +14,14 @@ The catalog covers primitive calculations, UTF-16 strings, optional chains, temp
 
 The [KPI report](../harness/README.ja.md) separates exact model comparisons (`node_matches`), known differences (`node_differences`), syntax rejected by both sides (`node_syntax_rejections`) and unsupported inputs (`node_unsupported`). Some suites compare contract judgments or event traces. These finite observations do not add to proved contracts. All suites reject unexpected observations. In addition, `--strict` returns nonzero for any remaining known difference. See [async iterator cleanup](for-await.md), [spread getter order](spread-order.md), [early exit in a search](async-array-find.md) and [Unicode word boundaries](regexp-boundary.md) for reproductions.
 
+## Type contracts and erased generics
+
+```sh
+target/release/ts-verify --harness --node --jobs 1 --case type-level --case variance --case generic-functions --json
+```
+
+[Alias contracts](type-level.mjs) instantiate every finite domain and check inferred results, expected types and both assignment directions. [Variance](variance.mjs) compares annotation diagnostics with structural assignments between concrete instances. The harness requires both tsc-rs and TypeScript 7 for these two suites. Set `TS_VERIFY_REFERENCE_TSC` to override the reference executable. [Generic functions](generic-functions.mjs) compare the values returned by the emitted program with the model. These measurements complement the [proofs](../Types.md).
+
 ## Checking effects and completion order
 
 Run a subset with `--harness --node --case receivers --case factory --case blocks --case resources`. [receivers](receivers.mjs) checks proxy receiver identity, private getters and prototype traps. [factory](factory.mjs) observes object histories. [blocks](blocks.mjs) checks which completion survives cleanup. [resources](resources.mjs) records disposal, nested errors, and promise turns using a runtime that supports explicit resource management. The array suites include [changes during iteration](array-foreach.mjs), [stable sorting](array-sort.mjs) and [stack operations](array-stack.mjs). Each runner reports its finite test count separately from the corresponding universal proofs.

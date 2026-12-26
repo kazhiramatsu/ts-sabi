@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,19 @@ export function run(binary, args, env = process.env, input = "") {
     throw Error([result.stderr, result.stdout, result.error].filter(Boolean).join("\n") || binary + " failed");
   }
   return result.stdout;
+}
+
+// Direct invocations can run with only tsc-rs. The KPI harness also
+// requires the independent TypeScript 7 check for type-only comparisons.
+export function typeCompilers() {
+  const compilers = [[compiler, "tsc-rs"]];
+  const override = process.env.TS_VERIFY_REFERENCE_TSC;
+  const reference = override ? resolve(override) : join(proofs, "../target/typescript7/bin/tsc");
+  if (override || process.env.TS_VERIFY_LEAN_BATCH === "1" || existsSync(reference)) {
+    if (!/^Version 7\./.test(run(reference, ["--version"]))) throw Error("Expected TypeScript 7");
+    compilers.push([reference, "TypeScript 7"]);
+  }
+  return compilers;
 }
 
 // The fixture supplies a fixed Lean entry point and any input paths.

@@ -10,6 +10,7 @@
 cargo build --locked --release -j 2 -p tsc-rs-cli -p tsc-rs-verify
 export RUST_TEST_THREADS=1 LEAN_NUM_THREADS=1
 target/release/ts-verify --harness --syntax
+target/release/ts-verify --harness --type-level --jobs 1 --json > target/verify-types.json
 target/release/ts-verify --harness --pure --jobs 1 --json > target/verify-pure.json
 target/release/ts-verify --harness --types --json > target/verify-types.json
 target/release/ts-verify --harness --case valid --case invalid --case state/errors
@@ -29,6 +30,8 @@ target/release/ts-verify --harness --node --case for-await --strict --json > tar
 
 `--case` は複数回指定できます。名前は [登録表](../../crates/verify/src/harness/catalog.rs) と JSON の `cases[].case` で確認できます。利用者のファイル名や式は Node に渡しません。通常の証明では JavaScript を実行しません。差分テストはリポジトリにある固定のコードを実行するため、信頼できるチェックアウトでのみ実行してください。
 
+[`--harness --type-level`](../Types.ja.md) は出力 JS を使わない仕様だけを選択します。`--types` は両コンパイラでの検査までで停止するため、証明の件数には加えません。変性注釈の違反が TS2636 で報告された場合は `variance-rejected` として区別します。型エイリアスの `type_instances` は、反復を除いた各仕様の型引数の組み合わせ数です。集計値はハーネスの `coverage.type_instances`、バッチの `type_instances` にあります。ジェネリック関数の全称証明と変性の証明には有限の組み合わせ数を付けません。
+
 `--harness --pure` は外部状態に依存しないことを証明するケースを選びます。`coverage.evidence` の `pure-js` は、外部へのアクセスがないことを証明したケース数です。仕様に反例のある純粋関数も含むため、仕様の判定は `proved`、`refuted`、`unknown` を確認してください。
 
 非厳格な `with` の `.js` は `--types` で `script-parsed` と記録します。所要時間も `rust_script_parse` と `reference_script_parse` に分け、型検査の時間から除きます。
@@ -41,6 +44,7 @@ target/release/ts-verify --harness --node --case for-await --strict --json > tar
 
 ```sh
 target/release/ts-verify --batch --jobs 1 --json proofs/valid.ts proofs/invalid.ts proofs/state/counter.ts
+target/release/ts-verify --batch --type-level --jobs 1 --json proofs/types/conditional.ts proofs/variance/valid.ts
 target/release/ts-verify --batch --json proofs/jsx/render.tsx proofs/objects/enumSpec.ts proofs/rawTemplate.ts
 target/release/ts-verify --batch --project --require-ecma --require-unique --require-total-spec --json proofs/project/main.ts
 ```

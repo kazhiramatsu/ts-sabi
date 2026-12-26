@@ -57,6 +57,16 @@ Each Lean invocation uses `-j1`. The default harness and batch commands use
 one worker. Run Rust tests with `RUST_TEST_THREADS=1` to keep separate tests
 from starting several checks at once.
 
+## Start with type contracts
+
+[Type contracts](Types.md) describe mutual assignability, inferred types, variance annotations and generic return types. Use `--type-level` for an independent source-only check. To verify a generic implementation against the emitted JS too, use `--generic`.
+
+```sh
+target/debug/ts-verify --type-level proofs/types/conditional.ts
+target/debug/ts-verify --type-level proofs/variance/methods.ts
+target/debug/ts-verify --generic proofs/generics/generic.ts
+```
+
 ## Start with pure functions
 
 `--pure` reads input domains and contracts from TypeScript and recovers the

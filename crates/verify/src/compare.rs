@@ -368,6 +368,7 @@ fn check_project_versions(work: &Path, proofs: &Path, reference: &Path) -> Resul
 fn modules() -> impl DoubleEndedIterator<Item = &'static str> {
     proof::MODELS
         .iter()
+        .chain(proof::TYPE_MODELS)
         .chain(proof::ECMA_MODELS)
         .chain(proof::EFFECT_MODELS)
         .chain(proof::OBJECT_MODELS)
@@ -425,6 +426,10 @@ fn modules() -> impl DoubleEndedIterator<Item = &'static str> {
             "EcmaArrayMethodsReadTests",
             "EcmaArraySearchReadTests",
             "AsyncGeneratorConsumerTests",
+            "GenericFunctionMachineTests",
+            "VarianceTests",
+            "TypeLevelTests",
+            "GenericFunctionTests",
             "EcmaPurityTests",
             "JsxReducerTests",
             "WithTests",

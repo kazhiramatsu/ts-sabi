@@ -39,6 +39,12 @@ private def starting : Nat → List String
 def reserved (name : List Nat) : Bool :=
   (starting (name.headD 0)).any fun word => name == letters word
 
+-- The direct strict readers exclude shadowing the distinguished
+-- undefined value as well as strict-mode reserved bindings.
+def strictBinding (name : List Nat) : Bool :=
+  !name.isEmpty && !numberHead name && name.all wordUnit && !reserved name &&
+    name != letters "arguments" && name != letters "eval" && name != letters "undefined"
+
 private def identifierUnit (n : Nat) : Bool :=
   wordUnit n && !space n && n ≤ 0x10ffff && (n < 0xd800 || 0xe000 ≤ n)
 

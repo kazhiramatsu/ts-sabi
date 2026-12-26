@@ -1,5 +1,4 @@
 import Assertions
-import EffectRead
 
 /- A private predicate may precede one exported assertion. Every token
    of both function bodies is read independently on each side. The JS
@@ -25,7 +24,7 @@ def items (text : List Nat) : Option (List Item) := do
   group [] [] (← lex text)
 
 def binding (id : List Nat) : Bool :=
-  Effect.Reader.binding id &&
+  Template.strictBinding id &&
     !["Error", "TypeError", "RangeError", "ReferenceError"].any (fun name => id == letters name)
 
 def domain : Nat → List Item → Option Domain

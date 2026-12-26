@@ -166,6 +166,7 @@ import ProjectCoverage
 import ProjectOrigin
 import ProjectVersion
 import ProjectVersionOutput
+import PrimitiveObservations
 import EcmaOperators
 import EcmaOperatorLaws
 import EcmaSyntax
@@ -803,6 +804,7 @@ import NamespaceTests
 import JsxFactory
 import JsxPrelude
 import Assertions
+import AssertionsOperatorLaws
 import AssertionsRead
 import AssertionsReadTests
 import NamespaceMerge
@@ -843,6 +845,21 @@ import JsxReducerTests
 import EcmaPurity
 import EcmaPureContract
 import EcmaPurityTests
+import GenericFunction
+import GenericFunctionRead
+import GenericFunctionTests
+import TypeLevelTypes
+import TypeLevelSemantics
+import TypeLevel
+import TypeLevelTests
+import Variance
+import VarianceWitness
+import VarianceRead
+import VarianceProgram
+import VarianceTests
+import GenericFunctionExpr
+import GenericFunctionMachine
+import GenericFunctionMachineTests
 
 open Primitive
 
@@ -7088,6 +7105,197 @@ open Primitive
 #print axioms ECMA.Purity.Certified.always
 #print axioms ECMA.Purity.Always.unique
 #print axioms ECMA.Purity.Certified.satisfies
+#print axioms ECMA.GenericFunctions.Ty.holds_iff
+#print axioms ECMA.GenericFunctions.Ty.transfer
+#print axioms ECMA.GenericFunctions.Ty.monotone
+#print axioms ECMA.GenericFunctions.sample_representative
+#print axioms ECMA.GenericFunctions.representative_for
+#print axioms ECMA.GenericFunctions.Trial.mem
+#print axioms ECMA.GenericFunctions.Function.complete
+#print axioms ECMA.GenericFunctions.Trial.allowed_iff
+#print axioms ECMA.GenericFunctions.Trial.contains_iff
+#print axioms ECMA.GenericFunctions.Function.issue_iff
+#print axioms ECMA.GenericFunctions.Function.verdict_iff
+#print axioms ECMA.GenericFunctions.Function.reproduces
+#print axioms ECMA.GenericFunctions.Function.Reproduces.refutes
+#print axioms ECMA.GenericFunctions.File.count_eq
+#print axioms ECMA.GenericFunctions.File.name_at
+#print axioms ECMA.GenericFunctions.File.verdict_at
+#print axioms ECMA.GenericFunctions.File.verify_iff
+#print axioms ECMA.GenericFunctions.closed_condition
+#print axioms ECMA.GenericFunctions.independent
+#print axioms ECMA.GenericFunctions.readTS_iff
+#print axioms ECMA.GenericFunctions.Parsed.same
+#print axioms ECMA.GenericFunctions.Parsed.distinct
+#print axioms ECMA.GenericFunctions.Parsed.pure
+#print axioms ECMA.GenericFunctions.Parsed.invoked
+#print axioms ECMA.GenericFunctions.Parsed.correctAt
+#print axioms ECMA.GenericFunctions.Parsed.exposesAt
+#print axioms ECMA.GenericFunctions.Parsed.refutedAt
+#print axioms ECMA.GenericFunctions.Parsed.refutedProgram
+#print axioms ECMA.GenericFunctions.Parsed.allProved
+#print axioms ECMA.GenericFunctions.type_iff
+#print axioms ECMA.GenericFunctions.readPair_iff
+#print axioms ECMA.GenericFunctions.Corresponds.parsed
+#print axioms ECMA.GenericFunctions.Corresponds.agrees
+#print axioms ECMA.GenericFunctions.Corresponds.correctAt
+#print axioms ECMA.GenericFunctions.Corresponds.exposesAt
+#print axioms ECMA.GenericFunctions.Corresponds.refutedAt
+#print axioms ECMA.GenericFunctions.ProgramCorrect.typed
+#print axioms ECMA.GenericFunctions.Corresponds.refutedProgram
+#print axioms ECMA.GenericFunctions.Corresponds.allProved
+#print axioms ECMA.GenericFunctions.program_iff
+#print axioms ECMA.GenericFunctions.TypeCorrectAt.returns
+#print axioms ECMA.GenericFunctions.CorrectAt.returns
+#print axioms ECMA.GenericFunctions.CounterexampleAt.replay
+#print axioms Source.TypeLevel.Atom.fits_refl
+#print axioms Source.TypeLevel.Atom.parent_terminal
+#print axioms Source.TypeLevel.Atom.fits_trans
+#print axioms Source.TypeLevel.covered_iff
+#print axioms Source.TypeLevel.covered_refl
+#print axioms Source.TypeLevel.covered_trans
+#print axioms Source.TypeLevel.slots_refl
+#print axioms Source.TypeLevel.slots_trans
+#print axioms Source.TypeLevel.slots_elements
+#print axioms Source.TypeLevel.elements_trans
+#print axioms Source.TypeLevel.compatible_trans
+#print axioms Source.TypeLevel.Part.fits_refl
+#print axioms Source.TypeLevel.Part.fits_top
+#print axioms Source.TypeLevel.Part.fits_trans
+#print axioms Source.TypeLevel.assignable_iff
+#print axioms Source.TypeLevel.equalTypes_iff
+#print axioms Source.TypeLevel.Part.parent_fits
+#print axioms Source.TypeLevel.normalized_member
+#print axioms Source.TypeLevel.normalized_covers
+#print axioms Source.TypeLevel.normalize_exact
+#print axioms Source.TypeLevel.unite_iff
+#print axioms Source.TypeLevel.miss_none
+#print axioms Source.TypeLevel.miss_some
+#print axioms Source.TypeLevel.difference_none
+#print axioms Source.TypeLevel.difference_some
+#print axioms Source.TypeLevel.Separates.refutes
+#print axioms Source.TypeLevel.infer_never
+#print axioms Source.TypeLevel.infer_array
+#print axioms Source.TypeLevel.infer_empty_tuple
+#print axioms Source.TypeLevel.infer_readonly_refused
+#print axioms Source.TypeLevel.mapM_values
+#print axioms Source.TypeLevel.inferred_member
+#print axioms Source.TypeLevel.infer_scope
+#print axioms Source.TypeLevel.infer_fallback
+#print axioms Source.TypeLevel.distribute_never
+#print axioms Source.TypeLevel.distribute_exact
+#print axioms Source.TypeLevel.parameter_case
+#print axioms Source.TypeLevel.blocked_case
+#print axioms Source.TypeLevel.applies_iff
+#print axioms Source.TypeLevel.subsets_count
+#print axioms Source.TypeLevel.filter_mem
+#print axioms Source.TypeLevel.values_iff
+#print axioms Source.TypeLevel.instantiations_iff
+#print axioms Source.TypeLevel.chosen_admits
+#print axioms Source.TypeLevel.mapM_inputs
+#print axioms Source.TypeLevel.Job.prepared
+#print axioms Source.TypeLevel.Job.row_origin
+#print axioms Source.TypeLevel.Job.prepared_iff
+#print axioms Source.TypeLevel.product_count
+#print axioms Source.TypeLevel.mapped_eq
+#print axioms Source.TypeLevel.Job.inputs
+#print axioms Source.TypeLevel.Job.count
+#print axioms Source.TypeLevel.Job.Refutes.invalid
+#print axioms Source.TypeLevel.Task.failure_none
+#print axioms Source.TypeLevel.Task.failure_some
+#print axioms Source.TypeLevel.Reader.comparison_iff
+#print axioms Source.TypeLevel.read_iff
+#print axioms Source.TypeLevel.File.decide_iff
+#print axioms Source.TypeLevel.Corresponds.correct
+#print axioms Source.TypeLevel.program_iff
+#print axioms Source.TypeLevel.Corresponds.satisfies
+#print axioms Source.TypeLevel.Corresponds.allProved
+#print axioms Source.TypeLevel.exact_failure
+#print axioms Source.TypeLevel.Failure.refutes
+#print axioms Source.TypeLevel.mapM_total
+#print axioms Source.TypeLevel.Job.Holds.prepares
+#print axioms Source.TypeLevel.decide_iff
+#print axioms Source.TypeLevel.Corresponds.verdictAt
+#print axioms Source.TypeLevel.Corresponds.correctAt
+#print axioms Source.TypeLevel.Corresponds.exposesAt
+#print axioms Source.TypeLevel.Corresponds.refutedAt
+#print axioms Source.TypeLevel.Corresponds.refutedProgram
+#print axioms Source.TypeLevel.Corresponds.coverage
+#print axioms Source.TypeLevel.products_iff
+#print axioms Source.TypeLevel.strings_iff
+#print axioms Source.TypeLevel.template_exact
+#print axioms Source.TypeLevel.capture_iff
+#print axioms Source.TypeLevel.inferTemplate_never
+#print axioms Source.TypeLevel.capture_member
+#print axioms Source.TypeLevel.capture_success
+#print axioms Source.Variance.Term.subst_comp
+#print axioms Source.Variance.Term.reverse
+#print axioms Source.Variance.arrow_iff
+#print axioms Source.Variance.Term.compare_subst
+#print axioms Source.Variance.Declaration.proves
+#print axioms Source.Variance.proper
+#print axioms Source.Variance.Witness.allowed
+#print axioms Source.Variance.Witness.refutes
+#print axioms Source.Variance.Declaration.exposes
+#print axioms Source.Variance.Declaration.failure_iff
+#print axioms Source.Variance.Declaration.assigns_iff
+#print axioms Source.Variance.Witness.rejected
+#print axioms Source.Variance.Declaration.primitive_iff
+#print axioms Source.Variance.Declaration.lost_number
+#print axioms Source.Variance.read_iff
+#print axioms Source.Variance.Corresponds.coverage
+#print axioms Source.Variance.Corresponds.scoped
+#print axioms Source.Variance.Corresponds.correctAt
+#print axioms Source.Variance.Corresponds.exposesAt
+#print axioms Source.Variance.Corresponds.refutedAt
+#print axioms Source.Variance.Corresponds.refutedProgram
+#print axioms Source.Variance.Corresponds.allProved
+#print axioms Source.Variance.program_iff
+#print axioms ECMA.Overloads.Machine.value_exact
+#print axioms ECMA.Overloads.Machine.stable
+#print axioms ECMA.Overloads.Machine.sound
+#print axioms ECMA.Overloads.Machine.accepts_info
+#print axioms ECMA.Overloads.Machine.accepts_scope
+#print axioms ECMA.Overloads.Machine.result_exact
+#print axioms ECMA.Overloads.Machine.accepts_eval
+#print axioms ECMA.Overloads.Machine.accepts_red
+#print axioms ECMA.GenericFunctions.Machine.aligned_safe
+#print axioms ECMA.GenericFunctions.Machine.aligned_exports
+#print axioms ECMA.GenericFunctions.Machine.attach_iff
+#print axioms ECMA.GenericFunctions.Machine.Bridge.closed
+#print axioms ECMA.GenericFunctions.Machine.Bridge.scoped
+#print axioms ECMA.GenericFunctions.Machine.Bridge.isolated
+#print axioms ECMA.GenericFunctions.Machine.Bridge.exports
+#print axioms ECMA.GenericFunctions.Machine.Bridge.bounded
+#print axioms ECMA.GenericFunctions.Machine.Bridge.certified
+#print axioms ECMA.GenericFunctions.Machine.Bridge.entry
+#print axioms ECMA.GenericFunctions.Machine.Bridge.execute
+#print axioms ECMA.GenericFunctions.Machine.attached_iff
+#print axioms ECMA.GenericFunctions.Machine.Attached.execute
+#print axioms ECMA.GenericFunctions.Machine.Attached.returns
+#print axioms ECMA.GenericFunctions.Machine.Attached.returnsAt
+#print axioms ECMA.GenericFunctions.Machine.Attached.replay
+#print axioms ECMA.GenericFunctions.Machine.certified_iff
+#print axioms ECMA.GenericFunctions.Machine.Certified.correct
+#print axioms ECMA.GenericFunctions.Machine.Certified.all
+#print axioms Source.Variance.method_iff
+#print axioms Source.Variance.function_property_iff
+#print axioms Source.Variance.method_callback_iff
+#print axioms Source.TypeLevel.Reader.visible_iff
+#print axioms ECMA.GenericFunctions.Machine.Attached.satisfiesAt
+#print axioms ECMA.GenericFunctions.Machine.Attached.replaysAt
+#print axioms Source.TypeLevel.insertCandidate_exact
+#print axioms Source.TypeLevel.reduceCandidates_exact
+#print axioms Source.TypeLevel.TuplePattern.inspect_tuple
+#print axioms Source.TypeLevel.TuplePattern.inspect_array
+#print axioms Source.TypeLevel.TuplePattern.inspect_split
+#print axioms Source.TypeLevel.TuplePattern.inferred_iff
+#print axioms Source.TypeLevel.TuplePattern.rest_never
+#print axioms Source.TypeLevel.TuplePattern.fixed_never
+#print axioms Source.TypeLevel.TuplePattern.lookup_bindings
+#print axioms Source.TypeLevel.TuplePattern.tuple_candidate
+#print axioms Source.TypeLevel.tuple_scope
+#print axioms Source.TypeLevel.tuple_fallback
 
 def atomName : Atom → String
   | .str => "string"

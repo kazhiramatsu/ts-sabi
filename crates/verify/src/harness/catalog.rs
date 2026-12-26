@@ -238,6 +238,18 @@ pub(super) const PROJECTS: &[ProjectGoal] = &[
     },
 ];
 
+pub(super) fn type_instances(name: &str) -> Option<&'static [usize]> {
+    match name {
+        "types/template" => Some(&[1, 1, 1, 1, 1, 1, 1, 16]),
+        "types/templateFault" => Some(&[1, 1, 4]),
+        "types/tupleInference" => Some(&[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 8]),
+        "types/tupleInferenceFault" => Some(&[1, 1, 1, 4]),
+        "types/conditional" => Some(&[1, 1, 1, 1, 1, 1, 1, 32]),
+        "types/conditionalFault" => Some(&[1, 1, 4, 1]),
+        _ => None,
+    }
+}
+
 pub(super) fn pure(name: &str) -> bool {
     matches!(
         name,
@@ -247,7 +259,6 @@ pub(super) fn pure(name: &str) -> bool {
             | "division"
             | "broken"
             | "guards"
-            | "quoted"
             | "valid"
             | "invalid"
             | "nullish"
@@ -276,6 +287,7 @@ fn runtime_with_intrinsics(name: &str) -> bool {
             | "literals"
             | "ratios"
             | "text"
+            | "quoted"
             | "codePoint"
             | "stepValues"
             | "stepValueFaults"
@@ -395,6 +407,9 @@ pub(super) const EXECUTABLE: &[(&str, &str, usize, usize)] = &[
     ("commonjs-project", "NamespaceProjectCases", 131, 0),
     ("umd", "UmdCases", 835, 0),
     ("assertions", "AssertionCases", 1107, 0),
+    ("type-level", "TypeLevelCases", 1242, 4),
+    ("variance", "VarianceCases", 105, 0),
+    ("generic-functions", "GenericFunctionCases", 1499, 0),
     ("overloads", "OverloadCases", 2514, 0),
     ("with", "WithCases", 384, 0),
     ("namespace", "NamespaceCases", 1183, 0),

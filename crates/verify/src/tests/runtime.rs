@@ -178,3 +178,25 @@ fn pure_requests_always_use_both_readers() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires Lean and the release tsc-rs CLI"]
+fn pure_rejects_ambient_access_even_in_a_contract() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let cert = tmp.path().join("unsupported.lean");
+    let js = tmp.path().join("unsupported.mjs");
+    let err = verify_module(
+        &ROOT.join("proofs/quoted.ts"),
+        Some(&cert),
+        None,
+        Mode::Source,
+        Request {
+            target: Target::Save(&js),
+            runtime: javascript::Runtime::Pure,
+        },
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("textIndex"), "{err}");
+    assert!(!cert.exists() && !js.exists());
+    Ok(())
+}

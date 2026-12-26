@@ -8,15 +8,7 @@ open Source
 
 namespace Reader
 
-def binding (name : Ident) : Bool :=
-  !name.isEmpty && !numberHead name && name.all wordUnit &&
-    !["arguments", "eval", "undefined", "this", "true", "false", "null", "await",
-      "break", "case", "catch", "class", "const", "continue", "debugger", "default",
-      "delete", "do", "else", "enum", "export", "extends", "finally", "for", "function",
-      "if", "implements", "import", "in", "instanceof", "interface", "let", "new",
-      "package", "private", "protected", "public", "return", "static", "super",
-      "switch", "throw", "try", "typeof", "var", "void", "while", "with", "yield"
-    ].any (fun k => name == letters k)
+def binding (name : Ident) : Bool := Template.strictBinding name
 
 private def operator : Scalar.Binary → Bool
   | .looseEq | .looseNe | .coalesce | .power | .shl | .shr | .ushr => false

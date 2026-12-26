@@ -20,6 +20,7 @@ mod resources;
 mod returns;
 mod settlement;
 mod sparse;
+mod types;
 mod umd;
 pub(crate) use umd::Declaration;
 
@@ -58,7 +59,7 @@ pub(crate) fn verify_commonjs(
     let ns = feature.scope();
     writeln!(code, "def sourceText : {ns}.Sources := [\n{source}]")?;
     writeln!(code, "def emittedText : {ns}.Sources := [\n{emitted}]")?;
-    group::verify(feature, work, code, &input.names)
+    group::verify(feature, work, code, &input.names, &[])
 }
 
 pub(crate) struct Texts<'a> {
@@ -101,6 +102,9 @@ set_option maxHeartbeats 4000000
         )?;
         let raw = crate::lean_probe(self.work, &path)?;
         if raw.trim() == "unsupported" {
+            if self.feature.type_only() {
+                return Err(format!("unsupported {prefix} source or type argument domain").into());
+            }
             return Err(format!("unsupported {prefix} input or the emitted body differs").into());
         }
         Ok(raw)
@@ -253,6 +257,8 @@ impl Feature {
     fn reader(self) -> (&'static str, &'static str) {
         match self {
             Self::With => ("readScript", "sourceText"),
+            Self::TypeLevel | Self::Variance => ("read", "sourceText"),
+            Self::GenericType => ("readTS", "sourceText"),
             Self::Umd => ("readTriple", "declarationText sourceText emittedText"),
             _ => ("readPair", "sourceText emittedText"),
         }
@@ -288,6 +294,9 @@ impl Feature {
     }
 
     pub(crate) fn emit(self, work: &Path, source: &str) -> Result<(Self, Vec<String>, String)> {
+        if self.type_only() {
+            return Err("a type-level proof does not emit JavaScript".into());
+        }
         let (feature, name) = self.resolve(source)?;
         Ok((
             feature,
@@ -303,6 +312,9 @@ impl Feature {
         exports: Vec<String>,
         format: Model,
     ) -> Result<effects::Report> {
+        if self.type_only() {
+            return Err("a type-level proof requires only TypeScript input".into());
+        }
         let Texts {
             source,
             js,
@@ -320,19 +332,20 @@ impl Feature {
             if source != js {
                 return Err("script bytes do not match the verified snapshot".into());
             }
-            return group::verify(self, work, code, &exports);
+            return group::verify(self, work, code, &exports, &[]);
         }
         encode_text(&mut code, "emittedText", js)?;
         if matches!(
             self,
             Self::Namespace
                 | Self::CommonJs
+                | Self::Generic
                 | Self::Overload
                 | Self::Asserts
                 | Self::JsxContracts
                 | Self::Umd
         ) {
-            return group::verify(self, work, code, &exports);
+            return group::verify(self, work, code, &exports, &[]);
         }
         let ns = self.scope();
         let prefix = self.label();

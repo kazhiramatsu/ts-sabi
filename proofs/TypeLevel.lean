@@ -1,0 +1,591 @@
+import TypeLevelSemantics
+
+
+namespace Source.TypeLevel
+
+/- Type literals share the ordinary token scanner and UTF-16 escape
+   decoder. A private token above the Unicode range keeps template
+   substitutions separate from ordinary quoted types and parentheses.
+   Angle brackets and a following '=' are separate type punctuation
+   even across whitespace. Nested templates and braces are excluded. -/
+namespace Reader
+
+def marker := 0x110000
+
+private inductive LexState where
+  | code
+  | quote (delimiter : Nat) (escape : Bool)
+  | line
+  | block (star : Bool)
+
+private def chunk (inHole : Bool) (state : LexState) (acc : List Nat) :
+    List Nat → Option (List Token × Option (List Nat))
+  | [] => do
+    _root_.guard (!inHole)
+    return (← Source.scan .code [] [] acc.reverse,none)
+  | n :: rest => do
+    match state with
+    | .quote q escaped =>
+      let next := if !escaped && n == q then LexState.code else .quote q (!escaped && n == 92)
+      chunk inHole next (n::acc) rest
+    | .line => chunk inHole (if lineEnd n then .code else .line) (n::acc) rest
+    | .block star =>
+      chunk inHole (if star && n == 47 then .code else .block (n == 42)) (n::acc) rest
+    | .code =>
+      if n == 96 || n == 125 then
+        _root_.guard ((inHole && n == 125) || (!inHole && n == 96))
+        return (← Source.scan .code [] [] acc.reverse,some rest)
+      _root_.guard (n != 123)
+      if n == 34 || n == 39 then return ← chunk inHole (.quote n false) (n::acc) rest
+      if n == 47 then
+        match rest with
+        | 47 :: tail => return ← chunk inHole .line (47::n::acc) tail
+        | 42 :: tail => return ← chunk inHole (.block false) (42::n::acc) tail
+        | _ => none
+      chunk inHole .code (n::acc) rest
+
+-- A backslash and the following character form one lexical unit.
+-- Newlines in unescaped literal text normalize to a single cooked LF.
+private def segment (acc : List Nat) : List Nat → Option (Token × Bool × List Nat)
+  | [] | [92] => none
+  | 96 :: rest => do
+    _root_.guard (decode acc.reverse).isSome
+    return (.quoted acc.reverse,false,rest)
+  | 36 :: 123 :: rest => do
+    _root_.guard (decode acc.reverse).isSome
+    return (.quoted acc.reverse,true,rest)
+  | 92 :: 13 :: 10 :: rest => segment (10::13::92::acc) rest
+  | 92 :: n :: rest => segment (n::92::acc) rest
+  | 13 :: 10 :: rest | 13 :: rest | 10 :: rest => segment (110::92::acc) rest
+  | n :: rest => segment (n::acc) rest
+
+private def holes : Nat → List Nat → Option (List Token × List Nat)
+  | 0,_ => none
+  | fuel+1,raw => do
+    let (inner,some tail) ← chunk true .code [] raw | none
+    let grouped ← group [] [] (inner.filter fun t => t != .gap)
+    _root_.guard (!grouped.isEmpty)
+    let (piece,more,rest) ← segment [] tail
+    let tokens := [.punct marker,.punct 40] ++ inner ++ [.punct 41,piece]
+    if !more then return (tokens,rest)
+    let (others,ending) ← holes fuel rest
+    return (tokens ++ others,ending)
+
+private def expand (out : List Token) : Nat → List Nat → Option (List Token)
+  | 0,_ => none
+  | fuel+1,raw => do
+    let (ts,body) ← chunk false .code [] raw
+    let prior := ts.reverse ++ out
+    let some input := body | return prior.reverse
+    let (initial,more,tail) ← segment [] input
+    if !more then return ← expand (initial::prior) fuel tail
+    let (parts,rest) ← holes tail.length tail
+    let literal := [.punct 40,initial] ++ parts ++ [.punct 41]
+    expand (literal.reverse ++ prior) fuel rest
+
+def tokenize (text : List Nat) : Option (List Token) := do
+  _root_.guard (text.all (· < marker))
+  if let some tokens := Source.lex text then return tokens
+  _root_.guard (text.contains 96)
+  expand [] (text.length+1) text
+
+end Reader
+
+end Source.TypeLevel
+
+
+namespace Source.TypeLevel
+
+/- Parentheses and square brackets have already been grouped by Source.
+   This pass keeps separators inside type arguments and nested true
+   branches distinct from separators of the enclosing expression. -/
+namespace Reader
+
+abbrev Items := List Item
+
+def separate (sep : Item → Bool) (angles : Nat) (acc : Items) (done : List Items) :
+    Items → Option (List Items)
+  | [] => if angles = 0 then some (acc.reverse :: done).reverse else none
+  | t :: ts =>
+    if t.atCode 60 then separate sep (angles+1) (t::acc) done ts
+    else if t.atCode 62 then
+      if angles = 0 then none else separate sep (angles-1) (t::acc) done ts
+    else if angles = 0 && sep t then separate sep 0 [] (acc.reverse :: done) ts
+    else separate sep angles (t::acc) done ts
+
+def parts (n : Nat) (ts : Items) := separate (Item.atCode n) 0 [] [] ts
+
+def cut (sep : Item → Bool) (angles pending : Nat) (acc : Items) : Items → Option (Items × Items)
+  | [] => none
+  | t :: ts =>
+    if t.atCode 60 then cut sep (angles+1) pending (t::acc) ts
+    else if t.atCode 62 then
+      if angles = 0 then none else cut sep (angles-1) pending (t::acc) ts
+    else if angles > 0 then cut sep angles pending (t::acc) ts
+    else if pending = 0 && sep t then some (acc.reverse,ts)
+    else if t.atCode 63 then cut sep 0 (pending+1) (t::acc) ts
+    else if t.atCode 58 then
+      if pending = 0 then none else cut sep 0 (pending-1) (t::acc) ts
+    else cut sep 0 pending (t::acc) ts
+
+def angles : Items → Option Items
+  | .punct 60 :: ts => do
+    let .punct 62 :: body := ts.reverse | none
+    return body.reverse
+  | _ => none
+
+def identifier (w : Name) : Bool :=
+  !w.isEmpty && !numberHead w && w.all (fun c => c < 128 && wordUnit c) &&
+  !Template.reserved w && !(["any","never","unknown","string","number","bigint",
+    "boolean","symbol","object","undefined","readonly","Array","ReadonlyArray",
+    "infer","keyof","unique","type","as","is","asserts","intrinsic"].any fun s => letters s == w)
+
+def primitive (w : Name) : Option Ty :=
+  if w == letters "never" then some [] else
+  if w == letters "unknown" then some [.scalar .unknown] else
+  if w == letters "string" then some [.scalar .string] else
+  if w == letters "number" then some [.scalar .number] else
+  if w == letters "bigint" then some [.scalar .bigint] else
+  if w == letters "symbol" then some [.scalar .symbol] else
+  if w == letters "null" then some [.scalar .null] else
+  if w == letters "undefined" then some [.scalar .undef] else
+  if w == letters "true" then some [.scalar (.flag true)] else
+  if w == letters "false" then some [.scalar (.flag false)] else
+  if w == letters "boolean" then some [.scalar (.flag false),.scalar (.flag true)] else none
+
+def numeric (negative : Bool) (w : Name) : Option Code := do
+  let big := w.getLast? == some 110
+  let digits := if big then w.dropLast else w
+  _root_.guard (!digits.isEmpty && digits.all decimalDigit &&
+    (digits.length == 1 || digits.head? != some 48))
+  let n : Nat := digits.foldl (fun acc digit => acc * 10 + (digit - 48)) 0
+  _root_.guard (big || n ≤ 9007199254740991)
+  let val := if negative then -(n : Int) else (n : Int)
+  return .constant [.scalar (if big then .big val else .num val)]
+
+def reference (table : Table) (locals : List Name) (w : Name) (args : List Code) : Option Code := do
+  if locals.contains w then
+    _root_.guard args.isEmpty
+    return .param w
+  let d ← table.find? (fun d => d.name == w)
+  _root_.guard (d.params.length == args.length)
+  return .call d args
+
+def binder : Items → Option Name
+  | [.word k,.word x] => if k == letters "infer" && identifier x then some x else none
+  | _ => none
+
+def fixedBinder (items : Items) : Option (Option Name) := do
+  if let [.word name] := items then
+    _root_.guard (name == letters "unknown")
+    return none
+  return some (← binder items)
+
+def spread : Items → Option Rest
+  | .punct 46 :: .punct 46 :: .punct 46 :: tail => do
+    if let [.word name,.group 91 []] := tail then
+      _root_.guard (name == letters "unknown")
+      return .skip
+    return .capture (← binder tail)
+  | _ => none
+
+def tupleInference (readonly : Bool) (ts : Items) : Option Pattern := do
+  let pieces ← parts 44 ts
+  let (left,tail) := pieces.span (fun x => (spread x).isNone)
+  let before ← left.mapM fixedBinder
+  let (rest,after) ← match tail with
+    | [] => some (Rest.exact,[])
+    | field :: right => Prod.mk <$> spread field <*> right.mapM fixedBinder
+  let p : TuplePattern := ⟨readonly,before,rest,after⟩
+  -- Repeated fixed binders collect covariant candidates. A combined
+  -- fixed and rest binder would mix scalar and tuple constraints.
+  _root_.guard (!p.names.isEmpty || rest.openEnded)
+  if let some x := rest.binder then
+    _root_.guard (!p.fields.contains (some x))
+  return .tuple p
+
+def inference : Items → Option Pattern
+  | [.group 91 fields] => tupleInference false fields
+  | [.word w,.group 91 fields] => do
+    _root_.guard (w == letters "readonly")
+    tupleInference true fields
+  | [.group 40 [.quoted initial,.punct sep,.group 40 inner,.quoted final]] => do
+    _root_.guard (sep == marker)
+    return .template (← decode initial) (← decode final) (← binder inner)
+  | [.group 40 inner,.group 91 []] => return .elements false (← binder inner)
+  | [.word k,.group 40 inner,.group 91 []] => do
+    _root_.guard (k == letters "readonly")
+    return .elements true (← binder inner)
+  | .word w :: args => do
+    if let some x := binder (.word w :: args) then return .whole x
+    _root_.guard (w == letters "Array" || w == letters "ReadonlyArray")
+    return .elements (w == letters "ReadonlyArray") (← binder (← angles args))
+  | _ => none
+
+def unwrap : Items → Option Items
+  | [.group 91 inside] => do
+    let [one] ← parts 44 inside | none
+    _root_.guard (!one.isEmpty)
+    return one
+  | _ => none
+
+def substitutions (sub : Items → Option Code) : Items → Option (List (Code × Text))
+  | [] => some []
+  | .punct sep :: .group 40 inner :: .quoted last :: rest => do
+    _root_.guard (sep == marker)
+    return (← sub inner,← decode last) :: (← substitutions sub rest)
+  | _ => none
+
+def ordinary (table : Table) (locals : List Name) (sub : Items → Option Code)
+    (ts : Items) : Option Code := do
+  let (readonly,core) := match ts with
+    | .word k :: rest => if k == letters "readonly" then (true,rest) else (false,ts)
+    | _ => (false,ts)
+  if let .group 91 [] :: rev := core.reverse then
+    if !rev.isEmpty then return .array readonly (← sub rev.reverse)
+  if let [.group 91 fields] := core then
+    if fields.isEmpty then return .tuple readonly []
+    return .tuple readonly (← (← parts 44 fields).mapM sub)
+  _root_.guard (!readonly)
+  match ts with
+  | [.group 40 (.quoted initial :: .punct 0x110000 :: rest)] =>
+    return .template (← decode initial) (← substitutions sub (.punct marker :: rest))
+  | [.group 40 inner] => sub inner
+  | [.quoted raw] => return .constant [.scalar (.str (← decode raw))]
+  | [.punct 45,.word w] => numeric true w
+  | [.word w] =>
+    if numberHead w then return ← numeric false w
+    if let some t := primitive w then return .constant t
+    reference table locals w []
+  | .word w :: args =>
+    let inner ← angles args
+    if w == letters "Array" || w == letters "ReadonlyArray" then
+      return .array (w == letters "ReadonlyArray") (← sub inner)
+    reference table locals w (← (← parts 44 inner).mapM sub)
+  | _ => none
+
+def expression (table : Table) : Nat → List Name → Items → Option Code
+  | 0,_,_ => none
+  | fuel+1,locals,ts => do
+    let sub := expression table fuel locals
+    if let some (input,rest) := cut (Item.named "extends") 0 0 [] ts then
+      let (pat,branches) ← cut (Item.atCode 63) 0 0 [] rest
+      let (left,right) ← cut (Item.atCode 58) 0 0 [] branches
+      let (blocked,subject,target) := match unwrap input,unwrap pat with
+        | some a,some b => (true,a,b)
+        | _,_ => (false,input,pat)
+      let x ← sub subject
+      -- The type checker can reduce a generic alias or union to a naked
+      -- type variable before deciding distribution. General compounds in
+      -- that position are outside the grammar. Tuples suppress distribution.
+      _root_.guard (blocked || locals.isEmpty || x.naked.isSome)
+      let test ← match inference target with
+        | some p => some p
+        | none => Pattern.ordinary <$> sub target
+      let yes ← expression table fuel (test.binders ++ locals) left
+      let no ← sub right
+      return .conditional blocked x test yes no
+    let ps ← parts 124 ts
+    if ps.length > 1 then return .union (← ps.mapM sub)
+    ordinary table locals sub ts
+
+end Reader
+
+end Source.TypeLevel
+
+
+namespace Source.TypeLevel
+
+/- Only declarations of type aliases are accepted. Helpers are resolved
+   lexically to preceding aliases. Every check_ alias and every _ensures
+   declaration contributes an obligation in source order. -/
+namespace Reader
+
+def comparison (actual expected : Definition) (xs : List Ty) : Option (Ty × Ty) := do
+  let a ← actual.apply xs
+  let b ← expected.apply xs
+  _root_.guard (comparablePair a b)
+  return (a,b)
+
+theorem comparison_iff {d e : Definition} {xs : List Ty} {a b : Ty} :
+    comparison d e xs = some (a,b) ↔
+      d.apply xs = some a ∧ e.apply xs = some b ∧ comparablePair a b = true := by
+  constructor
+  · intro ok
+    obtain ⟨_,first,ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨_,second,ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨_,gate,eq⟩ := Option.bind_eq_some_iff.mp ok
+    cases eq
+    exact ⟨first,second,by simpa [_root_.guard,failure] using gate⟩
+  · rintro ⟨first,second,gate⟩
+    simp [comparison,first,second,gate,_root_.guard]
+
+def obligation (actual expected : Definition) : Option Job := do
+  _root_.guard (actual.params.length == expected.params.length)
+  let ps := List.zipWith (fun (e a : Parameter) => {e with bound := e.bound <|> a.bound})
+    expected.params actual.params
+  return ⟨actual.name,← domains ps,comparison actual expected⟩
+
+def parameter (table : Table) (limit : Nat) : Items → Option Parameter
+  | [.word x] => do
+    _root_.guard (identifier x)
+    return ⟨x,none⟩
+  | .word x :: .word word :: rhs => do
+    _root_.guard (identifier x && word == letters "extends")
+    let constraint ← expression table limit [] rhs
+    return ⟨x,some (← constraint.eval [])⟩
+  | _ => none
+
+-- Type parameters can shadow a previous alias inside a sibling's bound.
+-- Every parameter bound admitted by this reader is closed. Remove all
+-- those aliases before resolving it so a dependent bound cannot silently
+-- turn into an unrelated finite domain.
+def visible (table : Table) (locals : List Name) : Table :=
+  table.filter fun d => !locals.contains d.name
+
+theorem visible_iff {table : Table} {locals : List Name} {d : Definition} :
+    d ∈ visible table locals ↔ d ∈ table ∧ d.name ∉ locals := by
+  simp [visible]
+
+def parameterName : Items → Option Name
+  | .word x :: _ => some x
+  | _ => none
+
+def parameters (table : Table) (limit : Nat) (header : Items) : Option (List Parameter) := do
+  if header.isEmpty then return []
+  let ts ← angles header
+  let params ← parts 44 ts
+  let names ← params.mapM parameterName
+  _root_.guard (decide names.Nodup)
+  params.mapM (parameter (visible table names) limit)
+
+structure State where
+  seen : List Name := []
+  helpers : Table := []
+  pending : List Job := []
+
+def statement (limit : Nat) (s : State) (ts : Items) : Option State := do
+  let first :: tail := ts | none
+  let .word keyword :: .word name :: rest := if first.named "export" then tail else ts | none
+  _root_.guard (keyword == letters "type" && identifier name && !s.seen.contains name)
+  let (header,rhs) ← cut (Item.atCode 61) 0 0 [] rest
+  let params ← parameters s.helpers limit header
+  let parse := expression s.helpers limit (params.map Parameter.name)
+  let sec := letters "_ensures"
+  let seen := name :: s.seen
+  let spec := name.drop (name.length - sec.length) == sec
+  if name.take 6 == letters "check_" then
+    _root_.guard (!spec && name.length > 6)
+    let [.group 91 pair] := rhs | none
+    let [actual,expected] ← parts 44 pair | none
+    let job ← obligation ⟨name,params,← parse actual⟩ ⟨name,params,← parse expected⟩
+    return {s with seen,pending := job :: s.pending}
+  let d : Definition := ⟨name,params,← parse rhs⟩
+  if spec then
+    let base := name.take (name.length - sec.length)
+    let original ← s.helpers.find? fun helper => helper.name == base
+    let job ← obligation original d
+    return {s with seen,pending := job :: s.pending}
+  return {s with seen,helpers := d :: s.helpers}
+
+def declarations (tokens : List Token) : Option (List Job) := do
+  -- Adjacent or separated closing angle brackets close type arguments.
+  let ts ← group [] [] (tokens.filter fun token => token != .gap)
+  let statements ← parts 59 ts
+  let [] :: prior := statements.reverse | none
+  let state ← prior.reverse.foldlM (statement (min 64 (tokens.length+1))) {}
+  let jobs := state.pending.reverse
+  _root_.guard (!jobs.isEmpty && decide (jobs.map Job.name).Nodup)
+  return jobs
+
+end Reader
+
+def jobs (text : List Nat) : Option (List Job) := do
+  Reader.declarations (← Reader.tokenize text)
+
+end Source.TypeLevel
+
+
+namespace Source.TypeLevel
+
+/- ProgramCorrect quantifies over all legal substitutions of each
+   specification. Its definition does not use materialized result rows,
+   verdicts or printed witnesses. The decision procedure is equivalent
+   to this statement on every successfully elaborated input. -/
+
+structure File where
+  tasks : List Task
+  deriving DecidableEq, Repr
+
+def read (text : List Nat) : Option File := do
+  let js ← jobs text
+  return ⟨← js.mapM Job.prepare⟩
+
+def Corresponds (text : List Nat) (f : File) : Prop :=
+  ∃ js, jobs text = some js ∧ js.mapM Job.prepare = some f.tasks
+
+def ProgramCorrect (text : List Nat) : Prop :=
+  ∃ js, jobs text = some js ∧ ∀ j ∈ js, j.Holds
+
+def File.names (f : File) : List Name := f.tasks.map Task.name
+def File.counts (f : File) : List Nat := f.tasks.map fun t => t.rows.length
+def File.verdicts (f : File) := f.tasks.map Task.failure
+def File.findExact (f : File) := f.tasks.findSome? Task.failure
+def File.decideAll (f : File) := f.findExact.isNone
+def File.Correct (f : File) := ∀ t ∈ f.tasks, t.Holds
+
+def CorrectAt (text : List Nat) (f : File) (i : Nat) : Prop :=
+  Corresponds text f ∧ ∃ js j, jobs text = some js ∧ js[i]? = some j ∧
+    f.names[i]? = some j.name ∧ j.Holds
+
+def CounterexampleAt (text : List Nat) (f : File) (i : Nat) (w : Witness) : Prop :=
+  Corresponds text f ∧ ∃ js j, jobs text = some js ∧ js[i]? = some j ∧
+    f.names[i]? = some w.name ∧ j.Refutes w
+
+def Failure (text : List Nat) (f : File) (w : Witness) : Prop :=
+  Corresponds text f ∧ ∃ js, jobs text = some js ∧ ∃ j ∈ js, j.Refutes w
+
+variable {text : List Nat} {f : File} {i : Nat} {w : Witness}
+
+theorem read_iff : read text = some f ↔ Corresponds text f := by
+  cases f with
+  | mk ts =>
+    constructor
+    · intro ok
+      obtain ⟨js,parsed,ok⟩ := Option.bind_eq_some_iff.mp ok
+      obtain ⟨_,done,eq⟩ := Option.bind_eq_some_iff.mp ok
+      cases eq
+      exact ⟨js,parsed,done⟩
+    · rintro ⟨js,parsed,done⟩
+      simp [read,parsed,done]
+
+theorem File.decide_iff : f.decideAll = true ↔ f.Correct := by
+  simp [decideAll,findExact,Correct,List.findSome?_eq_none_iff,Task.failure_none]
+
+theorem Corresponds.correct (h : Corresponds text f) :
+    f.Correct ↔ ProgramCorrect text := by
+  obtain ⟨js,parsed,done⟩ := h
+  constructor
+  · intro valid
+    refine ⟨js,parsed,?_⟩
+    intro j mem
+    obtain ⟨t,listed,prepared⟩ := mapM_inputs done mem
+    exact (Job.prepared_iff prepared).mp (valid t listed)
+  · rintro ⟨other,otherParsed,valid⟩ t listed
+    obtain rfl := Option.some.inj (parsed.symm.trans otherParsed)
+    obtain ⟨j,mem,prepared⟩ := (mapM_values done t).mp listed
+    exact (Job.prepared_iff prepared).mpr (valid j mem)
+
+theorem program_iff (parsed : read text = some f) :
+    f.decideAll = true ↔ ProgramCorrect text :=
+  File.decide_iff.trans (read_iff.mp parsed).correct
+
+theorem Corresponds.satisfies (h : Corresponds text f) (ok : f.decideAll = true) :
+    ProgramCorrect text := (program_iff (read_iff.mpr h)).mp ok
+
+theorem Corresponds.allProved (h : Corresponds text f)
+    (ok : f.verdicts.all Option.isNone = true) : ProgramCorrect text := by
+  apply h.correct.mp
+  intro t mem
+  exact Task.failure_none.mp (Option.isNone_iff_eq_none.mp
+    (List.all_eq_true.mp ok _ (List.mem_map_of_mem mem)))
+
+theorem exact_failure (parsed : read text = some f) (found : f.findExact = some w) :
+    Failure text f w := by
+  have h := read_iff.mp parsed
+  refine ⟨h,?_⟩
+  obtain ⟨js,src,done⟩ := h
+  obtain ⟨before,t,after,eq,hit,_⟩ := List.findSome?_eq_some_iff.mp found
+  obtain ⟨j,mem,ok⟩ := (mapM_values done t).mp (by simp [eq])
+  exact ⟨js,src,j,mem,Task.failure_some ok hit⟩
+
+theorem Failure.refutes (bad : Failure text f w) : ¬ProgramCorrect text := by
+  obtain ⟨_,js,parsed,j,mem,wrong⟩ := bad
+  rintro ⟨other,src,valid⟩
+  obtain rfl := Option.some.inj (parsed.symm.trans src)
+  exact wrong.invalid (valid j mem)
+
+theorem mapM_total {α β : Type} {apply : α → Option β} {xs : List α}
+    (ok : ∀ x ∈ xs, ∃ y, apply x = some y) : ∃ ys, xs.mapM apply = some ys := by
+  induction xs with
+  | nil => exact ⟨[],rfl⟩
+  | cons x xs ih =>
+    obtain ⟨y,done⟩ := ok x (by simp)
+    obtain ⟨ys,rest⟩ := ih fun a mem => ok a (List.mem_cons_of_mem _ mem)
+    exact ⟨y :: ys,by simp [done,rest]⟩
+
+theorem Job.Holds.prepares {j : Job} (ok : j.Holds) : ∃ t, j.prepare = some t := by
+  have total : ∀ xs ∈ instantiations j.domains, ∃ row, j.run xs = some row := by
+    intro xs mem
+    obtain ⟨a,b,done,_⟩ := ok _ (instantiations_iff.mp mem)
+    exact ⟨_,Option.map_eq_some_iff.mpr ⟨_,done,rfl⟩⟩
+  obtain ⟨rs,prepared⟩ := mapM_total total
+  exact ⟨⟨j.name,rs⟩,by simp [prepare,prepared]⟩
+
+theorem decide_iff :
+    (read text).map File.decideAll = some true ↔ ProgramCorrect text := by
+  constructor
+  · intro ok
+    obtain ⟨g,parsed,accepted⟩ := Option.map_eq_some_iff.mp ok
+    exact (program_iff parsed).mp accepted
+  · intro valid
+    obtain ⟨js,parsed,ok⟩ := valid
+    obtain ⟨ts,done⟩ := mapM_total fun j mem => (ok j mem).prepares
+    have readBack : read text = some ⟨ts⟩ := read_iff.mpr ⟨js,parsed,done⟩
+    exact Option.map_eq_some_iff.mpr
+      ⟨_,readBack,(program_iff readBack).mpr ⟨js,parsed,ok⟩⟩
+
+def Verdict (j : Job) : Option Witness → Prop
+  | none => j.Holds
+  | some witness => j.Refutes witness ∧ ¬j.Holds
+
+theorem Corresponds.verdictAt (h : Corresponds text f) {obs : Option Witness}
+    (observed : f.verdicts[i]? = some obs) :
+    ∃ js j, jobs text = some js ∧ js[i]? = some j ∧ f.names[i]? = some j.name ∧ Verdict j obs := by
+  obtain ⟨js,parsed,done⟩ := h
+  rw [File.verdicts,List.getElem?_map] at observed
+  obtain ⟨t,at_i,rfl⟩ := Option.map_eq_some_iff.mp observed
+  obtain ⟨j,entry,prepared⟩ := (Source.mapM_at Job.prepare done i t).mp at_i
+  refine ⟨js,j,parsed,entry,by simp [File.names,at_i,(Job.prepared prepared).1],?_⟩
+  cases out : t.failure with
+  | none => exact (Job.prepared_iff prepared).mp (Task.failure_none.mp out)
+  | some w =>
+    have bad := Task.failure_some prepared out
+    exact ⟨bad,bad.invalid⟩
+
+theorem Corresponds.correctAt (h : Corresponds text f) (ok : f.verdicts[i]? = some none) :
+    CorrectAt text f i := ⟨h,h.verdictAt ok⟩
+
+theorem Corresponds.exposesAt (h : Corresponds text f)
+    (bad : f.verdicts[i]? = some (some w)) : CounterexampleAt text f i w := by
+  obtain ⟨js,j,src,entry,name,wrong,_⟩ := h.verdictAt bad
+  have same : j.name = w.name := by
+    obtain ⟨_,_,_,_,_,rfl⟩ := wrong
+    rfl
+  exact ⟨h,js,j,src,entry,name.trans (congrArg some same),wrong⟩
+
+theorem Corresponds.refutedAt (h : Corresponds text f)
+    (bad : f.verdicts[i]? = some (some w)) : ¬CorrectAt text f i := by
+  obtain ⟨js,j,src,entry,_,_,wrong⟩ := h.verdictAt bad
+  rintro ⟨_,other,k,parsed,found,_,ok⟩
+  obtain rfl := Option.some.inj (src.symm.trans parsed)
+  obtain rfl := Option.some.inj (entry.symm.trans found)
+  exact wrong ok
+
+theorem Corresponds.refutedProgram (h : Corresponds text f)
+    (bad : f.verdicts[i]? = some (some w)) : ¬ProgramCorrect text := by
+  obtain ⟨_,js,j,src,entry,_,wrong⟩ := h.exposesAt bad
+  exact Failure.refutes (f := f) (w := w) ⟨h,js,src,j,List.mem_of_getElem? entry,wrong⟩
+
+
+theorem Corresponds.coverage (h : Corresponds text f) :
+    ∃ js, jobs text = some js ∧ f.names = js.map Job.name ∧
+      f.counts = js.map (fun j => 2 ^ j.domains.flatten.length) ∧
+      f.verdicts.length = js.length := by
+  obtain ⟨js,parsed,done⟩ := h
+  have names : f.names = js.map Job.name :=
+    mapped_eq done _ _ (fun _ _ ok => (Job.prepared ok).1)
+  exact ⟨js,parsed,names,mapped_eq done _ _ (fun _ _ ok => Job.count ok),
+    by simpa [File.verdicts,File.names] using congrArg List.length names⟩
+
+end Source.TypeLevel

@@ -10,6 +10,7 @@ use std::fs;
 use std::path::Path;
 
 pub(crate) struct Report {
+    pub type_instances: Option<Vec<usize>>,
     pub certificate: String,
     pub messages: Vec<String>,
     pub failures: usize,
@@ -322,6 +323,7 @@ pub(super) fn certify(
         return Err("stateful certificate dependency audit failed".into());
     }
     Ok(Report {
+        type_instances: None,
         certificate: code,
         messages,
         failures,

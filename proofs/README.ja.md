@@ -51,6 +51,16 @@ target/debug/ts-verify --require-source example.ts --replay target/example.lean
 
 Lean の起動には `-j1` を指定し、ハーネスとバッチの既定の同時実行数も 1 にしています。複数の Rust テストから同時に Lean を起動しないよう、テスト時は `RUST_TEST_THREADS=1` を指定してください。
 
+## 型の仕様から始める
+
+[`--type-level` の使い方](Types.ja.md)では、型の相互代入、条件型と `infer`、変性、ジェネリック関数の戻り値を検証します。出力 JS も照合するジェネリック関数には `--generic` を使います。
+
+```sh
+target/debug/ts-verify --type-level proofs/types/conditional.ts
+target/debug/ts-verify --type-level proofs/variance/methods.ts
+target/debug/ts-verify --generic proofs/generics/generic.ts
+```
+
 ## 副作用のない関数から始める
 
 `--pure` は型と仕様を TypeScript から読み、計算をコンパイラが出力した JS から読み直します。全関数について、全ての実行経路で外部へのアクセスがないことを証明します。仕様の成否は別に判定します。
