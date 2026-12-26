@@ -759,6 +759,7 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "NamespaceProjectDirect",
     "Overload",
     "OverloadRead",
+    "OverloadType",
     "WithEnvironment",
     "WithScript",
     "WithRead",

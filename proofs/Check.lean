@@ -908,6 +908,8 @@ import NamespaceExportTests
 import GenericPairBoundary
 import GenericInputTests
 import NamespaceExportOrigins
+import OverloadType
+import OverloadTypeTests
 
 open Primitive
 
@@ -8309,6 +8311,36 @@ open Primitive
 #print axioms ECMA.Namespaces.Export.Corresponds.inventory
 #print axioms ECMA.Namespaces.Export.Corresponds.resolved
 #print axioms ECMA.Namespaces.Export.Corresponds.identities
+#print axioms ECMA.Overloads.readTS_iff
+#print axioms ECMA.Overloads.Parsed.same
+#print axioms ECMA.Overloads.Parsed.admissible
+#print axioms ECMA.Overloads.Parsed.inhabited
+#print axioms ECMA.Overloads.Parsed.inventory
+#print axioms ECMA.Overloads.Parsed.correctAt
+#print axioms ECMA.Overloads.Parsed.exposesAt
+#print axioms ECMA.Overloads.TypeCounterexampleAt.refutes
+#print axioms ECMA.Overloads.TypeCounterexampleAt.refutesProgram
+#print axioms ECMA.Overloads.Parsed.refutedAt
+#print axioms ECMA.Overloads.Parsed.refutedProgram
+#print axioms ECMA.Overloads.Parsed.allProved
+#print axioms ECMA.Overloads.type_iff
+#print axioms ECMA.Overloads.Parsed.refutation_iff
+#print axioms ECMA.Overloads.Parsed.invoked
+#print axioms ECMA.Overloads.TypeCorrectAt.returns
+#print axioms ECMA.Overloads.TypeCounterexampleAt.replay
+#print axioms ECMA.Overloads.TypeCounterexampleAt.replayClass
+#print axioms ECMA.Overloads.Parsed.valid
+#print axioms ECMA.Overloads.Parsed.implementation_result
+#print axioms ECMA.Overloads.Parsed.public_result
+#print axioms ECMA.Overloads.TypeTests.routeCorrect
+#print axioms ECMA.Overloads.TypeTests.overlapCorrect
+#print axioms ECMA.Overloads.TypeTests.faultSignatures
+#print axioms ECMA.Overloads.TypeTests.faultReplay
+#print axioms ECMA.Overloads.TypeTests.negativeZero
+#print axioms ECMA.Overloads.TypeTests.nan
+#print axioms ECMA.Overloads.TypeTests.callable
+#print axioms ECMA.Overloads.TypeTests.implementationFailure
+#print axioms ECMA.Overloads.TypeTests.noFabricatedWitness
 
 def atomName : Atom → String
   | .str => "string"

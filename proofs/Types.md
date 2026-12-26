@@ -2,7 +2,7 @@
 
 [Setup](README.md) · [Execution proofs](Operations.md) · [日本語](Types.ja.md)
 
-Use `--type-level` on one closed TypeScript source at a time. It recognizes files of type alias contracts, annotated generic declarations, or generic functions with declared return types. The Rust compiler checks each snapshot in strict mode. Lean reads the same source independently and accounts for the claims in declaration order. This mode uses no JavaScript output.
+Use `--type-level` on one closed TypeScript source at a time. It recognizes files of type alias contracts, annotated generic declarations, overloaded functions, or generic functions with declared return types. The Rust compiler checks each snapshot in strict mode. Lean reads the same source independently and accounts for the claims in declaration order. This mode uses no JavaScript output.
 
 ```sh
 cargo build --locked --release -p tsc-rs-cli
@@ -152,6 +152,17 @@ export type check_implicit = [Row[never], Row[number]];
 The [index examples](types/sequenceIndex.ts) check `Row[K]` on all eight subsets of `0 | 1 | 2`. In particular, when `K = never`, the tuple's numeric index signature yields the union of its element types. A record with only named properties gives `never` for `{ x: 1 }[never]`. In the [counterexamples](types/sequenceIndexFault.ts), expecting the same answer for a tuple misses `"left"`.
 
 The [index rules](TypeLevelIndex.lean) accept `number`, nonnegative safe integers, decimal strings in canonical form, `"length"` and unions of those keys. A specific tuple index must name an existing position. An array's length has type `number`. Even a string literal has length type `number` and element type `string`. For runtime bounds and side effects, see [`--pure-text`](Operations.md).
+
+## Check overloads and the implementation
+
+```sh
+target/debug/ts-verify --type-level proofs/overloads/route.ts
+target/debug/ts-verify --overload-type proofs/overloads/shadow.ts
+```
+
+The [source checker](OverloadType.lean) requires a nonempty modeled input domain for each unary signature. It checks the implementation on its whole domain, including inputs outside the public overloads. If multiple overloads accept an input, every applicable postcondition must hold. The assertion that a signature holds covers all its modeled inputs, independent of which overload a caller resolves first.
+
+In [shadow.ts](overloads/shadow.ts) the first overload accepts `unknown`. The third promises `bigint` but returns the number `0` for `0`. The fourth promises `string` for an object but returns an input function unchanged. Both are reported. The domain treats objects and functions as references. See [boundary tests](OverloadTypeTests.lean) for `NaN`, signed zero and arbitrary function identities. Use `--overload` to check emitted JS as well.
 
 ## Verify variance annotations
 

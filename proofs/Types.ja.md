@@ -2,7 +2,7 @@
 
 [検証器の準備](README.ja.md) · [出力 JS の検証](Operations.ja.md) · [ハーネスと KPI](harness/README.ja.md) · [English](Types.md)
 
-`--type-level` は単独の `.ts` を受け取り、型エイリアスの仕様、型引数の変性、ジェネリック関数の戻り値のいずれかを検査します。ファイルごとに 1 種類を選び、全宣言を読みます。Rust 版コンパイラで strict 型検査を行い、Lean が同じソースから対象と判定結果を復元します。このモードは出力 JS を必要としません。
+`--type-level` は単独の `.ts` を受け取り、型エイリアスの仕様、型引数の変性、オーバーロード、ジェネリック関数の戻り値のいずれかを検査します。ファイルごとに 1 種類を選び、全宣言を読みます。Rust 版コンパイラで strict 型検査を行い、Lean が同じソースから対象と判定結果を復元します。このモードは出力 JS を必要としません。
 
 ```sh
 cargo build --locked --release -p tsc-rs-cli
@@ -152,6 +152,17 @@ export type check_implicit = [Row[never], Row[number]];
 [添字の例](types/sequenceIndex.ts)では `K extends 0 | 1 | 2` の部分集合 8 通りについて `Row[K]` を検証します。特に `K = never` でも、このタプルには数値の添字シグネチャがあるため、要素型全体の union が得られます。文字列キーだけを持つ `{ x: 1 }[never]` の結果は `never` です。[反例](types/sequenceIndexFault.ts)は、タプルでも同じ結果を期待すると `"left"` を取りこぼすことを示します。
 
 [添字の規則](TypeLevelIndex.lean)は `number`、非負の安全な整数、先頭に余分なゼロのない十進文字列、`"length"` とそれらの union を扱います。タプルでは既知の位置だけを読めます。配列の長さは `number` で、文字列リテラルでも長さは `number`、要素は `string` です。ここでは型を計算します。実行時の範囲と副作用については [`--pure-text`](Operations.ja.md) を参照してください。
+
+## オーバーロードと実装を検査する
+
+```sh
+target/debug/ts-verify --type-level proofs/overloads/route.ts
+target/debug/ts-verify --overload-type proofs/overloads/shadow.ts
+```
+
+[ソース検証](OverloadType.lean) はそれぞれの単項シグネチャに入力が存在することを確認します。実装は公開シグネチャに含まれない入力も含め、宣言した入力域全体を検証します。複数のシグネチャに当てはまる入力では、該当するすべての戻り値の仕様を要求します。
+
+[shadow.ts](overloads/shadow.ts) は最初の引数型が `unknown` です。3 番目では `0` に対して `bigint` を約束しながら数値の `0` を返します。4 番目では `object` に対して `string` を約束しながら、渡された関数をそのまま返します。どちらにも反例が出ます。オブジェクトと関数は参照で表します。[境界テスト](OverloadTypeTests.lean) には `NaN`、符号付きゼロ、任意の関数参照も含めています。出力 JS も検証する場合は `--overload` を使います。
 
 ## 型引数の向きを検査する
 

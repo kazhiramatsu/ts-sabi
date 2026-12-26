@@ -92,6 +92,8 @@ features! {
         "unary generic functions checked at every admissible type instantiation, including erased casts"),
     GenericType("--generic-type", "ECMA.GenericFunctions", "GenericFunctionRead", "generic_type",
         "source-only return type contracts for all modeled generic instantiations"),
+    OverloadType("--overload-type", "ECMA.Overloads", "OverloadType", "overload_type",
+        "source-only return contracts of every matching overload and its implementation"),
     Overload("--overload", "ECMA.Overloads", "OverloadRead", "overloads",
         "return types of all matching overloads and the implementation on their declared domains"),
     Asserts("--asserts", "ECMA.Assertions", "AssertionsRead", "assertions",

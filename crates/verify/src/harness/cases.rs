@@ -707,6 +707,13 @@ impl Run<'_> {
                 {
                     return Err("missing operational proof audit".into());
                 }
+                if f == super::Feature::OverloadType
+                    && !report
+                        .certificate
+                        .contains("#print axioms overload_type_inventory\n")
+                {
+                    return Err("missing source overload inventory".into());
+                }
                 if f == super::Feature::ImportTypes
                     && ["linked", "origin", "erased"].iter().any(|part| {
                         !report

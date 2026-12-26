@@ -299,14 +299,21 @@ impl Feature {
             )
     }
 
+    pub(crate) fn source_function(self) -> bool {
+        self.generic_type() || self == Self::OverloadType
+    }
+
     pub(crate) fn type_only(self) -> bool {
-        self.generic_type() || matches!(self, Self::TypeLevel | Self::Variance)
+        self.source_function() || matches!(self, Self::TypeLevel | Self::Variance)
     }
 
     pub(crate) fn type_contract(source: &str) -> Result<(Self, Vec<String>)> {
         let file = program::parse_checked(source)?;
         if let Ok(group) = generics(&file, true) {
             return Ok(group);
+        }
+        if let Ok(names) = Self::OverloadType.inspect_file(&file) {
+            return Ok((Self::OverloadType, names));
         }
         if let Ok(names) = Self::Variance.inspect_file(&file) {
             return Ok((Self::Variance, names));
@@ -379,6 +386,32 @@ impl Feature {
         encode_text(&mut code, "sourceText", source)?;
         group::verify(self, work, code, names, rejected)
     }
+}
+
+#[test]
+fn overload_types_select_every_declaration_and_the_implementation() -> Result<()> {
+    for (case, count) in [("shadow", 5), ("route", 6), ("overlap", 5), ("fault", 7)] {
+        let source = fs::read_to_string(crate::ROOT.join(format!("proofs/overloads/{case}.ts")))?;
+        let (reader, names) = Feature::type_contract(&source)?;
+        assert_eq!(reader, Feature::OverloadType);
+        assert_eq!(names.len(), count);
+        assert!(names.last().unwrap().ends_with(".implementation"));
+        assert_eq!(Feature::Overload.inspect(&source)?, names);
+        assert!(reader.type_only());
+    }
+    let a = "export function f(x: string): string;";
+    let b = "export function f(x: string): string { return x; }";
+    for bad in [
+        a.to_owned(),
+        b.to_owned(),
+        format!("{b}{a}"),
+        format!("{a}{b}{b}"),
+        format!("{a}{b}const y = 1;"),
+        format!("{a}{}", b.replace("f(", "g(")),
+    ] {
+        assert!(Feature::type_contract(&bad).is_err(), "{bad}");
+    }
+    Ok(())
 }
 
 #[test]

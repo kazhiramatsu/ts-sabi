@@ -897,7 +897,7 @@ pub(super) fn verify(
     let ns = feature.scope();
     let (reader, inputs) = feature.reader();
     let prefix = feature.label();
-    let (relation, program, correct, counterexample) = if feature.generic_type() {
+    let (relation, program, correct, counterexample) = if feature.source_function() {
         (
             "Parsed",
             "TypeCorrect",
@@ -933,7 +933,7 @@ pub(super) fn verify(
             "[o.input.label, toString o.second, toString o.singleton, o.returned.tokens]",
             "Witness",
         ),
-        Feature::Overload => ("[o.input.label, o.returned.tokens]", "Witness"),
+        Feature::Overload | Feature::OverloadType => ("[o.input.label, o.returned.tokens]", "Witness"),
         Feature::Asserts => (
             "[toString o.inGuard, o.sample.label, toString o.actual, toString o.expected]",
             "Observation",
@@ -1063,7 +1063,7 @@ theorem {prefix}_proved_{i} : {ns}.{correct} {inputs} {prefix}_file {i} :=
                     }
                     bad
                 }
-                Feature::Overload => overload_witness(name, answer)?,
+                Feature::Overload | Feature::OverloadType => overload_witness(name, answer)?,
                 Feature::Asserts => assertion_witness(name, answer)?,
                 Feature::Namespace
                 | Feature::CommonJs
@@ -1164,6 +1164,13 @@ theorem {prefix}_program : ¬ {ns}.{program} {inputs} :=
 theorem {prefix}_program : {ns}.{program} {inputs} :=
   {prefix}_pair.allProved (by rw [{prefix}_results]; rfl)"
         )?;
+    }
+    if feature == Feature::OverloadType {
+        writeln!(
+            code,
+            "theorem {prefix}_inventory : {ns}.Inventory {prefix}_file := {prefix}_pair.inventory"
+        )?;
+        audits.push(format!("{prefix}_inventory"));
     }
     if let Some(values) = &counts {
         writeln!(

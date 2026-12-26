@@ -448,6 +448,7 @@ fn modules() -> impl DoubleEndedIterator<Item = &'static str> {
             "WithTests",
             "JsxBodyTests",
             "OverloadTests",
+            "OverloadTypeTests",
             "NamespaceProjectDirectTests",
             "NamespaceProjectTests",
             "UMDTests",

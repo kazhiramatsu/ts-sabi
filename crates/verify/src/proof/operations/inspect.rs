@@ -205,7 +205,7 @@ impl Feature {
             }
             return Ok(names);
         }
-        if self == Self::Overload {
+        if matches!(self, Self::Overload | Self::OverloadType) {
             return super::group::overload_names(arena, items);
         }
         if self == Self::Asserts {

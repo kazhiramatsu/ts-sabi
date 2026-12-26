@@ -333,7 +333,7 @@ impl Feature {
         match self {
             Self::With => ("readScript", "sourceText"),
             Self::TypeLevel | Self::Variance => ("read", "sourceText"),
-            _ if self.generic_type() => ("readTS", "sourceText"),
+            _ if self.source_function() => ("readTS", "sourceText"),
             Self::Umd | Self::ImportTypes => {
                 ("readTriple", "declarationText sourceText emittedText")
             }
