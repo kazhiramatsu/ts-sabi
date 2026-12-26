@@ -3,7 +3,8 @@
 //! imports in every original source file.
 mod access;
 mod commonjs;
-pub(crate) use commonjs::CommonJs;
+mod contracts;
+pub(crate) use contracts::ContractProject;
 pub(crate) mod artifacts;
 pub(crate) mod compare;
 pub(crate) mod output;
@@ -60,6 +61,10 @@ fn node(a: &NodeArena, id: Option<NodeId>) -> Result<&tsc_syntax::Node> {
 }
 
 fn import(a: &NodeArena, id: NodeId, text: &str) -> Result<Import> {
+    read_import(a, id, text, false)
+}
+
+fn read_import(a: &NodeArena, id: NodeId, text: &str, aliases: bool) -> Result<Import> {
     let stmt = a.node(id);
     let data = stmt.as_import_declaration().ok_or("expected an import")?;
     if data.modifiers.is_some()
@@ -89,8 +94,11 @@ fn import(a: &NodeArena, id: NodeId, text: &str) -> Result<Import> {
                 .node(id)
                 .as_import_specifier()
                 .ok_or("expected an import name")?;
-            if item.property_name.is_some() || item.is_type_only {
+            if item.is_type_only || (!aliases && item.property_name.is_some()) {
                 return Err("import aliases and type imports are unsupported".into());
+            }
+            if let Some(original) = item.property_name {
+                program::ident(a, Some(original))?;
             }
             names.push(program::ident(a, item.name)?.to_owned());
         }

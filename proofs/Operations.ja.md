@@ -119,6 +119,7 @@ v=target/release/ts-verify
 | `--js-with` [inherited.js](scripts/inherited.js)、[blocked.js](scripts/blocked.js)、[wrongOuter.js](scripts/wrongOuter.js) | 非厳格なスクリプトで `with` 内の `value` の代入先と、全 `bigint` 入力での戻り値を検査します。 |
 | `--import-types` [invoice.ts](imports/invoice.ts) [types.d.ts](imports/types.d.ts)、[fault.ts](imports/fault.ts) | [型の参照先](ImportType.lean)を `./types.js` から同じ場所の `types.d.ts` に限定します。`resolution-mode` が `import` と `require` のどちらでもこの 1 ファイルを使います。`import_types_linked`、`import_types_origin`、`import_types_erased` が型注釈、利用した宣言、型消去を検査します。実行時のインポートや一般のパッケージ解決は対象外です。 |
 | `--umd` [toolkit.ts](umd/toolkit.ts) [toolkit.d.ts](umd/toolkit.d.ts)、[equals.d.ts](umd/equals.d.ts)、[fault.ts](umd/fault.ts) | `export as namespace` と関数宣言または `export =` に対応します。[UMD モデル](UMDModel.lean) は固定の即時実行関数を読み、CommonJS、AMD、グローバルの順に分岐を調べます。ローダーの判定値が安定し、公開先に書き込めて、AMD の登録と取得にフックがないと仮定します。 |
+| `--namespace --project` [shop.ts](namespace/project/shop.ts)、[invoice.ts](namespace/project/invoice.ts) | ES モジュールの名前空間、別名付きインポートと `export * as` を追跡し、非公開の関数も含めて全実装の `bigint` 仕様を検証します。 |
 | `--commonjs --project` [app.ts](commonjs/project/app.ts)、[bill.ts](commonjs/project/bill.ts) | 入口からたどれる同一ディレクトリの閉じた非循環グラフを調べます。各モジュールの最終文は `export =`。出力の `require` と公開パスを照合し、[直接実行](NamespaceProjectDirect.lean) でも元の本体と仕様を確認します。 |
 | `--overload` [route.ts](overloads/route.ts)、[overlap.ts](overloads/overlap.ts)、[fault.ts](overloads/fault.ts) | 単項の公開関数で、1 個以上のシグネチャと最後の実装全てに引数型と結果型を書きます。プリミティブとオブジェクトの和・交差、`typeof`、真偽値、null 判定を扱います。[全入力への拡張](Overload.lean) を証明し、違反時は両方の実行で同じ反例を確認します。 |
 | `--commonjs` [money.ts](commonjs/money.ts)、[member.ts](commonjs/member.ts)、[hiddenFault.ts](commonjs/hiddenFault.ts) | `export =` が指す関数または名前空間と出力 JS の `module.exports` を照合します。公開経路と引数の個数を検査し、選ばれなかった関数や非公開関数にも独立の仕様を要求します。 |
@@ -150,6 +151,8 @@ v=target/release/ts-verify
 [JSX を返すコンポーネント](jsx/bodyContracts.tsx) は、それ以前に宣言したコンポーネントを呼び出せます。[呼び出し順の証明](JsxComponents.lean) はレンダラーに加え、関数本体に現れる子要素やファクトリの完了順も扱います。
 
 `--commonjs --project` と `--commonjs-project` は同じ動作です。入口の前に `--emit-js-dir 新規ディレクトリ` または `--match-js-dir 既存ディレクトリ` を指定できます。[依存順](NamespaceProjectGraph.lean) は依存先の初期化が完了してから利用する場合に限定します。循環、ローダーフック、外部パッケージは対象外です。
+
+`--namespace-project` は `--namespace --project` と同じです。`--batch --project --namespace` では入口ごとに別のグラフを検証します。同一ディレクトリにある `.ts` を `./名前.js` で参照する非循環グラフに対応します。`--emit-js-dir` と `--match-js-dir` も利用できます。[名前解決の証明](NamespaceExportOrigins.lean) は、TS と出力 JS の両方から参照元をたどり、同じ宣言に至ることを確かめます。`shop.ts` では 4 モジュールにある 6 件の仕様が成立します。`invoice.ts` では内部の `adjustments.ts.offset` と公開した `invoice.ts.total` に同じ入力 `0n` で反例が見つかります。
 
 [名前空間の読み取り](NamespaceRead.lean) は TS のスコープと出力 JS の初期化処理を照合します。各関数の本体は `bigint` のリテラル、加減乗算、検証対象の関数呼び出しからなる多項式を返し、仕様は戻り値が別の多項式と等しいことを要求します。[判定器](NamespacePolynomial.lean) は、差の多項式の各変数の次数から格子点を選びます。全格子点で差がゼロなら、任意の整数入力でもゼロになることを証明しています。1 関数で格子点が 4,096 個、または格子点数と式のノード数の積が 65,536 を超えると検証を拒否します。入力値の大きさに探索上の上限はありません。[privateFault.ts](namespace/privateFault.ts) は `main()` が正しく、非公開関数に違反があります。
 

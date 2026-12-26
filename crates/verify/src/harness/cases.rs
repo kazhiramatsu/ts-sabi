@@ -561,19 +561,17 @@ impl Run<'_> {
                 .transpose()?,
             _ => None,
         };
-        let commonjs = if matches!(
-            case.suite,
-            Suite::Operation(super::Feature::CommonJsProject, _)
-        ) {
-            let input = crate::project::CommonJs::load(&input)?;
-            for m in &input.modules {
-                include(&format!("{}.ts", m.name), &m.text)?;
+        let contracts = match case.suite {
+            Suite::Operation(f, _) if f.contract_project() => {
+                let input = crate::project::ContractProject::load(&input, f)?;
+                for m in &input.modules {
+                    include(&format!("{}.ts", m.name), &m.text)?;
+                }
+                Some(input)
             }
-            Some(input)
-        } else {
-            None
+            _ => None,
         };
-        let (project, source) = if commonjs.is_some() {
+        let (project, source) = if contracts.is_some() {
             (None, String::new())
         } else if matches!(case.suite, Suite::Project(_)) {
             let input = Project::load(&input)?;
@@ -596,13 +594,13 @@ impl Run<'_> {
             _ => crate::Language::Ts,
         };
         let snapshot = self.work.join(language.snapshot());
-        if project.is_none() && commonjs.is_none() {
+        if project.is_none() && contracts.is_none() {
             fs::write(&snapshot, &source)?;
         }
         let check = |binary: &Path| -> Result<Vec<String>> {
             if language == crate::Language::Js {
                 javascript::parse_script(binary, &snapshot, &source)
-            } else if let Some(input) = &commonjs {
+            } else if let Some(input) = &contracts {
                 input.check_with(self.work, binary)
             } else if let Some(input) = &project {
                 input.check_with(self.work, binary)
@@ -670,20 +668,24 @@ impl Run<'_> {
                         return Err("type-only proof unexpectedly contains JS output".into());
                     }
                     report
-                } else if let Some(input) = &commonjs {
+                } else if let Some(input) = &contracts {
                     let outputs = input.emit(self.work)?;
-                    let report =
-                        proof::operations::verify_commonjs(self.work, input, &outputs, self.model)?;
-                    if !report
-                        .certificate
-                        .contains("#print axioms commonjs_project_direct\n")
-                        || (0..input.names.len()).any(|i| {
-                            !report
-                                .certificate
-                                .contains(&format!("#print axioms commonjs_project_original_{i}\n"))
-                        })
+                    let report = proof::operations::verify_contract_project(
+                        self.work, input, &outputs, self.model,
+                    )?;
+                    let audited = |name: &str| {
+                        report
+                            .certificate
+                            .contains(&format!("#print axioms {}_{name}\n", f.label()))
+                    };
+                    if !audited("direct")
+                        || (0..input.names.len()).any(|i| !audited(&format!("original_{i}")))
+                        || (f == super::Feature::NamespaceProject
+                            && !["sources", "imports", "shared", "calls"]
+                                .into_iter()
+                                .all(audited))
                     {
-                        return Err("missing direct CommonJS machine proof".into());
+                        return Err("missing project origin or direct execution proof".into());
                     }
                     report
                 } else {

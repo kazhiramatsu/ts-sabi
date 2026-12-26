@@ -102,6 +102,8 @@ features! {
         "declaration, UMD loader branches, factory contracts and emitted script"),
     ImportTypes("--import-types", "ECMA.ImportTypes", "ImportTypeProgram", "import_types",
         "types.d.ts bindings, every bigint contract and erasure to the emitted ES module"),
+    NamespaceProject("--namespace-project", "ECMA.Namespaces.Export", "NamespaceExportOrigins", "namespace_project",
+        "relative ES imports, namespace re-exports and all original bigint implementations"),
     CommonJsProject("--commonjs-project", "ECMA.Namespaces.Project", "NamespaceProjectDirect", "commonjs_project",
         "dependency-ordered CommonJS modules, direct machine execution and all local contracts"),
     CommonJs("--commonjs", "ECMA.Namespaces.Assignment", "NamespaceAssignment", "commonjs",

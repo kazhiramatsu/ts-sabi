@@ -600,6 +600,8 @@ fn registry(stage: Stage) -> Vec<Case> {
         ("imports/fault", Feature::ImportTypes, Goal::Functions { count: 1, violations: &[(0, "price: counterexample (1n), returned 3n, expected 2n")] }),
         ("commonjs/project/app", Feature::CommonJsProject, Goal::Functions { count: 5, violations: &[] }),
         ("commonjs/project/bill", Feature::CommonJsProject, Goal::Functions { count: 3, violations: &[(0, "rates.ts.Billing.Tax.offset: counterexample (0n), returned -1n, expected 0n"), (2, "bill.ts.bill: counterexample (0n), returned 2n, expected 3n")] }),
+        ("namespace/project/shop", Feature::NamespaceProject, Goal::Functions { count: 6, violations: &[] }),
+        ("namespace/project/invoice", Feature::NamespaceProject, Goal::Functions { count: 3, violations: &[(0, "adjustments.ts.offset: counterexample (0n), returned -1n, expected 0n"), (2, "invoice.ts.total: counterexample (0n), returned 2n, expected 3n")] }),
         ("overloads/route", Feature::Overload, Goal::Functions { count: 6, violations: &[] }),
         ("overloads/overlap", Feature::Overload, Goal::Functions { count: 5, violations: &[] }),
         ("overloads/fault", Feature::Overload, Goal::Functions { count: 7, violations: &[(0, "faulty.1: counterexample (\"\"), returned false, outside the declared result type"), (1, "faulty.2: counterexample (0n), returned \"zero\", outside the declared result type"), (2, "faulty.3: counterexample (() => {}), returned null, outside the declared result type"), (3, "faulty.4: counterexample (null), returned -7n, outside the declared result type")] }),

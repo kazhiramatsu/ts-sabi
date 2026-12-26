@@ -107,9 +107,13 @@ impl Snapshot<'_> {
             .arg(types)
             .args(self.format.flags())
             .args(self.modules.iter().map(|(name, _)| format!("{name}.{ext}")));
-        if self.format == ModuleTarget::Es {
+        if matches!(
+            self.format,
+            ModuleTarget::Es | ModuleTarget::NamespaceProject
+        ) {
             cmd.args(["--moduleResolution", "bundler"]);
-        } else {
+        }
+        if self.format != ModuleTarget::Es {
             cmd.arg("--noResolve");
         }
         cmd
@@ -152,7 +156,10 @@ impl Snapshot<'_> {
         let types = tempfile::tempdir_in(work)?;
         let out = tempfile::tempdir_in(work)?;
         let mut command = self.command_with(&compiler(), src.path(), types.path(), "ts");
-        if self.format == ModuleTarget::Es {
+        if matches!(
+            self.format,
+            ModuleTarget::Es | ModuleTarget::NamespaceProject
+        ) {
             command.arg("--verbatimModuleSyntax");
         }
         let emitted = command

@@ -941,6 +941,7 @@ pub(super) fn verify(
         Feature::Namespace
         | Feature::CommonJs
         | Feature::CommonJsProject
+        | Feature::NamespaceProject
         | Feature::JsxContracts
         | Feature::With
         | Feature::ImportTypes
@@ -1067,6 +1068,7 @@ theorem {prefix}_proved_{i} : {ns}.{correct} {inputs} {prefix}_file {i} :=
                 Feature::Namespace
                 | Feature::CommonJs
                 | Feature::CommonJsProject
+                | Feature::NamespaceProject
                 | Feature::JsxContracts
                 | Feature::With
                 | Feature::ImportTypes
@@ -1214,9 +1216,31 @@ theorem {prefix}_erased :
         )?;
         audits.push(format!("{prefix}_order"));
     }
-    if feature == Feature::CommonJsProject {
-        // The direct machine retains module-local bodies and looks up
-        // requires on each call. Link the verdict back to that machine.
+    if feature == Feature::NamespaceProject {
+        writeln!(
+            code,
+            "theorem {prefix}_sources : {ns}.Inventory sourceText emittedText {prefix}_file :=
+  {prefix}_pair.inventory
+theorem {prefix}_imports : {ns}.Resolved sourceText emittedText {prefix}_file :=
+  {prefix}_pair.resolved
+theorem {prefix}_shared : {ns}.Shared {prefix}_file :=
+  {prefix}_pair.identities
+theorem {prefix}_calls {{path : List ECMA.Ident}} {{xs : List Int}} {{out : Int}}
+    (call : {prefix}_file.invoke path xs = some out) :
+    {ns}.Direct.Observed {prefix}_file.modules path xs out :=
+  {ns}.Direct.invoked {prefix}_pair call"
+        )?;
+        audits.extend(["sources", "imports", "shared", "calls"].map(|s| format!("{prefix}_{s}")));
+    }
+    if feature.contract_project() {
+        // Retain module-local bodies and resolve every call on the original
+        // graph, including the body and postcondition of a failed contract.
+        let field = if feature == Feature::NamespaceProject {
+            "modules"
+        } else {
+            "chunks"
+        };
+        let graph = format!("{prefix}_file.{field}");
         let (neg, proof) = if first_bad.is_some() {
             (
                 "¬ ",
@@ -1230,7 +1254,7 @@ theorem {prefix}_erased :
         };
         writeln!(
             code,
-            "theorem {prefix}_direct : {neg}{ns}.Direct.Correct {prefix}_file.chunks := {proof}"
+            "theorem {prefix}_direct : {neg}{ns}.Direct.Correct {graph} := {proof}"
         )?;
         audits.push(format!("{prefix}_direct"));
         for (i, evidence) in observations.iter().enumerate() {
@@ -1240,7 +1264,7 @@ theorem {prefix}_erased :
                     "proved",
                     format!(
                         "{prefix}_file.names[{i}]? = some (m.key ++ [46] ++ e.qualified) ∧
-      {ns}.Direct.Fulfills {prefix}_file.chunks m e"
+      {ns}.Direct.Fulfills {graph} m e"
                     ),
                 )
             } else {
@@ -1249,15 +1273,15 @@ theorem {prefix}_erased :
                     "output",
                     format!(
                         "{prefix}_file.names[{i}]? = some {prefix}_example_{i}.name ∧
-      {ns}.Direct.Replays {prefix}_file.chunks m e {prefix}_example_{i} ∧
-      ¬ {ns}.Direct.Fulfills {prefix}_file.chunks m e"
+      {ns}.Direct.Replays {graph} m e {prefix}_example_{i} ∧
+      ¬ {ns}.Direct.Fulfills {graph} m e"
                     ),
                 )
             };
             writeln!(
                 code,
                 "theorem {prefix}_original_{i} :
-    ∃ m e, ({ns}.Direct.bodies {prefix}_file.chunks)[{i}]? = some (m,e) ∧
+    ∃ m e, ({ns}.Direct.bodies {graph})[{i}]? = some (m,e) ∧
       {claim} :=
   {ns}.Direct.{lemma} {prefix}_{origin}_{i}"
             )?;

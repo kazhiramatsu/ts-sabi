@@ -785,6 +785,7 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "NamespaceExport",
     "NamespaceExportIdentity",
     "NamespaceExportDirect",
+    "NamespaceExportOrigins",
 ];
 
 #[derive(Clone, Copy)]

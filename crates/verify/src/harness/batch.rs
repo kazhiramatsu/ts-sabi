@@ -26,7 +26,7 @@ struct Options {
     jobs: usize,
     json: bool,
     project: bool,
-    commonjs: bool,
+    contract_project: Option<Feature>,
     type_level: bool,
     runtime: Runtime,
     mode: Mode,
@@ -35,7 +35,7 @@ struct Options {
 impl Options {
     fn parse(mut args: &[OsString]) -> Result<Self> {
         let mut jobs = None;
-        let mut commonjs = false;
+        let mut contract_project = None;
         let mut type_level = false;
         let (mut json, mut project, mut runtime, mut unique, mut total) =
             (false, false, Runtime::Off, false, false);
@@ -45,7 +45,9 @@ impl Options {
             match arg.to_str() {
                 Some("--json") if !json => json = true,
                 Some("--project") if !project => project = true,
-                Some("--commonjs") if !commonjs => commonjs = true,
+                Some(flag @ ("--commonjs" | "--namespace")) if contract_project.is_none() => {
+                    contract_project = Feature::project_flag(flag);
+                }
                 Some("--type-level") if !type_level => type_level = true,
                 Some("--require-ecma") if !runtime.enabled() => runtime = Runtime::Ecma,
                 Some("--pure") if !runtime.enabled() => runtime = Runtime::Pure,
@@ -74,17 +76,19 @@ impl Options {
             (false, true) => Mode::Total,
             _ => Mode::Source,
         };
-        if type_level && (project || commonjs || mode != Mode::Source || runtime.enabled()) {
+        if type_level
+            && (project || contract_project.is_some() || mode != Mode::Source || runtime.enabled())
+        {
             return Err(
                 "type-level checks accept individual TS files without JavaScript options".into(),
             );
         }
-        if commonjs && (!project || mode != Mode::Source || runtime.enabled()) {
-            return Err("use --batch --project --commonjs without direct-program options".into());
+        if contract_project.is_some() && (!project || mode != Mode::Source || runtime.enabled()) {
+            return Err("use --batch --project with --commonjs or --namespace and no direct-program options".into());
         }
         Ok(Self {
             type_level,
-            commonjs,
+            contract_project,
             paths,
             jobs: jobs.unwrap_or(1),
             json,
@@ -100,7 +104,7 @@ type Callback = (Feature, Vec<String>);
 enum Input {
     Direct(String, Box<Program>, Option<Callback>),
     Project(Project, Box<Program>),
-    CommonJs(crate::project::CommonJs),
+    Contracts(crate::project::ContractProject),
     State(String, stateful::Surface, usize),
     Heap(String, &'static str),
     Operation(String, Feature, Vec<String>, Option<Declaration>),
@@ -116,8 +120,10 @@ impl Input {
             let (feature, names) = Feature::type_contract(&source)?;
             return Ok(Self::Operation(source, feature, names, None));
         }
-        if opts.commonjs {
-            return Ok(Self::CommonJs(crate::project::CommonJs::load(path)?));
+        if let Some(feature) = opts.contract_project {
+            return Ok(Self::Contracts(crate::project::ContractProject::load(
+                path, feature,
+            )?));
         }
         if opts.project {
             let project = Project::load(path)?;
@@ -182,7 +188,7 @@ impl Input {
         match self {
             Self::Direct(_, p, _) => ("contract", p.claims.len()),
             Self::Project(_, p) => ("project", p.claims.len()),
-            Self::CommonJs(p) => (Feature::CommonJsProject.label(), p.names.len()),
+            Self::Contracts(p) => (p.feature.label(), p.names.len()),
             Self::State(_, _, count) => ("state", *count),
             Self::Heap(..) => ("heap", 1),
             Self::Operation(_, f, names, _) => (f.label(), names.len()),
@@ -198,10 +204,8 @@ impl Input {
                     groups.readers.insert(feature.model().into());
                 }
             }
-            Self::CommonJs(_) => {
-                groups
-                    .readers
-                    .insert(Feature::CommonJsProject.model().into());
+            Self::Contracts(p) => {
+                groups.readers.insert(p.feature.model().into());
             }
             Self::State(..) => groups.state = true,
             Self::Heap(..) => groups.objects = true,
@@ -216,9 +220,10 @@ impl Input {
         if count == 0 {
             return Err("empty contract inventory".into());
         }
-        if let Self::CommonJs(input) = self {
+        if let Self::Contracts(input) = self {
             let outputs = input.emit(work)?;
-            let report = proof::operations::verify_commonjs(work, input, &outputs, Model::Batch)?;
+            let report =
+                proof::operations::verify_contract_project(work, input, &outputs, Model::Batch)?;
             return Verdict::operation(count, None, report);
         }
         if let Self::Project(input, p) = self {
@@ -231,7 +236,7 @@ impl Input {
             | Self::State(source, ..)
             | Self::Heap(source, _)
             | Self::Operation(source, ..) => source,
-            Self::Project(..) | Self::CommonJs(..) => unreachable!(),
+            Self::Project(..) | Self::Contracts(..) => unreachable!(),
         };
         // emit_checked runs the strict compiler with noEmitOnError, isolates
         // type roots, checks the snapshot again and validates the JS syntax.
@@ -632,8 +637,12 @@ mod tests {
         for case in registry(Stage::Verify) {
             let path = ROOT.join("proofs").join(&case.path);
             opts.type_level = matches!(case.suite, Suite::Operation(f, _) if f.type_only());
-            opts.commonjs = matches!(case.suite, Suite::Operation(Feature::CommonJsProject, _));
-            opts.project = opts.commonjs || matches!(case.suite, Suite::Project(_));
+            opts.contract_project = match case.suite {
+                Suite::Operation(f, _) if f.contract_project() => Some(f),
+                _ => None,
+            };
+            opts.project =
+                opts.contract_project.is_some() || matches!(case.suite, Suite::Project(_));
             let input = Input::read(&path, &opts);
             if case.suite.contracts() > 0 {
                 let report = input.map_err(|e| format!("{}: {e}", case.id))?;
@@ -717,6 +726,31 @@ mod tests {
     }
 
     #[test]
+    fn namespace_project_batches_select_only_the_explicit_reader() -> Result<()> {
+        let entry = ROOT.join("proofs/namespace/project/shop.ts");
+        for (a, b) in [("--namespace", "--project"), ("--project", "--namespace")] {
+            let opts = Options::parse(&[a.into(), b.into(), entry.clone().into()])?;
+            let input = Input::read(&entry, &opts)?;
+            assert_eq!(input.describe(), (Feature::NamespaceProject.label(), 6));
+            let mut groups = Groups::default();
+            input.include(&mut groups, false);
+            assert!(groups.readers.contains(Feature::NamespaceProject.model()));
+            assert!(!groups.contracts && !groups.runtime);
+        }
+        assert!(Options::parse(&["--namespace".into(), "f.ts".into()]).is_err());
+        for flag in ["--namespace", "--commonjs", "--pure", "--require-unique"] {
+            assert!(Options::parse(&[
+                "--project".into(),
+                "--namespace".into(),
+                flag.into(),
+                "f.ts".into()
+            ])
+            .is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn source_only_batches_are_explicit() -> Result<()> {
         let type_only = Options::parse(&["--type-level".into(), "f.ts".into()])?;
         let ordinary = Options::parse(&["f.ts".into()])?;
@@ -731,6 +765,7 @@ mod tests {
             "--pure-text",
             "--project",
             "--commonjs",
+            "--namespace",
             "--require-total-spec",
             "--require-unique",
         ] {

@@ -31,20 +31,46 @@ pub(crate) fn commonjs_names(
     group::namespace_names(a, items, true)
 }
 
-pub(crate) fn verify_commonjs(
-    work: &Path,
-    input: &crate::project::CommonJs,
+pub(crate) fn namespace_project_names(
+    a: &tsc_syntax::NodeArena,
+    items: &[tsc_syntax::NodeId],
+) -> Result<Vec<String>> {
+    if items.is_empty() {
+        return Ok(Vec::new()); // A module can consist entirely of namespace re-exports.
+    }
+    if items
+        .iter()
+        .flat_map(|&id| inspect::descendants(a, id))
+        .any(|id| {
+            matches!(
+                a.node(id).kind,
+                K::ImportKeyword
+                    | K::ImportType
+                    | K::ImportDeclaration
+                    | K::ImportEqualsDeclaration
+                    | K::ExportDeclaration
+                    | K::ExportAssignment
+            )
+        })
+    {
+        return Err("expected all static imports and namespace re-exports first".into());
+    }
+    group::scoped_names(a, items)
+}
+
+fn project_inputs(
+    input: &crate::project::ContractProject,
     outputs: &[crate::project::output::Output],
     format: Model,
-) -> Result<effects::Report> {
-    let feature = Feature::CommonJsProject;
+) -> Result<String> {
+    let feature = input.feature;
     if outputs.len() != input.modules.len()
         || outputs
             .iter()
             .zip(&input.modules)
             .any(|(js, ts)| js.name != ts.name)
     {
-        return Err("CommonJS emission inventory differs from source".into());
+        return Err("project emission inventory differs from source".into());
     }
     let mut code = library::operation(format, feature.model())?;
     let mut source = String::new();
@@ -59,7 +85,56 @@ pub(crate) fn verify_commonjs(
     let ns = feature.scope();
     writeln!(code, "def sourceText : {ns}.Sources := [\n{source}]")?;
     writeln!(code, "def emittedText : {ns}.Sources := [\n{emitted}]")?;
-    group::verify(feature, work, code, &input.names, &[])
+    Ok(code)
+}
+
+pub(crate) fn verify_contract_project(
+    work: &Path,
+    input: &crate::project::ContractProject,
+    outputs: &[crate::project::output::Output],
+    format: Model,
+) -> Result<effects::Report> {
+    let code = project_inputs(input, outputs, format)?;
+    group::verify(input.feature, work, code, &input.names, &[])
+}
+
+#[test]
+fn namespace_project_binds_the_exact_ordered_pairs() -> Result<()> {
+    use crate::project::{output::Output, ContractProject};
+    let mut p = ContractProject::load(
+        &crate::ROOT.join("proofs/namespace/project/shop.ts"),
+        Feature::NamespaceProject,
+    )?;
+    // Check the certificate input encoding in isolation. The two readers
+    // and the compiler comparison are exercised by the project harness.
+    let mut js: Vec<_> = p
+        .modules
+        .iter()
+        .map(|m| Output {
+            name: m.name.clone(),
+            text: format!("// {}", m.name),
+            offset: 0,
+        })
+        .collect();
+    let encode = |p: &ContractProject, js: &[Output]| project_inputs(p, js, Model::FreshModules);
+    let original = encode(&p, &js)?;
+    let dir = tempfile::tempdir()?;
+    let cert = dir.path().join("inputs.lean");
+    crate::certificate(&original, Some(&cert), None)?;
+    let replay = |s: &str| crate::certificate(s, None, Some(&cert));
+    for i in 0..js.len() {
+        p.modules[i].text.push(' ');
+        assert!(replay(&encode(&p, &js)?).is_err());
+        p.modules[i].text.pop();
+        js[i].text.push(' ');
+        assert!(replay(&encode(&p, &js)?).is_err());
+        js[i].text.pop();
+    }
+    replay(&encode(&p, &js)?)?;
+    assert!(encode(&p, &js[1..]).is_err());
+    js.swap(0, 1);
+    assert!(encode(&p, &js).is_err());
+    Ok(())
 }
 
 pub(crate) struct Texts<'a> {
@@ -266,8 +341,21 @@ impl Feature {
         }
     }
 
+    pub(crate) fn contract_project(self) -> bool {
+        matches!(self, Self::CommonJsProject | Self::NamespaceProject)
+    }
+
+    pub(crate) fn project_flag(flag: &str) -> Option<Self> {
+        match flag {
+            "--commonjs" => Some(Self::CommonJsProject),
+            "--namespace" => Some(Self::NamespaceProject),
+            _ => None,
+        }
+    }
+
     pub(crate) fn target(self) -> crate::ModuleTarget {
         match self {
+            Self::NamespaceProject => crate::ModuleTarget::NamespaceProject,
             Self::ImportTypes => crate::ModuleTarget::ImportTypes,
             Self::CommonJs | Self::CommonJsProject => crate::ModuleTarget::CommonJs,
             Self::Umd => crate::ModuleTarget::Script,

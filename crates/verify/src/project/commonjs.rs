@@ -1,31 +1,16 @@
 //! Closed CommonJS projects use only local import-equals declarations.
 //! The project reader in Lean checks the order, both graphs and the
 //! actual export paths. A private function still contributes a contract.
-use super::{node, output::Output, path_stem, snapshot};
-use crate::{program, proof::operations, ModuleTarget, Result};
-use std::{collections::BTreeSet, path::Path};
+use super::{node, path_stem};
+use crate::{program, proof::operations, Result};
+use std::collections::BTreeSet;
+use tsc_syntax::{NodeArena, NodeId};
 
-pub(crate) struct Source {
-    pub name: String,
-    pub text: String,
-    names: Vec<String>,
-}
-
-pub(crate) struct CommonJs {
-    pub modules: Vec<Source>,
-    pub names: Vec<String>,
-}
-
-fn parse(name: String, text: String) -> Result<(Source, Vec<String>)> {
-    let file = program::parse_checked(&text)?;
-    let a = &file.arena;
-    let root = a
-        .node(file.root)
-        .as_source_file()
-        .ok_or("missing CommonJS root")?;
-    let mut items = a
-        .node_array(root.statements.ok_or("missing CommonJS statements")?)
-        .nodes;
+pub(super) fn parse(
+    a: &NodeArena,
+    text: &str,
+    mut items: &[NodeId],
+) -> Result<(Vec<String>, Vec<String>)> {
     let mut imports = Vec::new();
     let mut bindings = BTreeSet::new();
     while let [id, tail @ ..] = items {
@@ -46,51 +31,22 @@ fn parse(name: String, text: String) -> Result<(Source, Vec<String>)> {
         let path = node(a, import.module_reference)?
             .as_external_module_reference()
             .ok_or("expected a literal require path")?;
-        imports.push(path_stem(a, path.expression, &text)?);
+        imports.push(path_stem(a, path.expression, text)?);
         items = tail;
     }
-    let names = operations::commonjs_names(a, items)?
-        .into_iter()
-        .map(|id| format!("{name}.ts.{id}"))
-        .collect();
-    Ok((Source { name, text, names }, imports))
-}
-
-impl CommonJs {
-    pub(crate) fn load(path: &Path) -> Result<Self> {
-        let (_, modules) = snapshot::load(path, parse)?;
-        let names = modules
-            .iter()
-            .flat_map(|m| m.names.iter().cloned())
-            .collect();
-        Ok(Self { modules, names })
-    }
-
-    fn snapshot(&self) -> snapshot::Snapshot<'_> {
-        snapshot::Snapshot {
-            format: ModuleTarget::CommonJs,
-            modules: self
-                .modules
-                .iter()
-                .map(|m| (m.name.as_str(), m.text.as_str()))
-                .collect(),
-        }
-    }
-
-    pub(crate) fn check_with(&self, work: &Path, binary: &Path) -> Result<()> {
-        self.snapshot().check_with(work, binary)
-    }
-
-    pub(crate) fn emit(&self, work: &Path) -> Result<Vec<Output>> {
-        self.snapshot().emit(work)
-    }
+    Ok((operations::commonjs_names(a, items)?, imports))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::ContractProject;
     use crate::ROOT;
-    use std::fs;
+    use std::{fs, path::Path};
+
+    fn load(path: &Path) -> Result<ContractProject> {
+        ContractProject::load(path, operations::Feature::CommonJsProject)
+    }
 
     const AMOUNTS: &str = include_str!("../../../../proofs/commonjs/project/amounts.ts");
     const DOUBLE: &str = include_str!("../../../../proofs/commonjs/project/double.ts");
@@ -98,7 +54,7 @@ mod tests {
     #[test]
     fn commonjs_reuses_dependencies_and_qualifies_private_names() -> Result<()> {
         let root = ROOT.join("proofs/commonjs/project");
-        let project = CommonJs::load(&root.join("app.ts"))?;
+        let project = load(&root.join("app.ts"))?;
         assert_eq!(
             project.names,
             [
@@ -110,7 +66,7 @@ mod tests {
             ]
         );
         assert_eq!(project.modules.len(), 3);
-        let bill = CommonJs::load(&root.join("bill.ts"))?;
+        let bill = load(&root.join("bill.ts"))?;
         assert_eq!(
             bill.names,
             [
@@ -128,9 +84,9 @@ mod tests {
         let main = dir.path().join("double.ts");
         let dep = dir.path().join("amounts.ts");
         fs::write(&main, DOUBLE)?;
-        assert!(CommonJs::load(&main).is_err());
+        assert!(load(&main).is_err());
         fs::write(&dep, AMOUNTS)?;
-        CommonJs::load(&main)?;
+        load(&main)?;
         for bad in [
             DOUBLE.replace("./amounts.js", "../amounts.js"),
             DOUBLE.replace("./amounts.js", "amounts"),
@@ -144,19 +100,19 @@ mod tests {
             format!("{DOUBLE}\nconsole.log('extra');"),
         ] {
             fs::write(&main, &bad)?;
-            assert!(CommonJs::load(&main).is_err(), "{bad}");
+            assert!(load(&main).is_err(), "{bad}");
         }
         fs::write(&main, DOUBLE)?;
         fs::write(
             &dep,
             format!("import Loop = require('./double.js');\n{AMOUNTS}"),
         )?;
-        assert!(CommonJs::load(&main).is_err());
+        assert!(load(&main).is_err());
         #[cfg(unix)]
         {
             fs::remove_file(&dep)?;
             std::os::unix::fs::symlink(&main, &dep)?;
-            assert!(CommonJs::load(&main).is_err());
+            assert!(load(&main).is_err());
         }
         Ok(())
     }
@@ -169,7 +125,7 @@ mod tests {
         fs::write(dir.path().join("amounts.ts"), AMOUNTS)?;
         let main = dir.path().join("double.ts");
         fs::write(&main, DOUBLE)?;
-        let project = CommonJs::load(&main)?;
+        let project = load(&main)?;
         fs::write(&main, "invalid after snapshot")?;
         for binary in [crate::compiler(), ROOT.join("target/typescript7/bin/tsc")] {
             project.check_with(work.path(), &binary)?;

@@ -102,6 +102,8 @@ target/debug/ts-verify --jsx --match-js target/render.js proofs/jsx/render.tsx -
 ## CommonJS のモジュール群とオーバーロード
 
 ```sh
+target/debug/ts-verify --namespace --project proofs/namespace/project/shop.ts
+target/debug/ts-verify --batch --jobs 1 --project --namespace proofs/namespace/project/shop.ts
 target/debug/ts-verify --commonjs --project proofs/commonjs/project/app.ts
 target/debug/ts-verify --batch --jobs 1 --project --commonjs proofs/commonjs/project/app.ts
 target/debug/ts-verify --overload proofs/overloads/route.ts

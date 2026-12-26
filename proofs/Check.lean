@@ -907,6 +907,7 @@ import NamespaceExportDirect
 import NamespaceExportTests
 import GenericPairBoundary
 import GenericInputTests
+import NamespaceExportOrigins
 
 open Primitive
 
@@ -8305,6 +8306,9 @@ open Primitive
 #print axioms Source.TypeLevel.Reader.FunctionAlias.parameters_exact
 #print axioms Source.TypeLevel.Reader.FunctionAlias.application
 #print axioms Source.TypeLevel.Reader.FunctionAlias.return_exact
+#print axioms ECMA.Namespaces.Export.Corresponds.inventory
+#print axioms ECMA.Namespaces.Export.Corresponds.resolved
+#print axioms ECMA.Namespaces.Export.Corresponds.identities
 
 def atomName : Atom → String
   | .str => "string"
