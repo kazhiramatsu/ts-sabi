@@ -573,6 +573,27 @@ impl Run<'_> {
                 obs.detail = report.messages;
                 obs.evidence = Some(f.label());
                 match expected {
+                    Goal::Functions { count, violations }
+                        if count == obs.detail.len()
+                            && report.failures == violations.len()
+                            && (0..count).all(|i| {
+                                let expected = violations.iter().find(|(j, _)| *j == i);
+                                let theorem = if let Some((_, witness)) = expected {
+                                    if obs.detail[i] != *witness {
+                                        return false;
+                                    }
+                                    "refuted"
+                                } else {
+                                    "proved"
+                                };
+                                report.certificate.contains(&format!(
+                                    "#print axioms {}_{theorem}_{i}\n",
+                                    f.label()
+                                ))
+                            }) =>
+                    {
+                        obs.counts(count, report.failures, 0)?
+                    }
                     Goal::Semantics if report.failures == 0 => obs.status = "operational",
                     Goal::Proved if report.failures == 0 => obs.counts(1, 0, 0)?,
                     Goal::Refuted(witness)

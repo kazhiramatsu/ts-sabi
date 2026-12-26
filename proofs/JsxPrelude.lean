@@ -1,0 +1,210 @@
+import Jsx
+import ObjectLocalSyntax
+
+/- The factory template fixes every operation, the parameter list,
+   reduce callback and dispatch. Only signed bigint coefficients are
+   variable within each template. Private function components may appear
+   after the fragment declaration in a dispatching module. An optional
+   const UI shorthand object binds member references to these functions.
+   A single type parameter constrained to bigint is erased in JS. -/
+namespace ECMA.JSX.Reader
+open Source
+
+def prelude (typed nullable dispatch : Bool) (weight absent : String) (flag := false) : String :=
+  let extra := if flag then "; active?: boolean" else ""
+  let global := if typed then "declare global {
+    namespace JSX {
+        type Element = bigint;
+        interface IntrinsicElements { [name: string]: { value?: bigint; \"xml:lang\"?: string" ++ extra ++ " }; }
+    }
+}
+
+" else ""
+  let fn := if dispatch then " | ((props: { value: bigint }) => bigint)" else ""
+  let signature := if typed then "function h(tag: string" ++ fn ++
+    ", props: { value?: bigint; \"xml:lang\"?: string" ++ extra ++ " } | null, ...children: (bigint | string)[]): bigint {"
+    else "function h(tag, props, ...children) {"
+  let typeArg := if typed then "<bigint>" else ""
+  let result := if dispatch then "const total = " else "return "
+  let seed := if nullable then
+    "props === null ? " ++ absent ++ " : (props.value ?? 0n) + BigInt(props[\"xml:lang\"]?.length ?? 0)"
+    else "(props?.value ?? 0n) + BigInt(props?.[\"xml:lang\"]?.length ?? 0)"
+  let seed := if flag then seed ++ " + (props?.active ? 1n : 0n)" else seed
+  let call := if dispatch then
+    "\n    return typeof tag === \"string\" ? total : tag({ value: total });" else ""
+  global ++ signature ++ "\n    " ++ result ++ "children.reduce" ++ typeArg ++
+    "((a, b) => a * " ++ weight ++ " + (typeof b === \"string\" ? BigInt(b.length) : b)," ++
+    (if typed then "\n        " else " ") ++ seed ++ ");" ++ call ++ "\n}\n" ++
+    (if typed then "\n" else "") ++ "const Fragment = \"fragment\";"
+
+def sourceFactory := prelude true false false "2n" "0n"
+def emittedFactory := prelude false false false "2n" "0n"
+
+private def codeChar (c : Nat) : Bool :=
+  c < 128 && ![35,47,92,96].contains c
+
+-- No line terminator before the callback's arrow, or split punctuation
+-- for an optional chain, nullish expression, spread or relation.
+private def clean (quote : Nat) (escaped line : Bool) : List Nat → Bool
+  | [] => quote == 0
+  | c :: tail =>
+    if quote != 0 then
+      Text.scalar c &&
+      clean (if !escaped && c == quote then 0 else quote) (!escaped && c == 92) false tail
+    else if c == 34 || c == 39 then clean c false false tail
+    else
+      codeChar c && !(line && c == 61 && tail.head? == some 62) &&
+      !(tail.head?.any space &&
+        (([60,62].contains c && (tail.dropWhile space).head? == some 61) ||
+         (c == 63 && (tail.dropWhile space).head?.any (fun n => n == 46 || n == 63)) ||
+         (c == 46 && (tail.dropWhile space).head? == some 46))) &&
+      clean 0 false (space c && (line || lineEnd c)) tail
+
+private def splitExport (acc : List Nat) : List Nat → Option (List Nat × List Nat)
+  | [] => none
+  | 101 :: 120 :: 112 :: 111 :: 114 :: 116 :: more =>
+    if more.head?.any space then some (acc.reverse, letters "export" ++ more) else none
+  | c :: cs => splitExport (c :: acc) cs
+
+-- The canonical prelude ends at a semicolon. Matching it directly
+-- avoids lexing both copies in the usual certificate. Other layouts
+-- must match the full prelude as tokens, including significant gaps.
+def skipPrefix : List Nat → List Nat → Option (List Nat)
+  | [], tail => some tail
+  | c :: cs, d :: ds => if c == d then skipPrefix cs ds else none
+  | _, _ => none
+
+private def number : Token → Bool
+  | .word w => !numberHead w || w == letters "0n" ||
+    (w.getLast? == some 110 && w.head? != some 48 && w.dropLast.all decimalDigit)
+  | _ => true
+
+def items (raw : List Nat) : Option (List Item) := do
+  _root_.guard (clean 0 false false raw)
+  let ts ← lex raw
+  _root_.guard (ts.all number)
+  group [] [] ts
+
+private def permitted (id : Ident) : Bool :=
+  !["h", "Fragment", "BigInt", "JSX"].any (fun k => id == letters k)
+
+structure Context where
+  factory : Factory
+  components : List Component
+  members : List Ident
+  generic : List Ident
+
+def Context.component (ctx : Context) (name : Ident) (member explicitType : Bool) : Option Tag := do
+  _root_.guard ((!member || ctx.members.contains name) && (!explicitType || ctx.generic.contains name))
+  let f ← ctx.components.find? (·.name == name)
+  return ⟨ctx.factory, if member then .member f else .component f⟩
+
+private def coefficient (ts : List Token) : Option (Int × List Token) := do
+  let (neg, tail) := match ts with
+    | .punct 45 :: rest => (true, rest)
+    | _ => (false, ts)
+  let .word w :: rest := tail | none
+  _root_.guard (numberHead w && number (.word w))
+  let n := Int.ofNat (← bigint w)
+  return (if neg then -n else n, rest)
+
+private def matchTokens : List Token → List Token → Option (List Int × List Token)
+  | [], raw => some ([], raw)
+  | t :: templ, raw => do
+    if t == .word (letters "coefficient") || t == .word (letters "absent") then
+      let (k, rest) ← coefficient raw
+      let (more, tail) ← matchTokens templ rest
+      return (k :: more, tail)
+    let head :: rest := raw | none
+    _root_.guard (head == t)
+    matchTokens templ rest
+
+private def policy (typed : Bool) (raw : List Token) : Option (Factory × List Token) := do
+  let dispatch := raw.contains (.word (letters "total"))
+  let nullable := raw.count (.word (letters "null")) > (if typed then 1 else 0)
+  _root_.guard (!dispatch || nullable)
+  let flag := !dispatch && raw.contains (.word (letters "active"))
+  _root_.guard (!flag || !nullable)
+  let template ← lex (letters (prelude typed nullable dispatch "coefficient" "absent" flag))
+  let (numbers, rest) ← matchTokens template raw
+  match numbers with
+  | [w] => return (if flag then .flag w else .classic w, rest)
+  | [w, missing] => return (.nullable w missing dispatch, rest)
+  | _ => none
+
+private def componentParam (typed generic : Bool) : List Item → Option Ident
+  | [.word p] => if typed then none else some p
+  | [.word p, .punct 58, .group 123 [.word key, .punct 58, .word kind]] => do
+    _root_.guard (typed && key == letters "value" && kind == letters (if generic then "T" else "bigint"))
+    return p
+  | _ => none
+
+private def shorthand : List Item → Option Ident
+  | [.word name] => some name
+  | _ => none
+
+private def typeParameter (typed : Bool) : List Item → Option (Bool × List Item)
+  | .punct 60 :: .word t :: .word ext :: .word base :: .punct 62 :: rest => do
+    _root_.guard (typed && t == letters "T" && ext == letters "extends" && base == letters "bigint")
+    return (true, rest)
+  | items => some (false, items)
+
+private def declarations (typed : Bool) (factory : Factory) : Nat → List Item → Option Context
+  | _, [] => some ⟨factory,[],[],[]⟩
+  | _, [.word kw, .word obj, .punct 61, .group 123 members, .punct 59] => do
+    _root_.guard (kw == letters "const" && obj == letters "UI" && !members.isEmpty)
+    let keys ← (members.splitOnP (Item.atCode 44)).mapM shorthand
+    _root_.guard (keys.eraseDups.length == keys.length)
+    return ⟨factory,[],keys,[]⟩
+  | fuel + 1, .word kw :: .word name :: params => do
+    _root_.guard (kw == letters "function" && permitted name &&
+      Effect.Reader.binding name && name.head?.any (fun c => 65 ≤ c && c ≤ 90))
+    let (generic, .group 40 args :: rest) ← typeParameter typed params | none
+    let p ← componentParam typed generic args
+    _root_.guard (permitted p && Effect.Reader.binding p && name != p)
+    let .group 123 (.word ret :: terms) :: tail ← Objects.Locals.Reader.annotation typed "bigint" rest | none
+    _root_.guard (ret == letters "return")
+    let (expr, [.punct 59]) ← Scalar.parse fuel 1 terms | none
+    let body ← Objects.Locals.Reader.arithmetic {target := some p} expr
+    let more ← declarations typed factory fuel tail
+    _root_.guard (more.components.all (·.name != name) && (more.members.isEmpty || name != letters "UI"))
+    return { more with
+      components := ⟨name, p, body⟩ :: more.components
+      generic := if generic then name :: more.generic else more.generic }
+  | _, _ => none
+
+private def context (typed : Bool) (factory : Factory) (fuel : Nat)
+    (tail : List Token) : Option Context := do
+  _root_.guard ((factory.dispatch || tail.isEmpty) && tail.all number)
+  let ctx ← declarations typed factory fuel (← group [] [] tail)
+  _root_.guard (ctx.members.all fun name => ctx.components.any (·.name == name))
+  return ctx
+
+def afterFactory (typed : Bool) (text : List Nat) : Option (Context × List Nat) := do
+  let canonical := letters (if typed then sourceFactory else emittedFactory)
+  if let some next := skipPrefix canonical text then return (⟨.classic 2, [], [], []⟩, next)
+  if let some next := skipPrefix (letters (prelude typed true false "2n" "1n")) text then
+    return (⟨.nullable 2 1 false, [], [], []⟩, next)
+  if let some next := skipPrefix (letters (prelude typed true true "2n" "1n")) text then
+    let (bindings, rest) ← splitExport [] next
+    _root_.guard (clean 0 false false bindings)
+    return (← context typed (.nullable 2 1 true) bindings.length (← lex bindings), rest)
+  if let some next := skipPrefix (letters (prelude typed false false "2n" "0n" true)) text then
+    return (⟨.flag 2, [], [], []⟩, next)
+  let (header, rest) ← splitExport [] text
+  _root_.guard (clean 0 false false header)
+  let (factory, tail) ← policy typed (← lex header)
+  return (← context typed factory header.length tail, rest)
+
+def entry (ctx : Context) (typed : Bool) (raw : List Nat) :
+    Option (Objects.Locals.Reader.Entry × Ident) := do
+  let e ← Objects.Locals.Reader.entry typed raw.length (← items raw)
+  let some input := e.input | none
+  _root_.guard (permitted e.name && permitted input && input != e.name &&
+    input != e.name ++ letters "_ensures" &&
+    (ctx.members.isEmpty || (e.name != letters "UI" && input != letters "UI")) &&
+    ctx.components.all fun f =>
+      f.name != e.name && f.name != input && f.name != e.name ++ letters "_ensures")
+  return (e, input)
+
+end ECMA.JSX.Reader

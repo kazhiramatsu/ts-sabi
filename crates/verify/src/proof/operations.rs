@@ -9,6 +9,7 @@ use tsc_syntax::SyntaxKind as K;
 mod arrays;
 mod blocks;
 mod collections;
+mod group;
 mod higher;
 mod inspect;
 mod observations;
@@ -210,7 +211,7 @@ impl Feature {
         }
     }
 
-    pub(crate) fn emit(self, work: &Path, source: &str) -> Result<(Vec<&'static str>, String)> {
+    pub(crate) fn emit(self, work: &Path, source: &str) -> Result<(Vec<String>, String)> {
         let name = self.inspect(source)?;
         Ok((
             name,
@@ -223,12 +224,15 @@ impl Feature {
         work: &Path,
         source: &str,
         js: &str,
-        exports: Vec<&str>,
+        exports: Vec<String>,
         format: Model,
     ) -> Result<effects::Report> {
         let mut code = library::operation(format, self.model())?;
         encode_text(&mut code, "sourceText", source)?;
         encode_text(&mut code, "emittedText", js)?;
+        if matches!(self, Self::Namespace | Self::Asserts) {
+            return group::verify(self, work, code, &exports);
+        }
         let ns = self.scope();
         let prefix = self.label();
         let name = exports.join(", ");

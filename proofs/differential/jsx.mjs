@@ -23,6 +23,33 @@ function h(tag: string, props: { value?: bigint; "xml:lang"?: string } | null, .
 const Fragment = "fragment";
 `;
 
+const nullable = factory.replace(
+  '(props?.value ?? 0n) + BigInt(props?.["xml:lang"]?.length ?? 0)',
+  'props === null ? 1n : (props.value ?? 0n) + BigInt(props["xml:lang"]?.length ?? 0)');
+const dispatch = nullable
+  .replace("tag: string", "tag: string | ((props: { value: bigint }) => bigint)")
+  .replace("return children.reduce", "const total = children.reduce")
+  .replace("0));\n}", '0));\n    return typeof tag === "string" ? total : tag({ value: total });\n}') + `
+function Score(props: { value: bigint }): bigint {
+    return props.value * 3n + 2n;
+}
+`;
+const nested = dispatch + `
+function Shift(props: { value: bigint }): bigint {
+    return props.value - 5n;
+}
+`;
+const negative = nullable.replace("a * 2n", "a * -3n").replace("? 1n :", "? -2n :");
+const triple = factory.replace("a * 2n", "a * 3n");
+const zero = nullable.replace("a * 2n", "a * 0n").replace("? 1n :", "? 0n :");
+
+const ui = dispatch + "\nconst UI = { Score };\n";
+const generic = dispatch.replace("Score(props: { value: bigint })", "Score<T extends bigint>(props: { value: T })");
+const member = generic + "\nconst UI = { Score };\n";
+const flags = factory
+  .replaceAll('value?: bigint; "xml:lang"?: string', 'value?: bigint; "xml:lang"?: string; active?: boolean')
+  .replace("?.length ?? 0));", "?.length ?? 0) + (props?.active ? 1n : 0n));");
+
 // Cover the complete HTML 4 + XML named reference set in one text node.
 const names = `AElig Aacute Acirc Agrave Alpha Aring Atilde Auml Beta Ccedil Chi Dagger Delta ETH Eacute Ecirc
 Egrave Epsilon Eta Euml Gamma Iacute Icirc Igrave Iota Iuml Kappa Lambda Mu Ntilde Nu OElig
@@ -44,6 +71,38 @@ if (new Set(names).size !== 253) throw Error("Unexpected JSX entity count");
 const references = names.map(name => "&" + name + ";").join("");
 
 const cases = [
+  [`<UI.Score<bigint> value={x}>{...[x + 1n, x - 1n]}</UI.Score>`, "21n * x + 5n", "member", member],
+  [`<UI.Score<bigint> value={x}>{...[x + 1n, x - 1n]}</UI.Score>`, "21n * x + 4n", "memberBroken", member],
+  [`<box active value={x}>{...[x + 1n, x - 1n]}</box>`, "7n * x + 5n", "flags", flags],
+  [`<box value=<><badge value={x}/>ok</>>{x}</box>`, "5n * x + 4n", "attribute", factory],
+  [`<UI.Score value={x} />`, "3n * x + 2n", undefined, ui],
+  [`<Score<bigint> value={x} />`, "3n * x + 2n", undefined, generic],
+  [`<a value={x} active />`, "x + 1n", undefined, flags],
+  [`<a>{...[x, x + 1n]}</a>`, "3n * x + 1n"],
+  [`<a>{...[]}{x}{/* <b/> } */}</a>`, "x"],
+  [`<a value=<b value={x}/>>{x}</a>`, "3n * x"],
+  [`<a value=<>{x}text</> />`, "2n * x + 4n"],
+  [`<a value={<>{x}text</>} />`, "2n * x + 4n"],
+  [`<box active={false} value={x}>{...[x, x + 1n]}</box>`, "7n * x + 1n", undefined, flags],
+  [`<box {...{ active: false }} active>{x}</box>`, "x + 2n", undefined, flags],
+  [`<box value={(<a value={x} />)}><b value={x}/></box>`, "3n * x"],
+  [`<a>{// empty child
+}{x}</a>`, "x"],
+  [`<><a {...{}}/><a/>{x}</>`, "x + 10n", "presence", nullable],
+  [`<><a/><a {...{}}/>{x}</>`, "x + 12n", undefined, nullable],
+  [`<Score value={x}><box value={x + 1n}/></Score>`, "9n * x + 5n", "components", dispatch],
+  [`<Score value={x}><box value={x + 1n}/></Score>`, "9n * x + 6n", "componentsBroken", dispatch],
+  [`(
+        <Score value={x}>
+            {<box value={x + 1n} />}
+            {}
+        </Score>
+    )`, "9n * x + 5n", undefined, dispatch],
+  [`<Shift value={x}><Score value={x + 1n}/><Score value={2n}/></Shift>`, "10n * x + 13n", "nested", nested],
+  [`<><a value={x} /><b /><c {...{}}/></>`, "9n * x + 60n", undefined, negative],
+  [`<a value={x}>{x + 1n}</a>`, "4n * x + 1n", undefined, triple],
+  [`<><a value={x}/><b /></>`, "0n", undefined, zero],
+  [`<Score value={x}>{(<Score value={x + 1n}/>)}{"🙂"}</Score>`, "30n * x + 38n", undefined, dispatch],
   ["<box value={x} xml:lang=\"日&amp;🙂\">日本語😀&amp;&#127759;&#x1F680;&#xD800;{\"あ🚃\\n\"}{\"&amp;\"}</box>","8n * x + 89n","unicode"],
   ["<box xml:lang=\"&#x1f31f;日\">\r\n \t日本　\r\n\t🚀&nbsp; &amp; &quot; &apos; &lt; &gt; &#x1F640;\r\n   {x}\u2028文 🔥\u2029</box>","2n * x + 104n"],
   ["<a>" + references + "</a>", "253n"],
@@ -76,9 +135,9 @@ const cases = [
   [`<my-box value={x}><child value={-x}>z</child>ok</my-box>`, "4n"],
 ];
 
-function compile(dir, [expression, post, fixture], i) {
+function compile(dir, [expression, post, fixture, prelude = factory], i) {
   const name = fixture ?? "use";
-  const ts = factory + `
+  const ts = prelude + `
 export function ${name}(x: bigint): bigint {
     return ${expression};
 }
@@ -106,6 +165,7 @@ function ${name}_ensures(x: bigint, result: bigint): boolean {
 const observer = `
 export const events = [];
 function item(v) {
+  if (typeof v === "boolean") return "b(" + v + ")";
   if (typeof v === "bigint") return "n(" + v + ")";
   if (typeof v === "string") {
     const units = Array.from({ length: v.length }, (_, i) => v.charCodeAt(i));
@@ -119,22 +179,76 @@ function tap(key, arg) {
 }
 function h(tag, props, ...children) {
   const answer = original(tag, props, ...children);
-  if (props !== null && Object.keys(props).some(k => k !== "value" && k !== "xml:lang")) {
+  if (props !== null && Object.keys(props).some(k => k !== "value" && k !== "xml:lang" && k !== "active")) {
     throw Error("Unexpected attribute");
   }
   const field = k => Object.hasOwn(props, k) ? item(props[k]) : "-";
-  const object = props === null ? "null" : "{" + field("value") + "," + field("xml:lang") + "}";
-  events.push(tag + object + "[" + children.map(item).join(",") + "]=" + answer);
+  const object = props === null ? "null" : "{" + field("value") + "," + field("xml:lang") + "," + field("active") + "}";
+  const name = typeof tag === "function" ? tag.name : tag;
+  events.push(name + object + "[" + children.map(item).join(",") + "]=" + answer);
   return answer;
 }
 `;
 
+// These fixtures have string literals and balanced expressions only.
+// Wrap a whole initializer, including every nested h(...) call. Skip
+// quoted commas and braces so probes cannot change the argument list.
+function quotedEnd(js, at) {
+  const quote = js[at];
+  for (let i = at + 1; i < js.length; i++) {
+    if (js[i] === "\\") i++;
+    else if (js[i] === quote) return i + 1;
+  }
+  throw Error("Unclosed literal in compiled JSX");
+}
+
+function initializerEnd(js, start) {
+  let depth = 0;
+  for (let i = start; i < js.length; i++) {
+    const c = js[i];
+    if (c === '"' || c === "'") i = quotedEnd(js, i) - 1;
+    else if (depth === 0 && (c === "," || c === "}")) return i;
+    else if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+  }
+  throw Error("Unclosed property initializer");
+}
+
+function tapFields(js) {
+  const marker = /(value|active|"xml:lang"):\s+/y;
+  let out = "";
+  for (let i = 0; i < js.length;) {
+    marker.lastIndex = i;
+    const match = marker.exec(js);
+    if (match) {
+      const start = marker.lastIndex;
+      const end = initializerEnd(js, start);
+      const key = match[1] === '"xml:lang"' ? match[1] : JSON.stringify(match[1]);
+      out += match[0] + "tap(" + key + ", " + tapFields(js.slice(start, end)) + ")";
+      i = end;
+    } else if (js[i] === '"' || js[i] === "'") {
+      const next = quotedEnd(js, i);
+      out += js.slice(i, next);
+      i = next;
+    } else {
+      out += js[i++];
+    }
+  }
+  return out;
+}
+
 function instrument(js) {
-  return observer + js.replace("function h(", "function original(")
-    .replace(/(value|"xml:lang"): ([^,}\r\n]+?)(?=,| ?})/g, (_, field, expr) => {
-      const key = field === "value" ? '"value"' : field;
-      return field + ": tap(" + key + ", " + expr + ")";
-    });
+  const where = js.indexOf("export function ");
+  if (where < 0) throw Error("Expected an exported renderer");
+  const prelude = js.slice(0, where).replace("function h(", "function original(")
+    .replace(/function (Score|Shift)\(props\) \{\s*return ([^;]+);\s*}/g, (_, name, body) =>
+      `function ${name}(props) {
+        if (arguments.length !== 1 || Reflect.ownKeys(props).join() !== "value") throw Error("Component argument");
+        const answer = ${body};
+        events.push("call:${name}(" + props.value + ")=" + answer);
+        return answer;
+      }`);
+  return observer + prelude + tapFields(js.slice(where));
 }
 
 const dir = mkdtempSync(join(tmpdir(), "ts-verify-jsx-"));
@@ -155,7 +269,7 @@ try {
       const answer = normal[name](x);
       const ok = normal.check(x, answer);
       if (typeof answer !== "bigint" || answer !== traced[name](x)) throw Error("Probe changed result");
-      if (ok !== (name !== "broken")) throw Error("Unexpected postcondition in case " + i);
+      if (ok !== (name !== "broken" && !name.endsWith("Broken"))) throw Error("Unexpected postcondition in case " + i);
       actual.push([i, x, answer, ok, traced.events.join("|")].join(" "));
     }
   }

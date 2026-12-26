@@ -72,13 +72,13 @@ fn returns_promise(arena: &NodeArena, f: NodeId) -> bool {
 }
 
 impl Feature {
-    pub(crate) fn inspect(self, source: &str) -> Result<Vec<&'static str>> {
+    pub(crate) fn inspect(self, source: &str) -> Result<Vec<String>> {
         self.inspect_file(&program::parse_language(source, self.language())?)
     }
 
     // Only modes that check a user-written postcondition are eligible for
     // automatic selection. Fixed operational laws require an explicit flag.
-    pub(crate) fn contract(file: &tsc_syntax::SourceFile) -> Option<(Self, Vec<&'static str>)> {
+    pub(crate) fn contract(file: &tsc_syntax::SourceFile) -> Option<(Self, Vec<String>)> {
         catalog::CONTRACTS.iter().copied().find_map(|feature| {
             feature
                 .inspect_file(file)
@@ -90,9 +90,7 @@ impl Feature {
     // These callback contracts can also be parsed by the direct verifier.
     // Only load the array decision procedures for programs that actually
     // call a supported method. The two Lean readers still check both bodies.
-    pub(crate) fn array_callback(
-        file: &tsc_syntax::SourceFile,
-    ) -> Option<(Self, Vec<&'static str>)> {
+    pub(crate) fn array_callback(file: &tsc_syntax::SourceFile) -> Option<(Self, Vec<String>)> {
         let (feature, names) = Self::contract(file)?;
         if !matches!(feature, Self::ArrayMethods | Self::ArraySearch) {
             return None;
@@ -120,7 +118,7 @@ impl Feature {
         uses_callback.then_some((feature, names))
     }
 
-    fn inspect_file(self, file: &tsc_syntax::SourceFile) -> Result<Vec<&'static str>> {
+    fn inspect_file(self, file: &tsc_syntax::SourceFile) -> Result<Vec<String>> {
         let arena = &file.arena;
         let root = arena
             .node(file.root)
@@ -129,6 +127,12 @@ impl Feature {
         let items = arena
             .node_array(root.statements.ok_or("empty source file")?)
             .nodes;
+        if self == Self::Asserts {
+            return super::group::assertion_names(arena, items);
+        }
+        if self == Self::Namespace {
+            return super::group::namespace_names(arena, items);
+        }
         let bigint_array = |ty| {
             arena
                 .node(ty)
@@ -444,7 +448,7 @@ impl Feature {
                 check_post(*f, *post, &[2, 3, 7])?;
                 std::slice::from_ref(f)
             }
-            (Self::Jsx, [global, factory, fragment, f, post])
+            (Self::Jsx, [global, factory, fragment, components @ .., f, post])
                 if arena.node(*global).kind == K::ModuleDeclaration
                     && arena
                         .node(*factory)
@@ -453,6 +457,24 @@ impl Feature {
                             program::ident(arena, fun.name) == Ok("h") && fun.modifiers.is_none()
                         })
                     && arena.node(*fragment).kind == K::VariableStatement
+                    && components.iter().all(|&id| {
+                        if let Some(var) = arena.node(id).as_variable_statement() {
+                            return var.modifiers.is_none() && var.declaration_list
+                                .and_then(|id| arena.node(id).as_variable_declaration_list())
+                                .and_then(|list| list.declarations)
+                                .is_some_and(|ds| matches!(arena.node_array(ds).nodes, [id]
+                                    if arena.node(*id).as_variable_declaration().is_some_and(|d|
+                                        program::ident(arena, d.name) == Ok("UI") &&
+                                        d.initializer.is_some_and(|init| arena.node(init).kind == K::ObjectLiteralExpression))));
+                        }
+                        arena.node(id).as_function_declaration().is_some_and(|fun| {
+                            fun.modifiers.is_none()
+                                && fun.body.is_some()
+                                && fun
+                                    .r#type
+                                    .is_some_and(|ty| arena.node(ty).kind == K::BigIntKeyword)
+                        })
+                    })
                     && descendants(arena, *f).any(|id| {
                         matches!(
                             arena.node(id).kind,
@@ -1156,7 +1178,7 @@ impl Feature {
             if !valid {
                 return Err(format!("unexpected {} signature", self.label()).into());
             }
-            let name = program::ident(arena, f.name)?;
+            let name = program::ident(arena, f.name)?.to_owned();
             if names.contains(&name) {
                 return Err(format!("duplicate export {name}").into());
             }

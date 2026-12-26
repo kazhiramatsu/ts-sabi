@@ -685,7 +685,9 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "ObjectFluent",
     "ObjectFluentRead",
     "JsxText",
+    "JsxFactory",
     "Jsx",
+    "JsxPrelude",
     "JsxRead",
     "JsxOrder",
     "ObjectEnum",
@@ -694,6 +696,16 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "ObjectEnumErase",
     "ObjectEnumEraseRead",
     "ObjectEnumMode",
+    "NamespacePolynomial",
+    "NamespaceRuntime",
+    "NamespaceEval",
+    "NamespaceContract",
+    "NamespaceFunction",
+    "NamespaceMerge",
+    "NamespaceRead",
+    "NamespaceProgram",
+    "Assertions",
+    "AssertionsRead",
 ];
 
 #[derive(Clone, Copy)]

@@ -791,6 +791,22 @@ import ObjectEnumErase
 import ObjectEnumEraseRead
 import ObjectEnumMode
 import ObjectEnumEraseReadTests
+import NamespacePolynomial
+import NamespaceRuntime
+import NamespaceEval
+import NamespaceContract
+import NamespaceFunction
+import NamespaceRead
+import NamespaceProgram
+import NamespaceReadTests
+import NamespaceTests
+import JsxFactory
+import JsxPrelude
+import Assertions
+import AssertionsRead
+import AssertionsReadTests
+import NamespaceMerge
+import NamespaceMergeTests
 
 open Primitive
 
@@ -6631,6 +6647,136 @@ open Primitive
 #print axioms ECMA.Objects.EnumMode.Corresponds.correct
 #print axioms ECMA.Objects.EnumMode.Corresponds.exposes
 #print axioms ECMA.Objects.EnumMode.Corresponds.refuted
+#print axioms ECMA.Namespaces.argument_here
+#print axioms ECMA.Namespaces.argument_away
+#print axioms ECMA.Namespaces.Term.slice_length
+#print axioms ECMA.Namespaces.Term.slice_value
+#print axioms ECMA.Namespaces.Term.grid_length
+#print axioms ECMA.Namespaces.Term.extend
+#print axioms ECMA.Namespaces.Term.failure_none
+#print axioms ECMA.Namespaces.Term.failure_some
+#print axioms ECMA.Namespaces.lookup_here
+#print axioms ECMA.Namespaces.lexical_nearest
+#print axioms ECMA.Namespaces.member_public
+#print axioms ECMA.Namespaces.member_private
+#print axioms ECMA.Namespaces.target_shadowed
+#print axioms ECMA.Namespaces.run_more
+#print axioms ECMA.Namespaces.Returns.unique
+#print axioms ECMA.Namespaces.completed_value
+#print axioms ECMA.Namespaces.step_value
+#print axioms ECMA.Namespaces.run_value
+#print axioms ECMA.Namespaces.symbols_value
+#print axioms ECMA.Namespaces.compile_returns
+#print axioms ECMA.Namespaces.Contract.implementation
+#print axioms ECMA.Namespaces.Contract.origin
+#print axioms ECMA.Namespaces.Contract.unique
+#print axioms ECMA.Namespaces.Reproduces.refutes
+#print axioms ECMA.Namespaces.Violates.refutes
+#print axioms ECMA.Namespaces.taskFor_valid
+#print axioms ECMA.Namespaces.Task.Valid.runs
+#print axioms ECMA.Namespaces.Task.Valid.proves
+#print axioms ECMA.Namespaces.Task.Valid.reproduces
+#print axioms ECMA.Namespaces.Task.Valid.refutes
+#print axioms ECMA.Namespaces.Reader.publication_checked
+#print axioms ECMA.Namespaces.Reader.initialization_exposed
+#print axioms ECMA.Namespaces.build_iff
+#print axioms ECMA.Namespaces.readPair_iff
+#print axioms ECMA.Namespaces.tasks_checked
+#print axioms ECMA.Namespaces.Corresponds.coverage
+#print axioms ECMA.Namespaces.Corresponds.checked
+#print axioms ECMA.Namespaces.Corresponds.wellScoped
+#print axioms ECMA.Namespaces.Corresponds.no_orphans
+#print axioms ECMA.Namespaces.Corresponds.checkedAll
+#print axioms ECMA.Namespaces.Corresponds.violates
+#print axioms ECMA.Namespaces.Corresponds.correct
+#print axioms ECMA.Namespaces.proved_all
+#print axioms ECMA.Namespaces.exact_failure
+#print axioms ECMA.Namespaces.Failure.refutes
+#print axioms ECMA.Namespaces.program_iff
+#print axioms ECMA.Namespaces.decide_pair_iff
+#print axioms ECMA.Namespaces.failure_pair
+#print axioms ECMA.Namespaces.Corresponds.names
+#print axioms ECMA.Namespaces.Corresponds.distinct
+#print axioms ECMA.Namespaces.Corresponds.main_returns
+#print axioms ECMA.Namespaces.Corresponds.verdicts
+#print axioms ECMA.Namespaces.verdict_pair
+#print axioms ECMA.Namespaces.Corresponds.verdictAt
+#print axioms ECMA.Namespaces.Corresponds.correctAt
+#print axioms ECMA.Namespaces.Corresponds.exposesAt
+#print axioms ECMA.Namespaces.Corresponds.refutedAt
+#print axioms ECMA.Namespaces.Corresponds.refutedProgram
+#print axioms ECMA.Namespaces.Corresponds.satisfies
+#print axioms ECMA.Namespaces.Corresponds.allProved
+#print axioms ECMA.JSX.Component.exact
+#print axioms ECMA.JSX.Tag.exact
+#print axioms ECMA.JSX.Call.seed_delta
+#print axioms ECMA.JSX.Call.missing_delta
+#print axioms ECMA.JSX.Factory.exact
+#print axioms ECMA.JSX.Call.called
+#print axioms ECMA.Assertions.primitive_typeof
+#print axioms ECMA.Assertions.nullish_eq
+#print axioms ECMA.Assertions.Sample.mem
+#print axioms ECMA.Assertions.Sample.value_sample
+#print axioms ECMA.Assertions.Input.sample_tag
+#print axioms ECMA.Assertions.Input.sample_typeof
+#print axioms ECMA.Assertions.Input.sample_truth
+#print axioms ECMA.Assertions.Input.sample_missing
+#print axioms ECMA.Assertions.all_inputs
+#print axioms ECMA.Assertions.Domain.holds_iff
+#print axioms ECMA.Assertions.Domain.stable
+#print axioms ECMA.Assertions.Domain.subset_iff
+#print axioms ECMA.Assertions.Claim.holds_iff
+#print axioms ECMA.Assertions.Claim.stable
+#print axioms ECMA.Assertions.primitive_eq
+#print axioms ECMA.Assertions.evaluate_stable
+#print axioms ECMA.Assertions.Condition.stable
+#print axioms ECMA.Assertions.Exit.normal_iff
+#print axioms ECMA.Assertions.Body.stable
+#print axioms ECMA.Assertions.Body.first_failure
+#print axioms ECMA.Assertions.File.names_eq
+#print axioms ECMA.Assertions.File.guard_iff
+#print axioms ECMA.Assertions.File.assertion_iff
+#print axioms ECMA.Assertions.File.issue_iff
+#print axioms ECMA.Assertions.File.stable
+#print axioms ECMA.Assertions.File.count_eq
+#print axioms ECMA.Assertions.File.verdict_iff
+#print axioms ECMA.Assertions.File.verify_iff
+#print axioms ECMA.Assertions.File.verdict_at
+#print axioms ECMA.Assertions.File.name_at
+#print axioms ECMA.Assertions.File.counterexample_at
+#print axioms ECMA.Assertions.File.issue_sound
+#print axioms ECMA.Assertions.File.not_valid
+#print axioms ECMA.Assertions.File.assertion_failure
+#print axioms ECMA.Assertions.File.guard_failure
+#print axioms ECMA.Assertions.readPair_iff
+#print axioms ECMA.Assertions.Corresponds.agrees
+#print axioms ECMA.Assertions.Corresponds.same
+#print axioms ECMA.Assertions.Corresponds.hidden
+#print axioms ECMA.Assertions.Corresponds.correctAt
+#print axioms ECMA.Assertions.Corresponds.exposesAt
+#print axioms ECMA.Assertions.Corresponds.refutedAt
+#print axioms ECMA.Assertions.Corresponds.refutedProgram
+#print axioms ECMA.Assertions.Corresponds.correct
+#print axioms ECMA.Assertions.Corresponds.allProved
+#print axioms ECMA.Assertions.Corresponds.exposes
+#print axioms ECMA.Assertions.Corresponds.refuted
+#print axioms ECMA.Assertions.program_iff
+#print axioms ECMA.Namespaces.joins_iff
+#print axioms ECMA.Namespaces.install_fresh
+#print axioms ECMA.Namespaces.install_reopen
+#print axioms ECMA.Namespaces.install_conflict
+#print axioms ECMA.Namespaces.direct_iff
+#print axioms ECMA.Namespaces.callPath_preserves
+#print axioms ECMA.Namespaces.javascript_direct
+#print axioms ECMA.Namespaces.annotation_signatures
+#print axioms ECMA.Namespaces.install_signatures
+#print axioms ECMA.Namespaces.fold_signatures
+#print axioms ECMA.Namespaces.merged_signatures
+#print axioms ECMA.Namespaces.linkEntry_signature
+#print axioms ECMA.Namespaces.linkEntries_signatures
+#print axioms ECMA.Namespaces.link_signatures
+#print axioms ECMA.JSX.Call.active
+#print axioms ECMA.JSX.File.root_lowered
 
 def atomName : Atom → String
   | .str => "string"

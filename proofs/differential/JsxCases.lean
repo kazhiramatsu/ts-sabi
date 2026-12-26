@@ -22,12 +22,16 @@ private def props (p : Writes) : String :=
     let fields := Props.collect p
     let v := (fields.value.map (fun n => child (.big n))).getD "-"
     let lang := (fields.language.map (fun s => child (.text s))).getD "-"
-    "{" ++ v ++ "," ++ lang ++ "}"
+    let active := (fields.active.map (fun b => "b(" ++ toString b ++ ")")).getD "-"
+    "{" ++ v ++ "," ++ lang ++ "," ++ active ++ "}"
 
 private def describe : Step → String
   | .write (.value v) => "value=" ++ child (.big v)
   | .write (.language s) => "xml:lang=" ++ child (.text s)
-  | .invoke c => string c.tag ++ props c.props ++ "[" ++
+  | .write (.active b) => "active=b(" ++ toString b ++ ")"
+  | .component fn input output =>
+    "call:" ++ string fn.name ++ "(" ++ toString input ++ ")=" ++ toString output
+  | .invoke c => string c.tag.string ++ props c.props ++ "[" ++
       String.intercalate "," (c.children.map child) ++ "]=" ++ toString c.result
 
 private def row (f : File) (x : Int) : Option String := do

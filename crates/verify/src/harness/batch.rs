@@ -73,14 +73,14 @@ impl Options {
     }
 }
 
-type Callback = (Feature, Vec<&'static str>);
+type Callback = (Feature, Vec<String>);
 
 enum Input {
     Direct(String, Box<Program>, Option<Callback>),
     Project(Project, Box<Program>),
     State(String, stateful::Surface, usize),
     Heap(String, &'static str),
-    Operation(String, Feature, Vec<&'static str>),
+    Operation(String, Feature, Vec<String>),
 }
 
 impl Input {
@@ -140,7 +140,7 @@ impl Input {
             Self::Project(_, p) => ("project", p.claims.len()),
             Self::State(_, _, count) => ("state", *count),
             Self::Heap(..) => ("heap", 1),
-            Self::Operation(_, f, _) => (f.label(), 1),
+            Self::Operation(_, f, names) => (f.label(), names.len()),
         }
     }
 
