@@ -37,6 +37,20 @@ fixture("sequenceIndex", ["check_slot", "check_named", "check_all", "check_lengt
 fixture("sequenceIndexFault", ["check_slot", "check_bounds", "check_array", "check_never", "check_named",
   ["Column", ["0", "1"]]], ["check_slot", "check_bounds", "check_array", "check_never", "Column"]);
 
+fixture("optionalAssignment", ["check_omitted", "check_weak_left", "check_weak_right",
+  "check_overlap", "check_undefined", "check_utility", ["View", ["1", "2", "undefined"]]]);
+fixture("optionalAssignmentFault", ["check_disjoint", "check_overlap", "check_required",
+  "check_undefined", "check_empty", ["View", ['"x"', '"y"']]],
+  ["check_disjoint", "check_overlap", "check_required", "check_undefined", "View"]);
+
+fixture("optionalConditions", ["check_closed", "check_each", "check_whole", "check_never",
+  "check_empty", "check_extract", "check_exclude", "check_saved", "check_keys", "check_bridge",
+  "check_disjoint", "check_overlap", "check_partition", ["Selected", ["1", "2", "undefined"]],
+  ["Shares", ['"x"', '"y"']]]);
+fixture("optionalConditionsFault", ["check_disjoint", "check_bridge", "check_extract",
+  "check_exclude", "check_keys", ["Single", ["1", "2"]]],
+  ["check_disjoint", "check_bridge", "check_extract", "check_keys", "Single"]);
+
 fixture("conditional", ["check_elements", "check_shadow", "check_empty", "check_no_candidate",
   "check_whole", "check_dist", "check_kept", ["Keep", ['"red"', "3", "false", "null", "undefined"]]]);
 fixture("conditionalFault", ["check_elements", "check_fallback", ["Joined", ['"x"', '"y"']], "check_widening"],
@@ -138,7 +152,21 @@ const optional = [
   "{ id: 1 | undefined }", "{ id?: 1 | undefined }", "{ id?: never }", "{ id?: undefined }",
   "{ id: unknown }", "{ id?: unknown }", "{ id?: boolean }", "{ id: boolean | undefined }",
 ];
+// Test each direction even where one source has no explicit member in
+// common with an all-optional target. Include {} and mapped types
+// without declared keys separately, along with matching and mismatching keys.
+const omitted = [
+  "{}", "{ id: 1 }", "{ id?: 1 }", "{ name?: 1 }", "{ id: 1; name?: 1 }",
+  "{ id?: never }", "{ id?: undefined }", "{ id?: unknown }", "{ id?: 1; name?: 2 }",
+  "{ id?: 2; name?: 2 }", "{ name: 1; active?: boolean }", "{ readonly id: 1; status?: 0 }",
+  "Partial<{ id: 1; name: 1 }>", "Record<never, unknown>", "Pick<{ id?: 1; name: 1 }, 'id'>",
+  "NonNullable<unknown>", "{ id: never; name?: 2 }", "{ '1'?: 1 }",
+  "{ '😀'?: 2 }", "{ '😀'?: 2; '1'?: 1 }",
+];
 const helpers = [
+  "type MatchObject<T,U> = T extends U ? 1 : 0;",
+  "type TakeObject<T,U> = T extends U ? T : never;",
+  "type DropObject<T,U> = T extends U ? never : T;",
   "type Mutable<T> = { -readonly [P in keyof T]: T[P] };",
   "type Optional<T> = { [P in keyof T]+?: T[P] };",
   "type RequiredOnly<T> = { [P in keyof T]-?: T[P] };",
@@ -188,8 +216,22 @@ const helpers = [
   "type Drop<T> = T extends string | number | bigint ? never : T;",
 ];
 const pairs = [];
-for (const list of [scalar, containers, records, optional]) {
+for (const list of [scalar, containers, records, optional, omitted]) {
   for (const a of list) for (const b of list) pairs.push([a, b]);
+}
+// Compare branch selection explicitly before examining the selected object.
+// In particular {} and a nonempty weak type can assign both ways.
+for (const [i, a] of omitted.entries()) {
+  for (const b of omitted) {
+    const args = a + ", " + b;
+    pairs.push(["MatchObject<" + args + ">", "[Extract<" + args + ">] extends [never] ? 0 : 1"]);
+    pairs.push(["[" + a + "] extends [" + b + "] ? 1 : 0",
+      "[Exclude<" + args + ">] extends [never] ? 1 : 0"]);
+  }
+  const other = omitted[(i + 1) % omitted.length];
+  const args = a + " | " + other + ", { id?: 1; tag?: 2 }";
+  pairs.push(["TakeObject<" + args + ">", "Extract<" + args + ">"]);
+  pairs.push(["DropObject<" + args + ">", "Exclude<" + args + ">"]);
 }
 for (const t of scalar) {
   pairs.push(["Each<" + t + ">", "Together<" + t + ">"]);
@@ -503,8 +545,27 @@ const excluded = [
   ...objectMembers.map(key => ["prototype-" + key,
     "type check_proto = [{ id: 1 } extends { " + key + ": unknown } ? true : false, false];",
     "Both<check_proto[0], true>"]),
-  ["weak", "type check_weak = [{ id?: 1 }, { name?: 1 }];", "No<check_weak[0], check_weak[1]>"],
-  ["absent", "type check_missing = [{ id: 1 }, { id: 1; name?: 1 }];", "Yes<check_missing[0], check_missing[1]>"],
+  ...objectMembers.map(key => ["optional-prototype-" + key,
+    "type check_proto = [{ id: 1 }, { id: 1; " + key + "?: unknown }];",
+    "Both<check_proto[0], check_proto[1]>"]),
+  ["lockedOptional", "type check_all = [[{ id: 1 } | { id: 2 }] extends [{ id: number; tag?: false }] ? 1 : 0, 1];",
+    "Both<check_all[0], 1>"],
+  ["alternativeOptional", "type Via<T> = T extends { x?: 1 } | { y?: 2 } ? 1 : 0; type check_one = [Via<{}>, 1];",
+    "Both<check_one[0], 1>"],
+  ["extractAlternatives", "type check_choice = [Extract<{}, { x?: 1 } | { y?: 2 }>, {}];",
+    "Both<check_choice[0], {}>"],
+  ["optionalInherited", "type check_omit = [Exclude<{ x: 1 }, { x: 1; valueOf?: unknown }>, never];",
+    "Both<check_omit[0], never>"],
+  ["boundInherited", "type Bound<T extends { x: 1; toString?: unknown }> = T; type check_bound = [Bound<{ x: 1 }>, { x: 1 }];",
+    "Both<check_bound[0], check_bound[1]>"],
+  ["conditionalAccess", "type Read<T> = T extends { id: 1; tag?: string } ? T['tag'] : never; type check_missing = [Read<{id: 1}>, unknown];",
+    "Both<check_missing[0], unknown>"],
+  ["boundAccess", "type Read<T extends { id: 1; tag?: string }> = T['tag']; type check_missing = [Read<{id: 1}>, unknown];",
+    "Both<check_missing[0], unknown>"],
+  ["boundBridge", "type R<T extends { y?: 2 }> = T; type Bridge<T extends {}> = R<T>; type check_link = [keyof Bridge<{ x?: 1 }>, 'x'];",
+    "Both<check_link[0], 'x'>"],
+  ["missingUnion", "type check_union = [{ id: 1 } | { id: 2 }, { id: number; extra?: false }];",
+    "Yes<check_union[0], check_union[1]>"],
   ["homomorphic", "type Id<T> = T; type Copy<T> = { [K in keyof Id<T>]: T[K] }; type check_hidden = [Copy<{ x: 1 } | { y: 2 }>, { x: 1 } | { y: 2 }];",
     "Both<check_hidden[0], check_hidden[1]>"],
   ["concrete", "type A = { id?: 1 } | { id: 2 }; type check_keys = [{ [K in keyof A]: A[K] }, { id?: 1 | 2 }];",

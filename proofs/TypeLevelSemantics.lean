@@ -8,8 +8,6 @@ namespace Source.TypeLevel
    read from source are exact safe integers, whose template spelling is
    decimal. Bigint interpolation omits the literal's trailing n. -/
 
-def textUnits (s : String) : Text := (letters s).flatMap codeUnits
-
 def spelling : Part → Option Text
   | .scalar (.str x) => some x
   | .scalar (.num n) | .scalar (.big n) => some (textUnits (toString n))
@@ -390,22 +388,6 @@ def Part.hasPrototype : Part → Bool
   | .record _ | .scalar .null | .scalar .undef | .scalar .unknown => false
   | _ => true
 
--- Absence of an optional member can trigger TypeScript's weak-type
--- rule. We deliberately avoid that case: in general object assignment
--- with missing optional members is not transitive.
-def Part.missingOptional : Part → Part → Bool
-  | .record src,.record dst =>
-    dst.any fun field => field.optional && !(src.any fun f => f.key == field.key)
-  | _,_ => false
-
--- Closed programs assume the compiler's unaugmented ES library. These
--- members of Object can satisfy an undeclared property requirement.
--- The differential check verifies this key set against both libraries.
--- Never decide a negative structural comparison from that omission.
-def objectMembers : List Text :=
-  ["constructor","toString","toLocaleString","valueOf","hasOwnProperty",
-    "isPrototypeOf","propertyIsEnumerable"].map textUnits
-
 def Part.missingInherited : Part → Part → Bool
   | .record src,.record dst =>
     dst.any fun property => objectMembers.contains property.key &&
@@ -436,7 +418,71 @@ theorem negative_no_inherited {src dst : Ty} (checked : comparable src dst = tru
       List.any_eq_true.mpr ⟨x,left,List.any_eq_true.mpr ⟨y,right,bad⟩⟩
     simp [comparable,no,potential] at checked
 
-def comparablePair (a b : Ty) : Bool := comparable a b && comparable b a
+-- This is a partial extension at direct assignment sites only. Keep
+-- the original preorder for inference, normalization, and denotation.
+namespace Direct
+
+def comparable (a b : Ty) : Bool := Source.TypeLevel.comparable a b || (pair a b).isSome
+
+theorem comparable_outside {x y : Ty} (off : pair x y = none) :
+    comparable x y = Source.TypeLevel.comparable x y := by
+  simp [comparable,off]
+
+theorem prior_outside {x y : Ty} (old : Source.TypeLevel.comparable x y = true) :
+    pair x y = none := by
+  cases found : pair x y with
+  | none => rfl
+  | some ab =>
+    obtain ⟨a,b⟩ := ab
+    have no := pair_misses found
+    obtain ⟨rfl,rfl,missing,_⟩ := pair_iff.mp found
+    simp [Source.TypeLevel.comparable,no,missing] at old
+
+theorem mutual_prior {x y : Ty} (left : Source.TypeLevel.comparable x y = true)
+    (right : Source.TypeLevel.comparable y x = true) :
+    Mutual x y ↔ Equivalent x y :=
+  mutual_outside (prior_outside left) (prior_outside right)
+
+theorem difference_prior {x y : Ty} (left : Source.TypeLevel.comparable x y = true)
+    (right : Source.TypeLevel.comparable y x = true) :
+    difference x y = Source.TypeLevel.difference x y :=
+  difference_outside (prior_outside left) (prior_outside right)
+
+-- An offending constituent remains a counterexample on its own.
+-- In the original comparison domain a negative result cannot hide a
+-- missing optional property. In the extension the source is a singleton.
+theorem Refused.singleton {x y : Ty} {p : Part} (bad : Refused x y p)
+    (checked : comparable x y = true) : ¬Assigns [p] y := by
+  intro accepts
+  simp only [comparable,Bool.or_eq_true] at checked
+  rcases checked with old | added
+  · rcases accepts with fits | ⟨a,b,hit,_⟩
+    · exact bad.1.2.2 (fits p ⟨p,by simp,p.fits_refl⟩)
+    obtain ⟨eq,rfl,missing,_⟩ := pair_iff.mp hit
+    cases eq
+    have no : Source.TypeLevel.assignable x [.record b] = false := by
+      cases yes : Source.TypeLevel.assignable x [.record b] with
+      | false => rfl
+      | true => exact False.elim (bad.2 (.inl (Source.TypeLevel.assignable_iff.mp yes)))
+    have absent : (x.any fun q => [Part.record b].any q.missingOptional) = true :=
+      List.any_eq_true.mpr ⟨_,bad.1.1,List.any_eq_true.mpr ⟨_,by simp,missing⟩⟩
+    rw [Source.TypeLevel.comparable,no,absent] at old
+    simp at old
+  · obtain ⟨⟨a,b⟩,hit⟩ := Option.isSome_iff_exists.mp added
+    obtain ⟨rfl,rfl,_⟩ := pair_iff.mp hit
+    have eq : p = .record a := List.mem_singleton.mp bad.1.1
+    exact bad.2 (eq ▸ accepts)
+
+theorem Separates.singleton {x y : Ty} {d : Difference} (bad : Separates x y d)
+    (left : comparable x y = true) (right : comparable y x = true) :
+    if d.reverse then ¬Assigns [d.offending] x else ¬Assigns [d.offending] y := by
+  cases e : d.reverse <;> simp [Separates,e] at bad ⊢
+  · exact bad.singleton left
+  · exact bad.singleton right
+
+end Direct
+
+def comparablePair (a b : Ty) : Bool := Direct.comparable a b && Direct.comparable b a
 
 def Code.template (initial : Text) (holes : List (Code × Text)) : Code where
   eval env := do
@@ -599,8 +645,8 @@ def Pattern.binders : Pattern → List Name
 def Pattern.choose (env : Env) (input : Ty) (yes no : Code) : Pattern → Option Ty
   | .ordinary rhs => do
     let target ← rhs.eval env
-    _root_.guard (comparable input target)
-    if assignable input target then yes.eval env else no.eval env
+    _root_.guard (Direct.comparable input target)
+    if Direct.assignable input target then yes.eval env else no.eval env
   | .elements readonly binder =>
     match inferElements readonly input with
     | none => no.eval env
@@ -667,6 +713,28 @@ theorem blocked_case {env : Env} {input : Ty} {subject : Code}
     (Code.conditional true subject test yes no).eval env = test.choose env input yes no := by
   simp [Code.conditional,present]
 
+-- In ordinary conditional types branch selection is a direct assignment
+-- check. In particular the true branch still sees the original argument.
+theorem Pattern.ordinary_iff {env : Env} {input out : Ty} {yes no rhs : Code} :
+    (Pattern.ordinary rhs).choose env input yes no = some out ↔
+      ∃ target, rhs.eval env = some target ∧ Direct.comparable input target = true ∧
+        ((Direct.Assigns input target ∧ yes.eval env = some out) ∨
+          (¬Direct.Assigns input target ∧ no.eval env = some out)) := by
+  cases found : rhs.eval env with
+  | none => simp [Pattern.choose,found]
+  | some target =>
+    cases checked : Direct.comparable input target <;>
+      cases pass : Direct.assignable input target <;>
+      simp [Pattern.choose,found,checked,_root_.guard,failure,pass,← Direct.assignable_iff]
+
+theorem Pattern.ordinary_prior {env : Env} {input target : Ty} {yes no rhs : Code}
+    (found : rhs.eval env = some target) (old : comparable input target = true) :
+    (Pattern.ordinary rhs).choose env input yes no =
+      if assignable input target then yes.eval env else no.eval env := by
+  have off := Direct.prior_outside old
+  simp [Pattern.choose,found,Direct.comparable_outside off,Direct.assignable_outside off,
+    old,_root_.guard]
+
 structure Parameter where
   name : Name
   bound : Option Ty
@@ -679,7 +747,16 @@ structure Definition where
 abbrev Table := List Definition
 
 def Parameter.allows (p : Parameter) (t : Ty) :=
-  p.bound.all fun constraint => comparable t constraint && assignable t constraint
+  p.bound.all fun constraint => Direct.comparable t constraint && Direct.assignable t constraint
+
+theorem Parameter.allows_prior {p : Parameter} {t : Ty}
+    (old : ∀ c, p.bound = some c → comparable t c = true) :
+    p.allows t = p.bound.all (assignable t) := by
+  cases h : p.bound with
+  | none => simp [allows,h]
+  | some c =>
+    have off := Direct.prior_outside (old c h)
+    simp [allows,h,Direct.comparable_outside off,Direct.assignable_outside off,old c h]
 
 def Definition.apply (d : Definition) (values : List Ty) : Option Ty := do
   _root_.guard (d.params.length == values.length)
@@ -692,12 +769,12 @@ def Code.call (d : Definition) (arguments : List Code) : Code where
 theorem applies_iff {d : Definition} {values : List Ty} {out : Ty} :
     d.apply values = some out ↔ d.params.length = values.length ∧
       (∀ p ∈ d.params.zip values, ∀ constraint, p.1.bound = some constraint →
-        comparable p.2 constraint = true ∧ Subtype p.2 constraint) ∧
+        Direct.comparable p.2 constraint = true ∧ Direct.Assigns p.2 constraint) ∧
       d.body.eval ((d.params.map Parameter.name).zip values) = some out := by
   have pair : ((d.params.zip values).all fun arg => arg.1.allows arg.2) = true ↔
       (∀ p ∈ d.params.zip values, ∀ constraint, p.1.bound = some constraint →
-        comparable p.2 constraint = true ∧ Subtype p.2 constraint) := by
-    simp [Parameter.allows,Option.all_eq_true,List.all_eq_true,assignable_iff]
+        Direct.comparable p.2 constraint = true ∧ Direct.Assigns p.2 constraint) := by
+    simp [Parameter.allows,Option.all_eq_true,List.all_eq_true,Direct.assignable_iff]
   rw [← pair]
   constructor
   · intro ok
@@ -857,7 +934,7 @@ structure Job where
   apply : List Ty → Option (Ty × Ty)
 
 def Job.Holds (j : Job) : Prop :=
-  ∀ xs, Chosen j.domains xs → ∃ a b, j.apply xs = some (a,b) ∧ Equivalent a b
+  ∀ xs, Chosen j.domains xs → ∃ a b, j.apply xs = some (a,b) ∧ Direct.Mutual a b
 
 structure Row where
   inputs : List Ty
@@ -870,7 +947,7 @@ structure Task where
   rows : List Row
   deriving DecidableEq, Repr
 
-def Task.Holds (t : Task) := ∀ row ∈ t.rows, Equivalent row.actual row.expected
+def Task.Holds (t : Task) := ∀ row ∈ t.rows, Direct.Mutual row.actual row.expected
 
 def Job.run (j : Job) (xs : List Ty) : Option Row :=
   (j.apply xs).map fun out => ⟨xs,out.1,out.2⟩
@@ -1615,14 +1692,14 @@ def Row.witness (name : Name) (r : Row) (d : Difference) : Witness :=
   ⟨name,r.inputs.map render,render r.actual,render r.expected,d.reverse,d.offending.render⟩
 
 def Row.failure (name : Name) (r : Row) : Option Witness :=
-  (difference r.actual r.expected).map (r.witness name)
+  (Direct.difference r.actual r.expected).map (r.witness name)
 
 def Task.failure (t : Task) : Option Witness := t.rows.findSome? (Row.failure t.name)
 
 def Job.Refutes (j : Job) (w : Witness) : Prop :=
   ∃ r : Row, ∃ d : Difference, Chosen j.domains r.inputs ∧
     j.apply r.inputs = some (r.actual,r.expected) ∧
-    Separates r.actual r.expected d ∧ r.witness j.name d = w
+    Direct.Separates r.actual r.expected d ∧ r.witness j.name d = w
 
 theorem Job.Refutes.invalid {j : Job} {w : Witness} (bad : j.Refutes w) : ¬j.Holds := by
   rintro valid
@@ -1633,13 +1710,13 @@ theorem Job.Refutes.invalid {j : Job} {w : Witness} (bad : j.Refutes w) : ¬j.Ho
   exact diff.refutes fits
 
 theorem Task.failure_none {t : Task} : t.failure = none ↔ t.Holds := by
-  simp [failure,List.findSome?_eq_none_iff,Holds,Row.failure,difference_none]
+  simp [failure,List.findSome?_eq_none_iff,Holds,Row.failure,Direct.difference_none]
 
 theorem Task.failure_some {t : Task} {j : Job} {w : Witness}
     (ok : j.prepare = some t) (bad : t.failure = some w) : j.Refutes w := by
   obtain ⟨before,r,after,split,hit,_⟩ := List.findSome?_eq_some_iff.mp bad
   obtain ⟨d,found,rfl⟩ := Option.map_eq_some_iff.mp hit
   obtain ⟨chosen,eq⟩ := j.row_origin ok (r := r) (by simp [split])
-  exact ⟨r,d,chosen,eq,difference_some found,by rw [(Job.prepared ok).1]⟩
+  exact ⟨r,d,chosen,eq,Direct.difference_some found,by rw [(Job.prepared ok).1]⟩
 
 end Source.TypeLevel

@@ -12,26 +12,56 @@ namespace Source.TypeLevel
 namespace Utility
 
 def kept (includeMatches : Bool) (dst : Ty) (part : Part) :=
-  assignable [part] dst == includeMatches
+  Direct.assignable [part] dst == includeMatches
 
 def select (includeMatches : Bool) (src dst : Ty) : Option Ty := do
-  _root_.guard (src.all fun p => comparable [p] dst)
+  _root_.guard (src.all fun p => Direct.comparable [p] dst)
   return normalize (src.filter (kept includeMatches dst))
 
 theorem kept_iff {take : Bool} {dst : Ty} {part : Part} :
-    kept take dst part = true ↔ (Admits dst part ↔ take = true) := by
-  have hit : assignable [part] dst = true ↔ Admits dst part := by
-    simp [assignable,covered,Admits]
-  rw [← hit]
-  cases take <;> cases eq : assignable [part] dst <;> simp [kept,eq]
+    kept take dst part = true ↔ (Direct.Assigns [part] dst ↔ take = true) := by
+  rw [← Direct.assignable_iff]
+  cases take <;> cases eq : Direct.assignable [part] dst <;> simp [kept,eq]
+
+theorem select_prior {take : Bool} {src dst : Ty}
+    (old : ∀ p ∈ src, comparable [p] dst = true) :
+    select take src dst =
+      some (normalize (src.filter fun p => assignable [p] dst == take)) := by
+  have checked : (src.all fun p => Direct.comparable [p] dst) = true :=
+    List.all_eq_true.mpr fun p mem => by simp [Direct.comparable,old p mem]
+  have same : src.filter (kept take dst) = src.filter (fun p => assignable [p] dst == take) := by
+    apply List.filter_congr
+    intro p mem
+    rw [kept,Direct.assignable_outside (Direct.prior_outside (old p mem))]
+  simp [select,checked,_root_.guard,same]
+
+-- The test must be applied to the actual constituent before normalization.
+-- A narrower admitted component need not have the same test result.
+theorem selected_part {src dst out : Ty} {take : Bool} {p : Part}
+    (ok : select take src dst = some out) (listed : p ∈ out) :
+    p ∈ src ∧ Direct.comparable [p] dst = true ∧
+      (Direct.Assigns [p] dst ↔ take = true) := by
+  obtain ⟨_,gate,eq⟩ := Option.bind_eq_some_iff.mp ok
+  cases eq
+  have checked : (src.all fun q => Direct.comparable [q] dst) = true := by
+    simpa [_root_.guard,failure] using gate
+  obtain ⟨before,keep⟩ := List.mem_filter.mp (normalized_member listed)
+  exact ⟨before,List.all_eq_true.mp checked p before,kept_iff.mp keep⟩
 
 theorem selection_exact {src dst out : Ty} {take : Bool} {q : Part}
     (ok : select take src dst = some out) :
-    Admits out q ↔ ∃ p ∈ src, (Admits dst p ↔ take = true) ∧ q.fits p = true := by
+    Admits out q ↔ ∃ p ∈ src, (Direct.Assigns [p] dst ↔ take = true) ∧ q.fits p = true := by
   obtain ⟨_,_,eq⟩ := Option.bind_eq_some_iff.mp ok
   cases eq
   rw [normalize_exact _ q]
   simp [Admits,List.mem_filter,and_assoc,kept_iff]
+
+theorem disjoint {src dst yes no : Ty} {p : Part}
+    (extract : select true src dst = some yes)
+    (exclude : select false src dst = some no) (hit : p ∈ yes) : p ∉ no := by
+  intro clash
+  have pass := (selected_part extract hit).2.2.mpr rfl
+  exact Bool.false_ne_true ((selected_part exclude clash).2.2.mp pass)
 
 theorem partition {src dst yes no : Ty}
     (extract : select true src dst = some yes)
@@ -48,9 +78,15 @@ theorem partition {src dst yes no : Ty}
       obtain ⟨p,listed,_,valid⟩ := (selection_exact exclude).mp fit
       exact ⟨p,listed,valid⟩
   · rintro ⟨p,listed,fit⟩
-    by_cases ok : Admits dst p
+    by_cases ok : Direct.Assigns [p] dst
     · exact ⟨yes,by simp,(selection_exact extract).mpr ⟨p,listed,by simp [ok],fit⟩⟩
     · exact ⟨no,by simp,(selection_exact exclude).mpr ⟨p,listed,by simp [ok],fit⟩⟩
+
+theorem partition_direct {src dst yes no : Ty}
+    (extract : select true src dst = some yes)
+    (exclude : select false src dst = some no) :
+    Direct.Mutual (unite [yes,no]) src :=
+  Direct.mutual_of_equivalent (partition extract exclude)
 
 -- NonNullable<T> is T & {}. In particular unknown becomes {}, and
 -- individual scalar, tuple, array and record alternatives stay intact.

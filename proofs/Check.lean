@@ -8244,6 +8244,43 @@ open Primitive
 #print axioms ECMA.GenericModules.Function.empty_valid
 #print axioms ECMA.GenericInputs.mixed_results
 #print axioms ECMA.GenericInputs.forwarding_results
+#print axioms Source.TypeLevel.Direct.ordinary_iff
+#print axioms Source.TypeLevel.Direct.pair_iff
+#print axioms Source.TypeLevel.Direct.pair_misses
+#print axioms Source.TypeLevel.Direct.accepts_iff
+#print axioms Source.TypeLevel.Direct.records_iff
+#print axioms Source.TypeLevel.Direct.absent_required
+#print axioms Source.TypeLevel.Direct.weak_overlap
+#print axioms Source.TypeLevel.Direct.extra_iff
+#print axioms Source.TypeLevel.Direct.assignable_iff
+#print axioms Source.TypeLevel.Direct.records_exact
+#print axioms Source.TypeLevel.Direct.assignable_outside
+#print axioms Source.TypeLevel.Direct.mutual_outside
+#print axioms Source.TypeLevel.Direct.assigns_ordinary
+#print axioms Source.TypeLevel.Direct.mutual_ordinary
+#print axioms Source.TypeLevel.Direct.difference_outside
+#print axioms Source.TypeLevel.Direct.miss_none
+#print axioms Source.TypeLevel.Direct.miss_some
+#print axioms Source.TypeLevel.Direct.difference_none
+#print axioms Source.TypeLevel.Direct.difference_some
+#print axioms Source.TypeLevel.Direct.Separates.refutes
+#print axioms Source.TypeLevel.Direct.Separates.core
+#print axioms Source.TypeLevel.Direct.mutual_of_equivalent
+#print axioms Source.TypeLevel.Direct.mutual_not_transitive
+#print axioms Source.TypeLevel.Direct.mutual_not_equivalent
+#print axioms Source.TypeLevel.Direct.comparable_outside
+#print axioms Source.TypeLevel.Direct.prior_outside
+#print axioms Source.TypeLevel.Direct.mutual_prior
+#print axioms Source.TypeLevel.Direct.difference_prior
+#print axioms Source.TypeLevel.Direct.Refused.singleton
+#print axioms Source.TypeLevel.Direct.Separates.singleton
+#print axioms Source.TypeLevel.Pattern.ordinary_iff
+#print axioms Source.TypeLevel.Pattern.ordinary_prior
+#print axioms Source.TypeLevel.Parameter.allows_prior
+#print axioms Source.TypeLevel.Utility.select_prior
+#print axioms Source.TypeLevel.Utility.selected_part
+#print axioms Source.TypeLevel.Utility.disjoint
+#print axioms Source.TypeLevel.Utility.partition_direct
 
 def atomName : Atom → String
   | .str => "string"

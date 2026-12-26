@@ -301,13 +301,206 @@ type check_unknown = [unknown[keyof unknown], never];
 type check_never = [never[keyof never], never];") := decide_iff.mp (by decide +kernel)
 example : rejects "type Item = { value: 1 };
 type check_shadow<Item extends 'x', K extends keyof Item> = [K, K];" = true := by decide +kernel
-example : rejects "type check_weak = [{id?: 1}, {name?: 1}];" = true := by decide +kernel
 example : rejects "type check_any = [unknown, {} | null | undefined];" = true := by decide +kernel
 example : rejects "type check_index = [{[x: string]: 1}, {id:1}];" = true := by decide +kernel
 example : rejects "type check_name = [{id:1; 'id':1}, {id:1}];" = true := by decide +kernel
 example : rejects "type check_missing = [({id:1}|{name:'x'})['id'], 1];" = true := by decide +kernel
 example : rejects "type check_builtin = [string, {length:number}];" = true := by decide +kernel
 example : rejects "type check_flag = [{ok:boolean}, {ok:true}|{ok:false}];" = true := by decide +kernel
+
+private def optionalAssignmentTS := letters "type Base = { id: 1 };
+type Tagged = { readonly id: 1; tag?: \"tag\" };
+type A = { x?: 1 };
+type B = { y?: 2 };
+
+export type check_omitted = [Base, Tagged];
+export type check_weak_left = [A, {}];
+export type check_weak_right = [{}, B];
+export type check_overlap = [{ x?: 1; y?: 2 }, { x?: 1; z?: 3 }];
+export type check_undefined = [{ x?: 1 | undefined }, { x?: 1; y?: never }];
+export type check_utility = [Partial<Tagged>, Partial<Base>];
+
+type View<T> = { id: T; readonly note?: \"old\" };
+export type View_ensures<T extends 1 | 2 | undefined> = { readonly id: T; active?: boolean };
+"
+
+private def optionalAssignmentFaultTS := letters "type A = { x?: 1 };
+type B = { y?: 2 };
+
+export type check_disjoint = [A, B];
+export type check_overlap = [{ x: 1 }, { x?: 1; y?: 2 }];
+export type check_required = [{ x?: 1 }, { x?: 1; y: 2 }];
+export type check_undefined = [{ x?: undefined }, { x?: 1; y?: 2 }];
+export type check_empty = [A, {}];
+
+type View<T> = { id: T; note?: 1 };
+export type View_ensures<T extends \"x\" | \"y\"> = { id: Extract<T, \"x\">; tag?: 2 };
+"
+
+example : ProgramCorrect optionalAssignmentTS := decide_iff.mp (by decide +kernel)
+example : (read optionalAssignmentTS).map File.counts =
+    some [1,1,1,1,1,1,8] := by decide +kernel
+
+private def weakDisjoint : Witness :=
+  ⟨letters "check_disjoint",[],letters "{ \"x\"?: 1 }",
+    letters "{ \"y\"?: 2 }",false,letters "{ \"x\"?: 1 }"⟩
+private def weakOverlap : Witness :=
+  ⟨letters "check_overlap",[],letters "{ \"x\": 1 }",
+    letters "{ \"x\"?: 1; \"y\"?: 2 }",true,letters "{ \"x\"?: 1; \"y\"?: 2 }"⟩
+private def absentRequired : Witness :=
+  ⟨letters "check_required",[],letters "{ \"x\"?: 1 }",
+    letters "{ \"x\"?: 1; \"y\": 2 }",false,letters "{ \"x\"?: 1 }"⟩
+private def optionalUndefined : Witness :=
+  ⟨letters "check_undefined",[],letters "{ \"x\"?: undefined }",
+    letters "{ \"x\"?: 1; \"y\"?: 2 }",true,letters "{ \"x\"?: 1; \"y\"?: 2 }"⟩
+private def optionalView : Witness :=
+  ⟨letters "View",[letters "\"y\""],letters "{ \"id\": \"y\"; \"note\"?: 1 }",
+    letters "{ \"id\": never; \"tag\"?: 2 }",false,letters "{ \"id\": \"y\"; \"note\"?: 1 }"⟩
+
+private theorem optionalVerdicts : (read optionalAssignmentFaultTS).map File.verdicts =
+    some [some weakDisjoint,some weakOverlap,some absentRequired,some optionalUndefined,
+      none,some optionalView] := by decide +kernel
+
+example : ∃ f, Corresponds optionalAssignmentFaultTS f ∧
+    CounterexampleAt optionalAssignmentFaultTS f 0 weakDisjoint ∧
+    CounterexampleAt optionalAssignmentFaultTS f 1 weakOverlap ∧
+    CounterexampleAt optionalAssignmentFaultTS f 2 absentRequired ∧
+    CounterexampleAt optionalAssignmentFaultTS f 3 optionalUndefined ∧
+    CorrectAt optionalAssignmentFaultTS f 4 ∧
+    CounterexampleAt optionalAssignmentFaultTS f 5 optionalView ∧
+    ¬ProgramCorrect optionalAssignmentFaultTS := by
+  obtain ⟨f,parsed,observed⟩ := Option.map_eq_some_iff.mp optionalVerdicts
+  have h := read_iff.mp parsed
+  refine ⟨f,h,h.exposesAt ?_,h.exposesAt ?_,h.exposesAt ?_,h.exposesAt ?_,h.correctAt ?_,
+    h.exposesAt ?_,h.refutedProgram (w := weakDisjoint) (i := 0) ?_⟩ <;> rw [observed] <;> rfl
+
+-- The extension compares single records without declared Object members.
+example : rejects "type check_proto = [{id: 1}, {id: 1; toString?: unknown}];" =
+    true := by decide +kernel
+example : rejects "type check_other = [{valueOf: 1}, {valueOf: 1; id?: 1}];" =
+    true := by decide +kernel
+example : rejects "type check_union = [{id: 1} | {id: 2}, {id: number; extra?: false}];" =
+    true := by decide +kernel
+example : ProgramCorrect (letters "type check_weak = [{id?: 1} extends {name?: 1} ? 1 : 0, 0];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type check_cut = [Exclude<{id: 1}, {id: 1; name?: 1}>, never];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type Read<T extends {id: 1; name?: 1}> = T;
+type check_constraint = [Read<{id: 1}>, {id: 1}];") :=
+  decide_iff.mp (by decide +kernel)
+
+private def optionalConditionsTS := letters "type Base = { id: 1 };
+type Other = { message: \"other\" };
+type Tagged = { id: 1; note?: string };
+type Left = { x?: 1 };
+type Right = { y?: 2 };
+type Test<T> = T extends Tagged ? \"yes\" : \"no\";
+type Whole<T> = [T] extends [Tagged] ? \"yes\" : \"no\";
+type View<T extends Tagged> = keyof T;
+type Keys<T> = T extends Tagged ? keyof T : never;
+type Chain<T extends Left> = T extends Right ? true : false;
+
+export type check_closed = [Base extends Tagged ? true : false, true];
+export type check_each = [Test<Base | Other>, \"yes\" | \"no\"];
+export type check_whole = [Whole<Base>, \"yes\"];
+export type check_never = [Whole<never>, \"yes\"];
+export type check_empty = [Test<never>, never];
+export type check_extract = [Extract<Base | Other, Tagged>, Base];
+export type check_exclude = [Exclude<Base | Other, Tagged>, Other];
+export type check_saved = [View<Base>, \"id\"];
+export type check_keys = [Keys<Base | Other>, \"id\"];
+export type check_bridge = [Chain<{}>, true];
+export type check_disjoint = [Chain<Left>, false];
+export type check_overlap = [Chain<{ x?: 1; y?: 2 }>, true];
+export type check_partition = [keyof Exclude<Left | {}, Right>, \"x\"];
+
+type Selected<T> = [Extract<{ id: T }, Tagged>] extends [never] ? false : true;
+export type Selected_ensures<T extends 1 | 2 | undefined> = [T] extends [1] ? true : false;
+
+type Shares<K extends \"x\" | \"y\"> =
+    [Partial<Record<K, 1>>] extends [{ x?: number; other?: 2 }] ? true : false;
+export type Shares_ensures<K extends \"x\" | \"y\"> =
+    [K] extends [never] ? true : [\"x\"] extends [K] ? true : false;
+"
+
+private def optionalConditionsFaultTS := letters "type Left = { x?: 1 };
+type Right = { y?: 2 };
+type Probe<T extends Left> = T extends Right ? true : false;
+type Tagged = { id: 1; note?: string };
+type Choice = { id: 1 } | { id: 2 };
+
+export type check_disjoint = [Probe<Left>, true];
+export type check_bridge = [Probe<{}>, false];
+export type check_extract = [Extract<Choice, Tagged>[\"id\"], 2];
+export type check_exclude = [Exclude<Choice, Tagged>[\"id\"], 2];
+export type check_keys = [keyof Exclude<Left | {}, Right>, never];
+
+type Each<T> = T extends Tagged ? \"yes\" : \"no\";
+type Single<T> = Each<{ id: T }>;
+export type Single_ensures<T extends 1 | 2> = T extends 1 ? \"yes\" : \"no\";
+"
+
+example : ProgramCorrect optionalConditionsTS := decide_iff.mp (by decide +kernel)
+example : (read optionalConditionsTS).map File.counts =
+    some [1,1,1,1,1,1,1,1,1,1,1,1,1,8,4] := by decide +kernel
+
+private def condDisjoint : Witness :=
+  ⟨letters "check_disjoint",[],letters "false",letters "true",false,letters "false"⟩
+private def condBridge : Witness :=
+  ⟨letters "check_bridge",[],letters "true",letters "false",false,letters "true"⟩
+private def condExtract : Witness :=
+  ⟨letters "check_extract",[],letters "1",letters "2",false,letters "1"⟩
+private def condKeys : Witness :=
+  ⟨letters "check_keys",[],letters "\"x\"",letters "never",false,letters "\"x\""⟩
+private def condNever : Witness :=
+  ⟨letters "Single",[letters "never"],letters "\"yes\"",letters "never",false,letters "\"yes\""⟩
+
+private theorem conditionalVerdicts : (read optionalConditionsFaultTS).map File.verdicts =
+    some [some condDisjoint,some condBridge,some condExtract,none,
+      some condKeys,some condNever] := by decide +kernel
+
+example : ∃ f, Corresponds optionalConditionsFaultTS f ∧
+    CounterexampleAt optionalConditionsFaultTS f 0 condDisjoint ∧
+    CounterexampleAt optionalConditionsFaultTS f 1 condBridge ∧
+    CounterexampleAt optionalConditionsFaultTS f 2 condExtract ∧
+    CorrectAt optionalConditionsFaultTS f 3 ∧
+    CounterexampleAt optionalConditionsFaultTS f 4 condKeys ∧
+    CounterexampleAt optionalConditionsFaultTS f 5 condNever ∧
+    ¬ProgramCorrect optionalConditionsFaultTS := by
+  obtain ⟨f,parsed,observed⟩ := Option.map_eq_some_iff.mp conditionalVerdicts
+  have h := read_iff.mp parsed
+  refine ⟨f,h,h.exposesAt ?_,h.exposesAt ?_,h.exposesAt ?_,h.correctAt ?_,h.exposesAt ?_,
+    h.exposesAt ?_,h.refutedProgram (w := condDisjoint) (i := 0) ?_⟩ <;> rw [observed] <;> rfl
+
+-- Extract<{}, {x?:1}> is {}. Its downward closure admits {y?:2},
+-- even though that constituent fails the direct test against {x?:1}.
+example : ∃ src dst out q, Utility.select true src dst = some out ∧
+    Admits out q ∧ ¬Direct.Assigns [q] dst := by
+  refine ⟨[.record []],[.record [⟨textUnits "x",false,true,[.num 1]⟩]],[.record []],
+    .record [⟨textUnits "y",false,true,[.num 2]⟩],rfl,
+    ⟨_,List.mem_singleton_self _,rfl⟩,?_⟩
+  rw [← Direct.assignable_iff]
+  decide +kernel
+
+-- Suppressing distribution or using a union of targets can require
+-- object comparisons outside the singleton rule.
+example : rejects "type check_all =
+    [[{id: 1} | {id: 2}] extends [{id: number; tag?: false}] ? 1 : 0, 1];" =
+    true := by decide +kernel
+example : rejects "type check_some = [Extract<{}, {x?: 1} | {y?: 2}>, {}];" =
+    true := by decide +kernel
+example : rejects "type check_builtin =
+    [Exclude<{x: 1}, {x: 1; valueOf?: unknown}>, never];" = true := by decide +kernel
+
+-- A direct comparison never inserts a missing key or enables indexing
+-- that property. Every helper bound is checked at each concrete call.
+example : rejects "type Read<T> = T extends {id: 1; tag?: string} ? T['tag'] : never;
+type check_access = [Read<{id: 1}>, unknown];" = true := by decide +kernel
+example : rejects "type Read<T extends {id: 1; tag?: string}> = T['tag'];
+type check_access = [Read<{id: 1}>, unknown];" = true := by decide +kernel
+example : rejects "type R<T extends {y?: 2}> = T;
+type Bridge<T extends {}> = R<T>;
+type check_bridge = [keyof Bridge<{x?: 1}>, 'x'];" = true := by decide +kernel
 
 private def mappedTS := letters "type Settings = {
     readonly id: 1;

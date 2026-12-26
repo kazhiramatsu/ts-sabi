@@ -10,8 +10,8 @@ private def display (name : Name) := String.ofList (name.map Char.ofNat)
 private def observe (index : Nat) (t : Task) (row : Row) : IO (Option Witness) := do
   let a := row.actual
   let b := row.expected
-  let fst := assignable a b
-  let snd := assignable b a
+  let fst := Direct.assignable a b
+  let snd := Direct.assignable b a
   let failure := row.failure t.name
   unless failure.isNone == (fst && snd) do
     throw (IO.userError "Type witness disagrees with directional assignments")
