@@ -25,6 +25,15 @@ theorem text_position (s : JSText.Units) (valid : JSText.Valid s) (k : Offset) :
     Nat.le_of_lt (Nat.lt_of_le_of_lt (Offset.absolute_le ..) valid)
   exact ⟨JSNumber.integer_fromBig _ h, JSNumber.asInt_fromBig _ h⟩
 
+theorem length_eq (s : JSText.Units) (valid : JSText.Valid s) (x : JSNumber) :
+    x.raw.eq (JSNumber.fromBig s.length).raw = x.equalLength s.length :=
+  (Source.Scalar.Binary.length_number x s.length (Nat.le_of_lt valid) .eq).symm
+
+theorem length_eq_rev (s : JSText.Units) (valid : JSText.Valid s) (x : JSNumber) :
+    (JSNumber.fromBig s.length).raw.eq x.raw = x.equalLength s.length := by
+  rw [← length_eq s valid x]
+  cases x.raw <;> cases (JSNumber.fromBig s.length).raw <;> simp [JSNum.eq, Bool.beq_eq_decide_eq, eq_comm]
+
 theorem length_le (s : JSText.Units) (valid : JSText.Valid s) (x : JSNumber) :
     (JSNumber.fromBig s.length).raw.le x.raw = (!x.isNaN && !(x.before s.length)) :=
   (Binary.length_number x s.length (Nat.le_of_lt valid) .ge).symm

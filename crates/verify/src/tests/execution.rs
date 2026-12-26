@@ -407,6 +407,32 @@ fn rejected_effects_and_async_contracts_never_publish_javascript() -> Result<()>
 }
 
 #[test]
+fn generic_dispatch_preserves_every_export_and_the_source_only_boundary() -> Result<()> {
+    let pair = include_str!("../../../../proofs/generics/pairType.ts");
+    for (mode, resolved) in [
+        (Feature::Generic, Feature::GenericPair),
+        (Feature::GenericType, Feature::GenericPairType),
+    ] {
+        let (actual, names) = mode.resolve(pair)?;
+        assert_eq!(actual, resolved);
+        assert_eq!(names, ["recover", "prefer"]);
+    }
+    assert_eq!(
+        Feature::type_contract(pair)?,
+        Feature::GenericType.resolve(pair)?
+    );
+    for invalid in [
+        format!("{pair}\n{pair}"),
+        format!("{pair}\nexport const hidden = 0;"),
+        pair.replace("x: T, y: U", "x: T"),
+    ] {
+        assert!(Feature::Generic.resolve(&invalid).is_err());
+        assert!(Feature::type_contract(&invalid).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn type_proofs_cannot_publish_or_consume_js() {
     for args in [
         vec!["--emit-js".into(), "file.js".into(), "a.ts".into()],
@@ -415,6 +441,7 @@ fn type_proofs_cannot_publish_or_consume_js() {
         for exec in [
             Execution::TypeLevel,
             Execution::Operation(Feature::GenericType),
+            Execution::Operation(Feature::GenericPairType),
             Execution::Operation(Feature::Variance),
         ] {
             let err = verify_execution(&args, exec).unwrap_err();

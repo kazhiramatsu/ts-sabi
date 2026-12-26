@@ -49,6 +49,7 @@ impl Options {
                 Some("--type-level") if !type_level => type_level = true,
                 Some("--require-ecma") if !runtime.enabled() => runtime = Runtime::Ecma,
                 Some("--pure") if !runtime.enabled() => runtime = Runtime::Pure,
+                Some("--pure-text") if !runtime.enabled() => runtime = Runtime::PureText,
                 Some("--require-unique") if !unique => unique = true,
                 Some("--require-total-spec") if !total => total = true,
                 Some("--jobs") if jobs.is_none() => {
@@ -544,7 +545,7 @@ fn collect(opts: &Options) -> Result<(Value, ExitCode)> {
     Ok((
         json!({
             "schema":report::SCHEMA, "command":"batch", "ok":code == ExitCode::SUCCESS,
-            "requirements":{"emission":!opts.type_level, "type_level":opts.type_level, "project":opts.project, "ecma":opts.runtime.enabled(), "pure": opts.runtime == Runtime::Pure,
+            "requirements":{"emission":!opts.type_level, "type_level":opts.type_level, "project":opts.project, "ecma":opts.runtime.enabled(), "pure": opts.runtime == Runtime::Pure, "pure_text": opts.runtime == Runtime::PureText,
                 "unique":opts.mode.unique(),"total_spec":opts.mode.total()},
             "type_instances":type_instances, "files":files.json(), "unclassified_files":items.len()-accepted, "claims":claims.json(),
             "uniqueness":opts.mode.unique().then(|| unique.json()),
@@ -688,6 +689,7 @@ mod tests {
             for flag in [
                 "--require-ecma",
                 "--pure",
+                "--pure-text",
                 "--require-unique",
                 "--require-total-spec",
             ] {
@@ -719,6 +721,7 @@ mod tests {
             "--type-level",
             "--require-ecma",
             "--pure",
+            "--pure-text",
             "--project",
             "--commonjs",
             "--require-total-spec",
@@ -734,6 +737,7 @@ mod tests {
         for flag in [
             "--require-ecma",
             "--pure",
+            "--pure-text",
             "--require-unique",
             "--require-total-spec",
         ] {

@@ -7,8 +7,9 @@ namespace Source.TypeLevel
    boolean is the union of both flags. An array stores its complete
    element union. A tuple stores a union at each fixed required slot.
    Mutable containers are assignable to their readonly counterparts.
-   No any, optional slots, structural object widening or contextual
-   literal widening enters this algebra. -/
+   Record types contain nonempty sets of distinct named properties
+   with scalar slots. No any, index
+   signatures or contextual literal widening enters this algebra. -/
 abbrev Name := List Nat
 abbrev Text := List UInt16
 
@@ -114,23 +115,75 @@ theorem elements_trans {xs : List Slot} {s t : Slot}
     elementsFit xs t = true :=
   List.all_eq_true.mpr fun x mem => covered_trans Atom.fits_trans (List.all_eq_true.mp a x mem) b
 
-inductive Part where
-  | scalar (a : Atom)
-  | array (readonly : Bool) (elements : Slot)
-  | tuple (readonly : Bool) (slots : List Slot)
-  deriving DecidableEq, Repr
-
-abbrev Ty := List Part
-
 def compatible (r s : Bool) : Bool := !r || s
 
 theorem compatible_trans {a b c : Bool}
     (ab : compatible a b = true) (bc : compatible b c = true) : compatible a c = true := by
   cases a <;> cases b <;> cases c <;> simp_all [compatible]
 
+structure Property where
+  key : Text
+  readonly : Bool
+  optional : Bool
+  values : Slot
+  deriving DecidableEq, Repr
+
+abbrev Fields := List Property
+
+-- With strictNullChecks and exactOptionalPropertyTypes disabled,
+-- reading an optional property includes undefined. Optionality itself
+-- remains separate from an explicitly declared undefined alternative.
+def Property.read (p : Property) : Slot :=
+  if p.optional then p.values ++ [.undef] else p.values
+
+theorem Property.read_iff {p : Property} {a : Atom} :
+    a ∈ p.read ↔ a ∈ p.values ∨ (p.optional = true ∧ a = .undef) := by
+  cases h : p.optional <;> simp [read,h]
+
+-- A source must provide every required target property. Under strict
+-- TypeScript's default object compatibility rule readonly restricts
+-- writes via the alias, but does not change structural assignability.
+def Property.accepts (target source : Property) : Bool :=
+  target.key == source.key && compatible source.optional target.optional &&
+    covered Atom.fits source.read target.read
+
+theorem Property.accepts_refl (x : Property) : x.accepts x = true := by
+  cases h : x.optional <;> simp [accepts,h,compatible,covered_refl Atom.fits_refl]
+
+theorem Property.accepts_trans {a b c : Property}
+    (ab : a.accepts b = true) (bc : b.accepts c = true) : a.accepts c = true := by
+  simp only [accepts,Bool.and_eq_true,beq_iff_eq] at ab bc ⊢
+  exact ⟨⟨ab.1.1.trans bc.1.1,compatible_trans bc.1.2 ab.1.2⟩,
+    covered_trans Atom.fits_trans bc.2 ab.2⟩
+
+def recordsFit (src dst : Fields) := covered Property.accepts dst src
+
+theorem recordsFit_iff {src dst : Fields} :
+    recordsFit src dst = true ↔ ∀ prop ∈ dst, ∃ actual ∈ src,
+      (prop.key = actual.key ∧ compatible actual.optional prop.optional = true) ∧
+      ∀ a ∈ actual.read, ∃ b ∈ prop.read, a.fits b = true := by
+  simp [recordsFit,covered_iff,Property.accepts]
+
+theorem recordsFit_extra {src dst extra : Fields} (ok : recordsFit src dst = true) :
+    recordsFit (extra ++ src) dst = true := by
+  apply recordsFit_iff.mpr
+  intro prop mem
+  obtain ⟨actual,inside,valid⟩ := recordsFit_iff.mp ok _ mem
+  exact ⟨actual,List.mem_append_right _ inside,valid⟩
+
+inductive Part where
+  | scalar (a : Atom)
+  | array (readonly : Bool) (elements : Slot)
+  | tuple (readonly : Bool) (slots : List Slot)
+  | record (fields : Fields)
+  deriving DecidableEq, Repr
+
+abbrev Ty := List Part
+
 def Part.fits : Part → Part → Bool
   | .scalar a,.scalar b => a.fits b
   | _,.scalar b => decide (b = .unknown)
+  | .record a,.record b => recordsFit a b
   | .array r a,.array s b => compatible r s && covered Atom.fits a b
   | .tuple r a,.array s b => compatible r s && elementsFit a b
   | .tuple r a,.tuple s b => compatible r s && slotsFit a b
@@ -139,6 +192,7 @@ def Part.fits : Part → Part → Bool
 theorem Part.fits_refl (p : Part) : p.fits p = true := by
   cases p with
   | scalar a => exact a.fits_refl
+  | record _ => exact covered_refl Property.accepts_refl _
   | array r _ => cases r <;> simp [fits,compatible,covered_refl Atom.fits_refl]
   | tuple r _ => cases r <;> simp [fits,compatible,slots_refl]
 
@@ -150,24 +204,24 @@ theorem Part.fits_trans {a b c : Part} (ab : a.fits b = true) (bc : b.fits c = t
   cases b with
   | scalar mid =>
     cases c with
-    | array | tuple => contradiction
+    | array | tuple | record => contradiction
     | scalar last =>
       cases a with
       | scalar first => exact Atom.fits_trans ab bc
-      | array | tuple =>
+      | array | tuple | record =>
         simp [fits] at ab ⊢
         subst mid
         simpa [fits,Atom.fits,Atom.parent,eq_comm] using bc
   | array r elements =>
     cases c with
-    | tuple => contradiction
+    | tuple | record => contradiction
     | scalar tag =>
       have top : tag = .unknown := of_decide_eq_true bc
       subst tag
       exact fits_top _
     | array s ys =>
       cases a with
-      | scalar => contradiction
+      | scalar | record => contradiction
       | array =>
         simp only [fits,Bool.and_eq_true] at ab bc ⊢
         exact ⟨compatible_trans ab.1 bc.1,covered_trans Atom.fits_trans ab.2 bc.2⟩
@@ -176,9 +230,10 @@ theorem Part.fits_trans {a b c : Part} (ab : a.fits b = true) (bc : b.fits c = t
         exact ⟨compatible_trans ab.1 bc.1,elements_trans ab.2 bc.2⟩
   | tuple r ys =>
     cases a with
-    | scalar | array => contradiction
+    | scalar | array | record => contradiction
     | tuple =>
       cases c with
+      | record => contradiction
       | scalar tag =>
         have top : tag = .unknown := of_decide_eq_true bc
         subst tag
@@ -189,6 +244,18 @@ theorem Part.fits_trans {a b c : Part} (ab : a.fits b = true) (bc : b.fits c = t
       | tuple =>
         simp only [fits,Bool.and_eq_true] at ab bc ⊢
         exact ⟨compatible_trans ab.1 bc.1,slots_trans ab.2 bc.2⟩
+
+  | record mid =>
+    cases a with
+    | scalar | array | tuple => contradiction
+    | record first =>
+      cases c with
+      | array | tuple => contradiction
+      | scalar tag =>
+        have top : tag = .unknown := of_decide_eq_true bc
+        subst tag
+        exact fits_top _
+      | record last => exact covered_trans Property.accepts_trans bc ab
 
 -- Denotation is the downward closure of the union in the fragment's
 -- assignability preorder. The query type need not occur in either union.
@@ -227,7 +294,7 @@ def Part.parent : Part → Option Part
 theorem Part.parent_fits {a b : Part} (ok : a.parent = some b) :
     a.fits b = true ∧ b.parent = none := by
   cases a with
-  | array | tuple => contradiction
+  | array | tuple | record => contradiction
   | scalar x =>
     obtain ⟨y,p,rfl⟩ := Option.map_eq_some_iff.mp ok
     exact ⟨by simp [fits,Atom.fits,p],by simp [parent,Atom.parent_terminal p]⟩

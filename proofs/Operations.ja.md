@@ -49,16 +49,20 @@ v=target/release/ts-verify
 - `runtime_unchanged` は、外部処理に任意の結果や状態変更を許しても、任意の初期状態と実行ステップ数に対して、計算結果が閉じた実行と一致し、外部状態は保存され、アクセス履歴は空になることを示します。例外やステップ上限での中断でも成立します。
 - 仕様を満たす場合は `runtime_pure_results` が [各関数の戻り値と型述語](EcmaPureContract.lean) を保証します。仕様のある関数とその `_ensures` を別々に呼び出し、双方が外部にアクセスせず正常に戻ることを、TS の入力型に属する全引数について示します。
 
-対象はモデル内のプリミティブ値と、循環のない厳格な ES モジュールです。現在は `Math.abs`、`Object.is`、文字列の `.length` など、プロパティ参照や差し替え可能な組み込みを含む宣言が 1 件でもあれば未判定です。実行エンジンの資源制限や外部コードの呼び出し元はモデルの範囲外です。
+外部状態からの独立性は、厳格な ES モジュールの任意のプリミティブ引数について成立し、[引数が減る再帰](EcmaPureRecursion.lean) も含みます。`Math.abs`、`Object.is`、文字列の `.length` など、プロパティ参照や差し替え可能な組み込みを含む宣言が 1 件でもあれば未判定です。実行エンジンの資源制限や外部コードの呼び出し元はモデルの範囲外です。
+
+`--pure-text` は再帰のないプログラムを TS の宣言型の範囲で検証します。実装と仕様の双方で、到達する全ての `.length` が[プリミティブな文字列](EcmaPureText.lean)を読むことを `text_receiver` で示します。[文字列自身の長さプロパティ](EcmaPureTextBox.lean) は UTF-16 のコード単位を数えます。対象の呼び出しでは、どのステップ上限でも `text_unchanged` が外部状態の保存と空のアクセス履歴を保証します。[型アサーションで数値が残る例](pureText/unsafeGuard.ts) や [getter の可能性がある例](pureText/unsupportedGetter.ts) は未判定です。`--harness --pure-text --jobs 1` では [fault.ts](pureText/fault.ts) の反例を含む例を検査できます。[長さの仕様](pureText/length.ts) は成立しますが、`--require-unique` を付けると、空文字列に対する `===` が `+0` と `-0` の両方を許すことが分かります。
 
 ## 独立した実行規則を通す
 
-`--require-ecma` は通常の `--require-js` の検査に加え、出力 JS から [EcmaRead.lean](EcmaRead.lean) が引数や戻り値の型に依存しない実行プログラムを作ります。対象はプリミティブ値に対する、静的な直接呼び出しが循環しない関数群です。配列引数や再帰を扱える純粋関数用の証明にも、このモードでは未対応のものがあります。
+`--require-ecma` は通常の `--require-js` の検査に加え、出力 JS から [EcmaRead.lean](EcmaRead.lean) が引数や戻り値の型に依存しない実行プログラムを作ります。対象はプリミティブ値を扱う関数の直接呼び出しと一部の組み込みです。配列引数は対象外です。
 
 - [EcmaRules.lean](EcmaRules.lean) は一段ごとの状態遷移を定義します。短絡、引数の順序、途中の例外を区別します。[EcmaEvaluate.lean](EcmaEvaluate.lean) と [EcmaEvalComplete.lean](EcmaEvalComplete.lean) は合成的な計算と遷移を結びます。
-- `runtime_read` で出力の全文からの読み取り、`runtime_bound` と `runtime_terminates` で計算量の上限と停止、`runtime_matches` で全実装、型述語、仕様と TS 側の対応を確認します。`runtime_unsupported` は対象外の評価を区別します。
+- `runtime_read` で出力の全文からの読み取り、`runtime_matches` で全実装、型述語、仕様と TS 側の対応を確認します。呼び出しに循環がない場合は、`runtime_bound` と `runtime_terminates` で一様な計算量の上限と停止を確認し、`runtime_unsupported` で対象外の評価を区別します。
 - `runtime_typed` は型の定義域での実装と仕様の充足を、`runtime_results` は実際の戻り値についての契約を与えます。仕様が許す戻り値の一意性、候補全体での仕様の全域性は `--require-unique` と `--require-total-spec` で追加します。`runtime_clients` は公開関数を呼ぶ利用側の証明に使えます。
 - [Runtime.lean](examples/Runtime.lean) はプロジェクトの `fee` が全入力で `1n` を返すことと、全入力に共通する最小の実行上限がモデルの 47 遷移であることを証明します。遷移数は実機での経過時間とは別の量です。
+
+`--require-ecma` と `--pure` が扱う再帰は [recursion.ts](recursion.ts) の形です。`bigint` を 1 個受け取って `bigint` を返す関数が `n <= 0n` で終了し、`n - 1n` で自分を呼びます。[帰納法](EcmaRecursion.lean) により、評価器の深さが `max(n, 0) + 1` あれば十分だと示します。実行器のステップ上限は入力に依存し、`runtime_eventually` は各完了結果が十分なステップ数で安定することを証明します。[recursionFault.ts](runtime/recursionFault.ts) では `1n` を与えると、一方の関数で数え過ぎ、別の関数でゼロ除算が起きます。
 
 文字列の [テンプレートと concat](textTemplate.ts) は文字列型の置換式と引数を受け取り、UTF-16 のコード単位を保存します。添字の範囲外、単独のサロゲート、[文字列の長さ上限を超える例](textTemplateFaults.ts) も区別します。上限を使う反例はソースと出力の対応を検査する通常モードで扱います。
 

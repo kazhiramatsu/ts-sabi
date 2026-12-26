@@ -103,6 +103,11 @@ theorem length_index (n : Nat) (h : n ≤ 2 ^ 53) :
   obtain ⟨m, hm, _⟩ := length_rank n h
   simp [hm]
 
+@[simp] theorem exact_length (n : Nat) (bound : n < 9007199254740992) :
+    (JSNumber.fromBig n).equalLength n = true := by
+  rw [JSNumber.equal_length_iff, ← JSNumber.position_iff]
+  exact JSNumber.length_index n (by omega)
+
 theorem length_bounds (n length : Nat) (h : n ≤ 2 ^ 53) :
     (fromBig n).inBounds length = decide (n < length) := by
   rw [Bool.eq_iff_iff, bounds_iff]

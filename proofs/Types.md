@@ -36,6 +36,28 @@ For `DropNull`, the checker covers all eight subsets of the bound, including `ne
 
 [Assignability](TypeLevelTypes.lean) is defined by inclusion of the sets of admitted type components. [Evaluation](TypeLevelSemantics.lean) and the [source reader](TypeLevel.lean) connect that relation to the claims. In the [negative example](types/conditionalFault.ts), `Joined<"x" | "y">` yields `2`. The expected union `1 | 2` contains `1`, which cannot be assigned to `2`.
 
+### Read properties and transform object types
+
+```ts
+type Choice = { kind: "left"; value: 1 } | { kind: "right"; message: string };
+type Copy<T> = { readonly [P in keyof T]: T[P] };
+type Common = { [P in keyof Choice]: Choice[P] };
+type Value<T> = T extends { value: infer V } ? V : never;
+
+export type check_keys = [keyof Choice, "kind"];
+export type check_tags = [Choice["kind"], "left" | "right"];
+export type check_each = [Value<Copy<Choice>>, 1];
+export type check_once = [Value<Common>, never];
+```
+
+`keyof Choice` contains only the key shared by both branches. `Choice["kind"]` gathers the possible values from both. In [the record example](types/records.ts), `Profile[K]` is checked for all 16 subsets of four keys. Its [negative cases](types/recordsFault.ts) include a key that exists only on one branch.
+
+`Copy<T>` maps each branch of the type parameter separately. This preserves the left branch's `value`, so `check_each` finds `1`. The concrete mapping `Common` creates a single object with just `kind`. The conditional in `check_once` consequently yields `never`. The [mapped examples](types/mapped.ts) also exercise `+readonly`, `-readonly`, `+?` and `-?`. Object property `readonly` does not affect this assignability test. With strict null checks and `exactOptionalPropertyTypes` disabled, reading an optional field includes `undefined`. Removing `?` strips `undefined` from a previously optional field. A [counterexample](types/mappedFault.ts) distinguishes an optional property from a required property whose value can be `undefined`.
+
+[Object inference](types/objectInference.ts) supports required fields, literal tags and repeated `infer` names. The latter collect a union of candidates. Writing `[T] extends [{ value: infer V }]` tests the whole union. One missing or optional `value` makes that test fail, as shown by the [inference counterexamples](types/objectInferenceFault.ts).
+
+The reader accepts flat, nonempty objects with distinct string keys and scalar values or unions. Index signatures, key remapping, optional `infer` patterns and ambiguous distributions through aliases are outside this fragment. A missing optional property or conflicting modifiers on a common key can also prevent a verdict. The model assumes the standard ES library without ambient augmentation. For example, `{ id: 1 }` implicitly has `toString`. Comparisons that would need to inspect an inherited member are rejected. The [compiler checks](differential/type-level.mjs) compare the seven implicit keys with `keyof Object` in both compilers.
+
 ## Verify variance annotations
 
 Use `--variance` to select this check explicitly. For interfaces and type aliases with [variance annotations](https://www.typescriptlang.org/docs/handbook/2/generics.html#variance-annotations), the model follows parameter occurrences through function arguments, results and fields. It proves structural assignability between two instances for all substitutions respecting the declared directions. Unannotated parameters stay fixed. This permits a stricter annotation than the inferred variance.
@@ -56,9 +78,13 @@ export function changed<T extends bigint>(x: T): T {
 "$v" --generic-type proofs/generics/falseType.ts
 "$v" --generic proofs/generics/generic.ts --emit-js target/Generic.mjs --emit target/Generic.lean
 "$v" --generic proofs/generics/genericFault.ts
+"$v" --type-level proofs/generics/pairType.ts
+"$v" --generic proofs/generics/choose.ts
 ```
 
-The first and third commands intentionally exit 1. The source-only mode `--generic-type` verifies the declared return type. Use `--generic` to also check the emitted JavaScript. Each supported function has one type parameter and one value argument. The type parameter ranges over arbitrary subsets of its upper bound. The [proof](GenericFunction.lean) uses positive occurrences in unions and intersections to show that any violation already occurs at the empty set or a singleton containing the input. Some semantic singletons have no literal type syntax in TypeScript.
+The first and third commands intentionally exit 1. The source-only mode `--generic-type` verifies the declared return type. Use `--generic` to also check the emitted JavaScript. Use one type parameter and one value argument per function, or two of each throughout a file. The type parameter ranges over arbitrary subsets of its upper bound. The [proof](GenericFunction.lean) uses positive occurrences in unions and intersections to show that any violation already occurs at the empty set or a singleton containing the input. Some semantic singletons have no literal type syntax in TypeScript.
+
+The [two-argument proof](GenericPair.lean) checks [coalesce](generics/choose.ts) against `T | U`. In [swapped](generics/chooseFault.ts) the instantiation `T = "a"`, `U = "b"` permits returning `"b"` at runtime even though the return declaration requires `T`. Use `--generic-pair-type` or [`--generic-pair`](GenericPairMachine.lean) to require two arguments explicitly.
 
 For primitive arguments, the [execution theorem](GenericFunctionMachine.lean) also establishes the named export's result, unchanged external state and an empty access trace. The generic model treats object and callable references as opaque identities. These inputs have no scalar machine replay. Property access and calls on the argument are excluded. For value postconditions on ordinary functions, see [pure contracts](README.md#start-with-pure-functions).
 

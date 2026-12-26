@@ -300,7 +300,12 @@ mod tests {
             dependencies("\n  import TypeLevel\n").collect::<Vec<_>>(),
             ["TypeLevel"]
         );
-        for root in ["GenericFunctionRead", "VarianceProgram", "TypeLevel"] {
+        for root in [
+            "GenericFunctionRead",
+            "GenericPairRead",
+            "VarianceProgram",
+            "TypeLevel",
+        ] {
             let modules = closure(readers(), [root.to_owned()].into())?;
             assert!(modules.contains(&root));
             assert!(

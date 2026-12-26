@@ -36,6 +36,28 @@ export type DropNull_ensures<T extends 1 | 2 | null> =
 
 [型の代入規則](TypeLevelTypes.lean)で、モデル内の任意の型要素について受け入れ集合の一致を定義しています。[型評価](TypeLevelSemantics.lean)と[ソースの読取り](TypeLevel.lean)を通じて、証明書の `type_level_coverage` は各対象と検査数を、`type_level_program` は全仕様の成否を結び付けます。[反例](types/conditionalFault.ts)では、`Joined<"x" | "y">` が `2` になり、期待型 `1 | 2` のうち `1` が代入できません。
 
+### オブジェクトのプロパティを読み、型を変換する
+
+```ts
+type Choice = { kind: "left"; value: 1 } | { kind: "right"; message: string };
+type Copy<T> = { readonly [P in keyof T]: T[P] };
+type Common = { [P in keyof Choice]: Choice[P] };
+type Value<T> = T extends { value: infer V } ? V : never;
+
+export type check_keys = [keyof Choice, "kind"];
+export type check_tags = [Choice["kind"], "left" | "right"];
+export type check_each = [Value<Copy<Choice>>, 1];
+export type check_once = [Value<Common>, never];
+```
+
+`keyof Choice` に含まれるのは両方の枝に共通する `"kind"` だけです。`Choice["kind"]` では両方の枝から値の型を集めます。[プロパティ参照の例](types/records.ts)では、4 つのキーの部分集合 16 通りで `Profile[K]` を検査します。[反例](types/recordsFault.ts)では片方の枝にしかないキーを期待型に含めています。
+
+`Copy<T>` は型引数の union を枝ごとに変換します。左の枝に `value` が残るので、`check_each` では `1` を取り出せます。具体的な型を使う `Common` は共通キーの `kind` だけを持つオブジェクトを作ります。そのため `check_once` の結果は `never` です。[マップ型の例](types/mapped.ts)では `+readonly`、`-readonly`、`+?`、`-?` も検査します。オブジェクトのプロパティの `readonly` はこの代入判定には影響しません。`strictNullChecks` が有効で `exactOptionalPropertyTypes` が無効の場合、省略可能なプロパティを読むと型に `undefined` が加わります。`-?` は元から省略可能だったプロパティから `undefined` を取り除きます。[反例](types/mappedFault.ts)では、省略可能なプロパティと、値に `undefined` を許す必須プロパティの違いを確認できます。
+
+[オブジェクトの型推論](types/objectInference.ts)は必須プロパティ、リテラルのタグ、同名の `infer` を扱います。同名の候補は union にまとめます。`[T] extends [{ value: infer V }]` と書くと union 全体を一度に判定し、どれかの枝で `value` が欠けているか省略可能なら条件は偽になります。[推論の反例](types/objectInferenceFault.ts)でこの差を確認できます。
+
+対象は重複のない文字列キーを 1 つ以上持つ平坦なオブジェクトで、値はスカラー型とその union です。添字シグネチャ、キーの再マップ、省略可能なプロパティでの `infer`、別名を経由して分配の判定が曖昧になる場合は対象外です。省略可能なプロパティが片方にない場合や、共通キーの修飾子が枝によって異なる場合にも判定を保留します。標準 ES ライブラリに外部の型拡張がないことを仮定します。たとえば `{ id: 1 }` にも暗黙の `toString` があるため、継承したメンバーの型を調べる必要がある比較は拒否します。[差分テスト](differential/type-level.mjs)では両コンパイラで暗黙の 7 キーと `keyof Object` の一致を検査します。
+
 ## 型引数の向きを検査する
 
 `--variance` でも指定できます。[変性注釈](https://www.typescriptlang.org/docs/handbook/2/generics.html#variance-annotations)を含む型エイリアスとインターフェースが対象です。モデルは各構造内の引数、戻り値、プロパティを追跡します。同じ宣言の 2 つのインスタンスについて、注釈の方向を満たすすべての置換で構造上の代入関係を証明します。無注釈のパラメーターは固定します。型推論の結果と注釈の一致は要求しません。
@@ -56,9 +78,13 @@ export function changed<T extends bigint>(x: T): T {
 "$v" --generic-type proofs/generics/falseType.ts
 "$v" --generic proofs/generics/generic.ts --emit-js target/Generic.mjs --emit target/Generic.lean
 "$v" --generic proofs/generics/genericFault.ts
+"$v" --type-level proofs/generics/pairType.ts
+"$v" --generic proofs/generics/choose.ts
 ```
 
-1 番目と 3 番目は意図的に反例を含みます。`--generic-type` はソース上の戻り値を、`--generic` は加えて出力 JS との一致を検査します。対象は 1 つの型引数と 1 つの値引数を取る純粋な関数です。型引数は制約内の任意の値集合です。型引数が和・積の中に正に出現するため、違反があれば空集合か入力だけを含む集合でも再現できることを [Lean](GenericFunction.lean) で証明しています。すべての集合を TypeScript の型構文で書けるとは限りません。
+1 番目と 3 番目は意図的に反例を含みます。`--generic-type` はソース上の戻り値を、`--generic` は加えて出力 JS との一致を検査します。型引数と値引数が 1 個ずつの純粋関数と、それぞれ 2 個の純粋関数に対応します。同じファイル内では個数をそろえます。型引数は制約内の任意の値集合です。型引数が和・積の中に正に出現するため、違反があれば空集合か入力だけを含む集合でも再現できることを [Lean](GenericFunction.lean) で証明しています。すべての集合を TypeScript の型構文で書けるとは限りません。
+
+[2 引数の例](generics/choose.ts)では `x ?? y` の結果が `T | U` に入ることを[証明します](GenericPair.lean)。[誤った関数](generics/chooseFault.ts)の `swapped` は型引数をそれぞれ `"a"` と `"b"` にすると `"b"` を返し、戻り値の宣言 `T` に違反します。2 引数専用の指定は `--generic-pair-type` と [`--generic-pair`](GenericPairMachine.lean) です。
 
 [実行の証明](GenericFunctionMachine.lean)ではプリミティブ入力について、出力の読取り、関数の呼び出し、外部状態不変、空のアクセス履歴を結び付けます。オブジェクトや関数の参照は型検証用のモデルだけで扱い、プロパティや呼び出しを許しません。通常の関数に値の仕様を付ける場合は [`--pure`](README.ja.md#副作用のない関数から始める) を使います。
 

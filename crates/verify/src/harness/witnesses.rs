@@ -15,8 +15,64 @@ pub(super) fn check(
         )
         .into());
     }
+    if name == "pureText/length"
+        && !report
+            .certificate
+            .contains("#print axioms runtime_ambiguous0\n")
+    {
+        return Err("missing signed-zero ambiguity for string length".into());
+    }
+    if super::catalog::pure_text(name) {
+        for lemma in [
+            "certified",
+            "follows",
+            "inputs",
+            "receiver",
+            "unchanged",
+            "results",
+        ] {
+            if lemma == "results" && matches!(expected, Violations(_)) {
+                continue;
+            }
+            if !report
+                .certificate
+                .contains(&format!("#print axioms text_{lemma}\n"))
+            {
+                return Err(format!("missing text_{lemma} in {name}.ts").into());
+            }
+        }
+    }
     if super::catalog::pure(name) {
         pure(name, expected, report)?;
+    }
+    if matches!(name, "recursion" | "runtime/recursionFault") {
+        let required = if name == "recursion" {
+            &[
+                "countdown0",
+                "countdown2",
+                "countdown6",
+                "clients",
+                "client_pure",
+                "eventually",
+            ][..]
+        } else {
+            &[
+                "countdown0",
+                "countdown2",
+                "countdown4",
+                "cause0",
+                "cause1",
+                "eventually",
+            ][..]
+        };
+        if required.iter().any(|t| {
+            !report
+                .certificate
+                .contains(&format!("#print axioms runtime_{t}\n"))
+        }) || report.certificate.contains("#print axioms runtime_bound\n")
+        {
+            return Err(format!("missing input-dependent recursion proof in {name}.ts").into());
+        }
     }
     if runtime {
         let needed = match expected {

@@ -17,10 +17,13 @@ The [KPI report](../harness/README.ja.md) separates exact model comparisons (`no
 ## Type contracts and erased generics
 
 ```sh
-target/release/ts-verify --harness --node --jobs 1 --case type-level --case variance --case generic-functions --json
+target/release/ts-verify --harness --node --jobs 1 --case type-level --case variance --case generic-functions --case generic-pairs --json
+target/release/ts-verify --harness --node --jobs 1 --case pure-text --json
 ```
 
-[Alias contracts](type-level.mjs) instantiate every finite domain and check inferred results, expected types and both assignment directions. [Variance](variance.mjs) compares annotation diagnostics with structural assignments between concrete instances. The harness requires both tsc-rs and TypeScript 7 for these two suites. Set `TS_VERIFY_REFERENCE_TSC` to override the reference executable. [Generic functions](generic-functions.mjs) compare the values returned by the emitted program with the model. These measurements complement the [proofs](../Types.md).
+[Alias contracts](type-level.mjs) instantiate every finite domain and check inferred results, expected types and both assignment directions. [Variance](variance.mjs) compares annotation diagnostics with structural assignments between concrete instances. The harness requires both tsc-rs and TypeScript 7 for these two suites. Set `TS_VERIFY_REFERENCE_TSC` to override the reference executable. [Unary generic functions](generic-functions.mjs) and [two-parameter functions](generic-pairs.mjs) compare the values returned by the emitted program with the model. These measurements complement the [proofs](../Types.md).
+
+[Pure text](pure-text.mjs) checks UTF-16 lengths and short-circuiting on primitive strings. The [type contract suite](type-level.mjs) includes indexed access, mapped properties, and conditional inference from record fields.
 
 ## Checking effects and completion order
 

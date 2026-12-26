@@ -31,6 +31,10 @@ pub(super) const CONTRACTS: &[(&str, usize, Expected)] = &[
     ("unique", 5, Specifications(0, 0)),
     ("runtime/quality", 2, Specifications(1, 1)),
     ("runtime/pure", 3, Specifications(0, 0)),
+    ("pureText/length", 1, Specifications(1, 0)),
+    ("pureText/guarded", 1, Specifications(0, 0)),
+    ("pureText/fault", 1, Violations(1)),
+    ("runtime/recursionFault", 3, Violations(2)),
     ("runtime/pureFault", 2, Violations(1)),
     ("uniqueData", 4, Specifications(0, 0)),
     ("uniqueArrays", 5, Specifications(0, 0)),
@@ -193,7 +197,17 @@ pub(super) struct ProjectGoal {
     pub(super) violation: Option<&'static str>,
 }
 
+pub(super) fn pure_project(entry: &str) -> bool {
+    matches!(entry, "main" | "twiceSum")
+}
+
 pub(super) const PROJECTS: &[ProjectGoal] = &[
+    ProjectGoal {
+        name: "twiceSum",
+        modules: 2,
+        claims: 2,
+        violation: None,
+    },
     ProjectGoal {
         name: "main",
         modules: 4,
@@ -244,6 +258,12 @@ pub(super) fn type_instances(name: &str) -> Option<&'static [usize]> {
         "types/templateFault" => Some(&[1, 1, 4]),
         "types/tupleInference" => Some(&[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 8]),
         "types/tupleInferenceFault" => Some(&[1, 1, 1, 4]),
+        "types/records" => Some(&[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 16]),
+        "types/recordsFault" => Some(&[1, 1, 1, 4]),
+        "types/mapped" => Some(&[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 4]),
+        "types/mappedFault" => Some(&[1, 1, 1, 4]),
+        "types/objectInference" => Some(&[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 16]),
+        "types/objectInferenceFault" => Some(&[1, 1, 1, 4]),
         "types/conditional" => Some(&[1, 1, 1, 1, 1, 1, 1, 32]),
         "types/conditionalFault" => Some(&[1, 1, 4, 1]),
         _ => None,
@@ -253,7 +273,9 @@ pub(super) fn type_instances(name: &str) -> Option<&'static [usize]> {
 pub(super) fn pure(name: &str) -> bool {
     matches!(
         name,
-        "runtime/pure"
+        "recursion"
+            | "runtime/recursionFault"
+            | "runtime/pure"
             | "runtime/pureFault"
             | "runtime/quality"
             | "division"
@@ -266,8 +288,15 @@ pub(super) fn pure(name: &str) -> bool {
     )
 }
 
+pub(super) fn pure_text(name: &str) -> bool {
+    matches!(
+        name,
+        "pureText/length" | "pureText/guarded" | "pureText/fault"
+    )
+}
+
 pub(super) fn runtime(name: &str) -> bool {
-    pure(name) || runtime_with_intrinsics(name)
+    pure(name) || pure_text(name) || runtime_with_intrinsics(name)
 }
 
 fn runtime_with_intrinsics(name: &str) -> bool {
@@ -407,8 +436,10 @@ pub(super) const EXECUTABLE: &[(&str, &str, usize, usize)] = &[
     ("commonjs-project", "NamespaceProjectCases", 131, 0),
     ("umd", "UmdCases", 835, 0),
     ("assertions", "AssertionCases", 1107, 0),
-    ("type-level", "TypeLevelCases", 1242, 4),
+    ("type-level", "TypeLevelCases", 2012, 22),
     ("variance", "VarianceCases", 105, 0),
+    ("pure-text", "PureTextCases", 96, 0),
+    ("generic-pairs", "GenericPairCases", 8588, 0),
     ("generic-functions", "GenericFunctionCases", 1499, 0),
     ("overloads", "OverloadCases", 2514, 0),
     ("with", "WithCases", 384, 0),

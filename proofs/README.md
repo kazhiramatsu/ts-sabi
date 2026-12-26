@@ -77,6 +77,9 @@ procedure, including private helpers and postconditions.
 target/debug/ts-verify --pure proofs/runtime/pure.ts --emit target/Pure.lean
 target/debug/ts-verify --pure proofs/runtime/pure.ts --replay target/Pure.lean
 target/debug/ts-verify --project --pure proofs/project/main.ts
+target/debug/ts-verify --pure proofs/recursion.ts
+target/debug/ts-verify --pure-text proofs/pureText/length.ts
+target/debug/ts-verify --pure-text proofs/pureText/guarded.ts
 target/debug/ts-verify --harness --pure --jobs 1 --json
 ```
 
@@ -84,6 +87,16 @@ target/debug/ts-verify --harness --pure --jobs 1 --json
 `bigint | null | undefined`. [The division example](runtime/pureFault.ts)
 is also isolated, but at zero it throws while evaluating an argument
 that the callee ignores. This refutes the contract and gives exit code 1.
+
+[Recursive sums](recursion.ts) use induction over a single `bigint`
+argument. Each recursive call takes `n - 1n` after the `n <= 0n` base case.
+The proof assumes enough stack space for each input.
+
+Use `--pure-text` for nonrecursive code that reads string `.length`.
+Isolation then covers all inputs in the declared TS domains. In
+[guarded.ts](pureText/guarded.ts), short-circuiting skips the read for
+`null`. Running `--pure-text proofs/pureText/fault.ts` gives exit code 1
+because the empty string refutes the claim that the length is positive.
 See [independence from external state](Operations.md#independence-from-external-state).
 
 ## Templates and TSX

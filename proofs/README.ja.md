@@ -69,10 +69,17 @@ target/debug/ts-verify --generic proofs/generics/generic.ts
 target/debug/ts-verify --pure proofs/runtime/pure.ts --emit target/Pure.lean
 target/debug/ts-verify --pure proofs/runtime/pure.ts --replay target/Pure.lean
 target/debug/ts-verify --project --pure proofs/project/main.ts
+target/debug/ts-verify --pure proofs/recursion.ts
+target/debug/ts-verify --pure-text proofs/pureText/length.ts
+target/debug/ts-verify --pure-text proofs/pureText/guarded.ts
 target/debug/ts-verify --harness --pure --jobs 1 --json
 ```
 
-[入力の絶対値を求める例](runtime/pure.ts) では、`bigint | null | undefined` の全入力を対象に、非公開の補助関数を含めて検証します。[検証に失敗する例](runtime/pureFault.ts) は外部状態を更新しませんが、ゼロを渡すと、呼び出し先が無視する引数の評価中に例外が起きます。`--pure` でも終了コードは 1 です。[純粋性の範囲](Operations.ja.md#外部状態からの独立性) を確認してください。
+[入力の絶対値を求める例](runtime/pure.ts) では、`bigint | null | undefined` の全入力を対象に、非公開の補助関数を含めて検証します。[検証に失敗する例](runtime/pureFault.ts) は外部状態を更新しませんが、ゼロを渡すと、呼び出し先が無視する引数の評価中に例外が起きます。`--pure` でも終了コードは 1 です。
+
+[再帰で和を求める例](recursion.ts) は `bigint` の引数 1 個について帰納法で証明します。`n <= 0n` で終了し、再帰呼び出しには `n - 1n` を渡します。各入力に十分なスタックがあると仮定します。
+
+再帰を使わず文字列の `.length` を読む場合は `--pure-text` を使います。外部状態からの独立性を保証する範囲は、TS の宣言型に属する全入力です。[guarded.ts](pureText/guarded.ts) では短絡評価により `null` のときに読み取りを避けます。`--pure-text proofs/pureText/fault.ts` では「長さは必ず正」という仕様に対する反例として空文字列が見つかり、終了コードは 1 です。[純粋性の範囲](Operations.ja.md#外部状態からの独立性) を確認してください。
 
 ## テンプレート文字列と TSX を試す
 

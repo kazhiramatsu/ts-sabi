@@ -4,6 +4,8 @@
 //! Search is only a source of numeric syntax suggestions. The certificate
 //! re-reads the output, checks lookup and exhausts the original task list.
 pub(super) mod plan;
+mod recursion;
+pub(super) mod text;
 use super::{
     encode_text, input_condition, project, Check, Evidence, Model, Obligation, Program, Result,
     Sort,
@@ -36,6 +38,20 @@ pub(super) fn probe(code: &mut String, input: Evidence<'_>, mode: Model) -> Resu
     Ok(())
 }
 
+struct Rules {
+    scope: &'static str,
+    red: &'static str,
+    prefix: &'static str,
+    extra: &'static str,
+}
+
+const ORDINARY: Rules = Rules {
+    scope: "ECMA",
+    red: "ECMA.Eval.red",
+    prefix: "runtime",
+    extra: "",
+};
+
 pub(super) struct Plan {
     project: bool,
     read: &'static str,
@@ -60,7 +76,9 @@ impl Plan {
             }
             let (function, exposure) = plan::procedure(raw)?;
             if let Some(op) = exposure {
-                ambient.get_or_insert((functions.len(), op));
+                if ambient.is_none() || matches!(ambient, Some((_, "length"))) {
+                    ambient = Some((functions.len(), op));
+                }
             }
             functions.push(function);
         }
@@ -75,8 +93,18 @@ impl Plan {
         })
     }
 
-    pub(super) fn check_isolation(&self) -> Result<()> {
+    pub(super) fn check_isolation(&self, typed_text: bool) -> Result<()> {
         if let Some((index, op)) = self.ambient {
+            if typed_text {
+                if op == "length" {
+                    return Ok(());
+                }
+                return Err(format!(
+                    "--pure-text does not support JS declaration {} ({op})",
+                    index + 1
+                )
+                .into());
+            }
             return Err(format!(
                 "--pure cannot establish isolation for JS declaration {} ({op}): ambient calls and property reads are outside the supported fragment", index + 1
             ).into());
@@ -90,7 +118,21 @@ impl Plan {
         audits: &mut Vec<String>,
         program: &Program,
         hints: &[String],
+        typed_text: bool,
     ) -> Result<()> {
+        if typed_text && (!program.recursive.is_empty() || hints.iter().any(|s| projection(s))) {
+            return Err(
+                "--pure-text requires a nonrecursive program with a typed result for every call"
+                    .into(),
+            );
+        }
+        let rules = if typed_text { &text::TEXT } else { &ORDINARY };
+        let Rules {
+            scope,
+            red,
+            prefix,
+            extra,
+        } = rules;
         writeln!(
             code,
             "section
@@ -115,14 +157,23 @@ theorem runtime_closed : ECMA.Closed jsProgram :=
             );
             audits.push("runtime_linked".into());
         }
-        code.push_str("theorem runtime_scope : ECMA.Scoped jsProgram := by decide +kernel
+        code.push_str(
+            "theorem runtime_scope : ECMA.Scoped jsProgram := by decide +kernel
 theorem runtime_literals : ECMA.LiteralsValid jsProgram := by decide +kernel
-theorem runtime_bound : ECMA.Bounded jsProgram := by decide +kernel
-theorem runtime_acyclic (f : ECMA.Proc) : ¬ Relation.TransGen (ECMA.StaticCall jsProgram) f f :=
-  runtime_bound.acyclic f
 theorem runtime_safe (file name : ECMA.Ident) (vs : List Value) :
     ¬ ECMA.Invokes jsProgram file name vs (.error .referenceError) :=
   runtime_scope.no_reference_error runtime_closed file name vs
+",
+        );
+        audits.extend([
+            "runtime_scope".into(),
+            "runtime_literals".into(),
+            "runtime_safe".into(),
+        ]);
+        if program.recursive.is_empty() {
+            code.push_str("theorem runtime_bound : ECMA.Bounded jsProgram := by decide +kernel
+theorem runtime_acyclic (f : ECMA.Proc) : ¬ Relation.TransGen (ECMA.StaticCall jsProgram) f f :=
+  runtime_bound.acyclic f
 theorem runtime_terminates {f : ECMA.Proc} (hf : f ∈ jsProgram) (vs : List Value) :
     ECMA.run jsProgram (ECMA.cost jsProgram f) (ECMA.start f vs) ≠ .outOfFuel :=
   runtime_bound.terminates hf vs
@@ -139,32 +190,35 @@ theorem runtime_unsupported {f : ECMA.Proc} (hf : f ∈ jsProgram) (vs : List Va
     ECMA.Eval.eval jsProgram (ECMA.cost jsProgram f + 1) f vs = none ↔
     ECMA.run jsProgram (ECMA.cost jsProgram f) (ECMA.start f vs) = .unsupported :=
   ECMA.Eval.unsupported_iff runtime_bound hf vs\n");
-        for name in [
-            "scope",
-            "literals",
-            "bound",
-            "acyclic",
-            "safe",
-            "terminates",
-            "interpreter",
-            "evaluator",
-            "unsupported",
-        ] {
-            audits.push(format!("runtime_{name}"));
+            for name in [
+                "bound",
+                "acyclic",
+                "terminates",
+                "interpreter",
+                "evaluator",
+                "unsupported",
+            ] {
+                audits.push(format!("runtime_{name}"));
+            }
+        } else {
+            recursion::correspondence(code, audits, program)?;
         }
         let mut followed = String::new();
         let mut complete = true;
         for (i, (_, task)) in program.claims.iter().enumerate() {
             match task {
                 Obligation::Guard(id) => {
-                    writeln!(code, "theorem runtime{id} : ECMA.Guard jsProgram sourceText declarations {id} := by
-  apply ECMA.guard read_guard{i}
+                    writeln!(code, "theorem {prefix}{id} : {scope}.Guard jsProgram sourceText declarations {id} := by
+  apply {scope}.guard read_guard{i}
   intro v valid accepted
-  refine ⟨jsProgram[{id}]'(by decide), by rfl', by rfl', ECMA.Eval.red (n := {}) ?_⟩
-  cases v <;> first | rfl' | (simp_all [{SIMPLIFY}, p{i}, pred{id}, ECMA.typeName] <;> grind)",
+  refine ⟨jsProgram[{id}]'(by decide), by rfl', by rfl', {red} (n := {}) ?_⟩
+  cases v <;> first | rfl' | (simp_all [{SIMPLIFY}{extra}, p{i}, pred{id}, ECMA.typeName] <;> grind)",
                         self.functions.len())?;
+                    if typed_text {
+                        text::forget(code, audits, *id, "Guard")?;
+                    }
                     audits.push(format!("runtime{id}"));
-                    write!(followed, "runtime{id}, ")?;
+                    write!(followed, "{prefix}{id}, ")?;
                 }
                 Obligation::Function {
                     implementation,
@@ -177,14 +231,29 @@ theorem runtime_unsupported {f : ECMA.Proc} (hf : f ∈ jsProgram) (vs : List Va
                     if projection(&hints[i]) {
                         complete = false;
                     } else {
-                        self.function(code, program, i, *implementation, params, *result, false)?;
+                        self.function(
+                            code,
+                            program,
+                            i,
+                            *implementation,
+                            params,
+                            *result,
+                            false,
+                            rules,
+                        )?;
+                        if typed_text {
+                            text::forget(code, audits, *implementation, "Function")?;
+                        }
                         audits.push(format!("runtime{implementation}"));
                     }
                     let mut post = params.clone();
                     post.push(*result);
-                    self.function(code, program, i, *contract, &post, Sort::Bool, true)?;
+                    self.function(code, program, i, *contract, &post, Sort::Bool, true, rules)?;
+                    if typed_text {
+                        text::forget(code, audits, *contract, "Function")?;
+                    }
                     audits.push(format!("runtime{contract}"));
-                    write!(followed, "⟨runtime{implementation}, runtime{contract}⟩, ")?;
+                    write!(followed, "⟨{prefix}{implementation}, {prefix}{contract}⟩, ")?;
                 }
             }
         }
@@ -192,14 +261,18 @@ theorem runtime_unsupported {f : ECMA.Proc} (hf : f ∈ jsProgram) (vs : List Va
             code.push_str("end\n");
             return Ok(());
         }
-        writeln!(
-            code,
-            "theorem runtime_matches : ECMA.Matches jsProgram sourceText declarations := by
+        if typed_text {
+            text::follows(code, audits, &followed)?;
+        } else {
+            writeln!(
+                code,
+                "theorem runtime_matches : ECMA.Matches jsProgram sourceText declarations := by
   refine ⟨canonical, by decide +kernel, ?_⟩
   rw [pairing]
   exact ⟨{followed}trivial⟩
 end"
-        )?;
+            )?;
+        }
         audits.push("runtime_matches".into());
         Ok(())
     }
@@ -214,14 +287,24 @@ end"
         params: &[Sort],
         result: Sort,
         post: bool,
+        rules: &Rules,
     ) -> Result<()> {
+        let Rules {
+            scope,
+            red,
+            prefix,
+            extra,
+        } = rules;
+        if program.recursive.contains(&id) {
+            return recursion::implementation(code, task, id);
+        }
         let part = if post { 2 } else { 1 };
         let mut inputs = Vec::new();
         let mut args = String::new();
         let mut intro = String::new();
         let mut cases = String::new();
         let mut lengths = String::new();
-        let mut facts = String::new();
+        let mut facts = (*extra).to_owned();
         let proc = self
             .functions
             .get(id)
@@ -252,7 +335,8 @@ end"
                 if !indexed && params.contains(&Sort::Number) {
                     write!(
                         facts,
-                        ", ECMA.Eval.Symbolic.length_le {x} valid{j},
+                        ", ECMA.Eval.Symbolic.length_eq {x} valid{j}, ECMA.Eval.Symbolic.length_eq_rev {x} valid{j},
+        ECMA.Eval.Symbolic.length_le {x} valid{j},
         ECMA.Eval.Symbolic.length_gt {x} valid{j}"
                     )?;
                 }
@@ -320,14 +404,20 @@ end"
         };
         writeln!(
             code,
-            "theorem runtime{id} : ECMA.Function jsProgram sourceText declarations {id} := by
-  apply ECMA.function signature{task}.{part}{args_intro}{lengths}
-  refine ECMA.mirrors_observed (wrap := {wrap}) (vs := [{}])
-    (interpret{id}{args}) (by rfl') (fun _ => rfl) ?_ ?_
-  · {cases}{safe}
-  · refine ⟨jsProgram[{id}]'(by decide), by rfl', by rfl', ECMA.Eval.red (n := {}) ?_⟩
+            "theorem {prefix}{id} : {scope}.Function jsProgram sourceText declarations {id} := by
+  apply {scope}.function signature{task}.{part}{args_intro}{lengths}
+  refine {scope}.mirrors_observed (wrap := {wrap}) (vs := [{}])
+    (interpret{id}{args}) (by rfl') (fun _ => rfl) ?_ ?_",
+            inputs.join(", ")
+        )?;
+        if !program.callees[&id].is_disjoint(&program.recursive) {
+            return recursion::calls(code, program, id, &cases, &simplify, &solve);
+        }
+        writeln!(
+            code,
+            "  · {cases}{safe}
+  · refine ⟨jsProgram[{id}]'(by decide), by rfl', by rfl', {red} (n := {}) ?_⟩
     {cases}simp [{simplify}] <;> {solve}",
-            inputs.join(", "),
             self.functions.len()
         )?;
         Ok(())
@@ -459,7 +549,11 @@ theorem runtime_results {i j : Nat} (member : Coverage.Task.pair i j ∈ Source.
                 "runtime_each".into(),
                 "runtime_results".into(),
             ]);
-            self.clients(code, audits);
+            if program.recursive.is_empty() {
+                self.clients(code, audits);
+            } else {
+                recursion::clients(code, audits, self.project);
+            }
             contracts(code, audits, program, unique, total)?;
         }
         Ok(())
@@ -559,12 +653,20 @@ fn contracts(
     Ok(())
 }
 
-pub(super) fn purity(code: &mut String, audits: &mut Vec<String>) {
-    code.push_str(
+pub(super) fn purity(code: &mut String, audits: &mut Vec<String>, program: &Program) -> Result<()> {
+    let (mode, bound) = if program.recursive.is_empty() {
+        ("ECMA.Purity", ", runtime_bound")
+    } else {
+        ("ECMA.Purity.Recursive", "")
+    };
+    writeln!(
+        code,
         "theorem runtime_isolated : ECMA.Purity.Isolated jsProgram := by decide +kernel
-theorem runtime_pure : ECMA.Purity.Certified jsProgram :=
-  ⟨runtime_closed, runtime_scope, runtime_isolated, runtime_bound⟩
-theorem runtime_no_access {f : ECMA.Proc} {vs : List Value} {s : ECMA.State}
+theorem runtime_pure : {mode}.Certified jsProgram :=
+  ⟨runtime_closed, runtime_scope, runtime_isolated{bound}⟩"
+    )?;
+    code.push_str(
+        "theorem runtime_no_access {f : ECMA.Proc} {vs : List Value} {s : ECMA.State}
     (member : f ∈ jsProgram) (visit : ECMA.Scope.Visited jsProgram f vs s) :
     ECMA.Purity.external jsProgram s = false :=
   ECMA.Purity.no_access runtime_closed runtime_scope runtime_isolated member visit
@@ -573,22 +675,41 @@ theorem runtime_unchanged {σ : Type} {f : ECMA.Proc} (member : f ∈ jsProgram)
     ECMA.Purity.execute jsProgram host fuel (ECMA.start f vs) w =
       (ECMA.run jsProgram fuel (ECMA.start f vs), w, []) :=
   ECMA.Purity.isolated runtime_closed runtime_scope runtime_isolated member vs host w fuel
-theorem runtime_always {i : Nat} {vs : List Value} {c : ECMA.Completion} :
-    ECMA.Purity.Always jsProgram i vs c ↔ ECMA.Applies jsProgram i vs c :=
-  runtime_pure.always\n",
+",
     );
+    writeln!(
+        code,
+        "theorem runtime_always {{i : Nat}} {{vs : List Value}} {{c : ECMA.Completion}} :
+    {mode}.Always jsProgram i vs c ↔ ECMA.Applies jsProgram i vs c :=
+  runtime_pure.always"
+    )?;
     audits.extend(
         ["isolated", "pure", "no_access", "unchanged", "always"]
             .map(|name| format!("runtime_{name}")),
     );
+    Ok(())
 }
 
-pub(super) fn pure_results(code: &mut String, audits: &mut Vec<String>) {
-    code.push_str(
-        "theorem runtime_pure_results {task : Coverage.Task}
+pub(super) fn pure_results(
+    code: &mut String,
+    audits: &mut Vec<String>,
+    program: &Program,
+) -> Result<()> {
+    let mode = if program.recursive.is_empty() {
+        "ECMA.Purity"
+    } else {
+        "ECMA.Purity.Recursive"
+    };
+    writeln!(
+        code,
+        "theorem runtime_pure_results {{task : Coverage.Task}}
     (member : task ∈ Source.tasks declarations) :
-    ECMA.Purity.Satisfies jsProgram sourceText declarations task :=
-  runtime_pure.satisfies runtime_typed member\n",
-    );
+    {mode}.Satisfies jsProgram sourceText declarations task :=
+  runtime_pure.satisfies runtime_typed member"
+    )?;
+    if !program.recursive.is_empty() {
+        recursion::client_effects(code, audits);
+    }
     audits.push("runtime_pure_results".into());
+    Ok(())
 }

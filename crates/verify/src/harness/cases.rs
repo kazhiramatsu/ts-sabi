@@ -194,7 +194,9 @@ impl Observed {
             &program,
             source,
             expected.mode(),
-            if catalog::pure(name) {
+            if catalog::pure_text(name) {
+                javascript::Runtime::PureText
+            } else if catalog::pure(name) {
                 javascript::Runtime::Pure
             } else if runtime {
                 javascript::Runtime::Ecma
@@ -205,7 +207,9 @@ impl Observed {
         )?;
         self.audit(name, expected, size, program.claims.len(), &report)?;
         witnesses::check(name, expected, runtime, &report)?;
-        self.evidence = Some(if catalog::pure(name) {
+        self.evidence = Some(if catalog::pure_text(name) {
+            "pure-text-js"
+        } else if catalog::pure(name) {
             "pure-js"
         } else if runtime {
             "independent-js"
@@ -275,7 +279,7 @@ impl Observed {
             &program,
             input,
             expected.mode(),
-            if input.entry == "main" {
+            if catalog::pure_project(&input.entry) {
                 javascript::Runtime::Pure
             } else {
                 javascript::Runtime::Ecma
@@ -309,8 +313,17 @@ impl Observed {
                 return Err(format!("missing project counterexample for {}", goal.name).into());
             }
         }
-        self.evidence = Some(if input.entry == "main" {
+        self.evidence = Some(if catalog::pure_project(&input.entry) {
             witnesses::pure(&input.entry, expected, &report)?;
+            if !program.recursive.is_empty()
+                && ["clients", "client_pure", "eventually"].iter().any(|name| {
+                    !report
+                        .certificate
+                        .contains(&format!("#print axioms runtime_{name}\n"))
+                })
+            {
+                return Err("incomplete recursive project client proofs".into());
+            }
             "pure-js"
         } else {
             "project-independent-js"
@@ -687,13 +700,13 @@ impl Run<'_> {
                 {
                     return Err("missing operational proof audit".into());
                 }
-                if f == super::Feature::Generic
+                if matches!(f, super::Feature::Generic | super::Feature::GenericPair)
                     && ["agrees", "typed", "pure", "link", "correct", "execution_0"]
                         .iter()
                         .any(|s| {
                             !report
                                 .certificate
-                                .contains(&format!("#print axioms generic_{s}\n"))
+                                .contains(&format!("#print axioms {}_{s}\n", f.label()))
                         })
                 {
                     return Err("missing generic execution proof".into());

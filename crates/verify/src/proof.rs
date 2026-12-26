@@ -257,6 +257,14 @@ pub(crate) const ECMA_MODELS: &[&str] = &[
     "EcmaProjection",
     "EcmaPurity",
     "EcmaPureContract",
+    "EcmaRecursion",
+    "EcmaPureRecursion",
+    "EcmaRecursiveClient",
+    "EcmaPureText",
+    "EcmaPureTextEval",
+    "EcmaPureTextSource",
+    "EcmaPureTextContract",
+    "EcmaPureTextRefinement",
 ];
 
 pub(crate) const EFFECT_MODELS: &[&str] = &[
@@ -357,6 +365,7 @@ pub(crate) const OBJECT_MODELS: &[&str] = &[
     "ObjectReplay",
     "ObjectScriptReplay",
     "ObjectKeyOrder",
+    "EcmaPureTextBox",
 ];
 
 pub(crate) const ASYNC_MODELS: &[&str] = &[
@@ -751,6 +760,10 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "GenericFunctionRead",
     "GenericFunctionExpr",
     "GenericFunctionMachine",
+    "GenericPair",
+    "GenericPairRead",
+    "GenericPairExpr",
+    "GenericPairMachine",
 ];
 
 #[derive(Clone, Copy)]
@@ -1197,11 +1210,12 @@ fn prove_with(
         },
         machine,
     ) = search::run(work, program, source, format, mode, input)?;
-    if runtime == Runtime::Pure {
+    let typed_text = runtime == Runtime::PureText;
+    if runtime == Runtime::Pure || typed_text {
         machine
             .as_ref()
             .ok_or("missing JavaScript execution plan")?
-            .check_isolation()?;
+            .check_isolation(typed_text)?;
     }
     let mut code = model(format, runtime.enabled())?;
     code.push_str(&definitions(program, source)?);
@@ -1263,9 +1277,9 @@ fn prove_with(
     }
     if let Some(plan) = &machine {
         guard_tactic(&mut code, format)?;
-        plan.correspondence(&mut code, &mut audits, program, &hints)?;
+        plan.correspondence(&mut code, &mut audits, program, &hints, typed_text)?;
         if runtime == Runtime::Pure {
-            runtime::purity(&mut code, &mut audits);
+            runtime::purity(&mut code, &mut audits, program)?;
         }
     }
     let start = code.len();
@@ -1316,8 +1330,11 @@ fn prove_with(
                 uniqueness.as_ref(),
                 totality.as_ref(),
             )?;
+            if typed_text && failures == 0 {
+                runtime::text::results(&mut code, &mut audits);
+            }
             if runtime == Runtime::Pure && failures == 0 {
-                runtime::pure_results(&mut code, &mut audits);
+                runtime::pure_results(&mut code, &mut audits, program)?;
             }
         }
         for name in &audits {

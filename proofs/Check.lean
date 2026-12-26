@@ -860,6 +860,24 @@ import VarianceTests
 import GenericFunctionExpr
 import GenericFunctionMachine
 import GenericFunctionMachineTests
+import EcmaRecursion
+import EcmaPureRecursion
+import EcmaRecursionTests
+import GenericPair
+import GenericPairRead
+import GenericPairExpr
+import GenericPairMachine
+import GenericPairTests
+import GenericPairMachineTests
+import EcmaRecursiveClient
+import EcmaRecursiveClientTests
+import EcmaPureText
+import EcmaPureTextEval
+import EcmaPureTextSource
+import EcmaPureTextContract
+import EcmaPureTextTests
+import EcmaPureTextBox
+import EcmaPureTextRefinement
 
 open Primitive
 
@@ -7296,6 +7314,178 @@ open Primitive
 #print axioms Source.TypeLevel.TuplePattern.tuple_candidate
 #print axioms Source.TypeLevel.tuple_scope
 #print axioms Source.TypeLevel.tuple_fallback
+#print axioms ECMA.Recursion.Complete.known
+#print axioms ECMA.Recursion.body
+#print axioms ECMA.Recursion.countdown
+#print axioms ECMA.Purity.Recursive.Certified.prefix
+#print axioms ECMA.Purity.Recursive.Certified.always
+#print axioms ECMA.Purity.Recursive.Always.unique
+#print axioms ECMA.Purity.Recursive.Certified.satisfies
+#print axioms ECMA.GenericPairs.Test.stable
+#print axioms ECMA.GenericPairs.Body.stable
+#print axioms ECMA.GenericPairs.Script.selects
+#print axioms ECMA.GenericPairs.Ty.holds_iff
+#print axioms ECMA.GenericPairs.Ty.transfer
+#print axioms ECMA.GenericPairs.Parameter.admits_iff
+#print axioms ECMA.GenericPairs.Parameter.minimal
+#print axioms ECMA.GenericPairs.separated
+#print axioms ECMA.GenericPairs.observed
+#print axioms ECMA.GenericPairs.Function.complete
+#print axioms ECMA.GenericPairs.Function.issue_iff
+#print axioms ECMA.GenericPairs.Function.verdict_iff
+#print axioms ECMA.GenericPairs.Function.reproduces
+#print axioms ECMA.GenericPairs.Function.Reproduces.refutes
+#print axioms ECMA.GenericPairs.File.count_eq
+#print axioms ECMA.GenericPairs.File.name_at
+#print axioms ECMA.GenericPairs.File.verdict_at
+#print axioms ECMA.GenericPairs.File.verify_iff
+#print axioms ECMA.GenericPairs.readTS_iff
+#print axioms ECMA.GenericPairs.Parsed.same
+#print axioms ECMA.GenericPairs.Parsed.distinct
+#print axioms ECMA.GenericPairs.Parsed.invoked
+#print axioms ECMA.GenericPairs.Parsed.correctAt
+#print axioms ECMA.GenericPairs.Parsed.exposesAt
+#print axioms ECMA.GenericPairs.Parsed.refutedAt
+#print axioms ECMA.GenericPairs.Parsed.refutedProgram
+#print axioms ECMA.GenericPairs.Parsed.allProved
+#print axioms ECMA.GenericPairs.type_iff
+#print axioms ECMA.GenericPairs.readPair_iff
+#print axioms ECMA.GenericPairs.Corresponds.parsed
+#print axioms ECMA.GenericPairs.Corresponds.agrees
+#print axioms ECMA.GenericPairs.Corresponds.correctAt
+#print axioms ECMA.GenericPairs.Corresponds.exposesAt
+#print axioms ECMA.GenericPairs.Corresponds.refutedAt
+#print axioms ECMA.GenericPairs.ProgramCorrect.typed
+#print axioms ECMA.GenericPairs.Corresponds.refutedProgram
+#print axioms ECMA.GenericPairs.Corresponds.allProved
+#print axioms ECMA.GenericPairs.program_iff
+#print axioms ECMA.GenericPairs.TypeCorrectAt.returns
+#print axioms ECMA.GenericPairs.CorrectAt.returns
+#print axioms ECMA.GenericPairs.CounterexampleAt.replay
+#print axioms ECMA.GenericPairs.ProgramCorrect.all
+#print axioms ECMA.GenericPairs.Machine.Symbolic.exact
+#print axioms ECMA.GenericPairs.Machine.stable
+#print axioms ECMA.GenericPairs.Machine.sound
+#print axioms ECMA.GenericPairs.Machine.accepts_info
+#print axioms ECMA.GenericPairs.Machine.result_exact
+#print axioms ECMA.GenericPairs.Machine.accepts_eval
+#print axioms ECMA.GenericPairs.Machine.accepts_red
+#print axioms ECMA.GenericPairs.Machine.aligned_exports
+#print axioms ECMA.GenericPairs.Machine.attach_iff
+#print axioms ECMA.GenericPairs.Machine.Bridge.closed
+#print axioms ECMA.GenericPairs.Machine.Bridge.exports
+#print axioms ECMA.GenericPairs.Machine.Bridge.certified
+#print axioms ECMA.GenericPairs.Machine.Bridge.entry
+#print axioms ECMA.GenericPairs.Machine.Bridge.execute
+#print axioms ECMA.GenericPairs.Machine.attached_iff
+#print axioms ECMA.GenericPairs.Machine.Attached.execute
+#print axioms ECMA.GenericPairs.Machine.Attached.returns
+#print axioms ECMA.GenericPairs.Machine.Attached.returnsAt
+#print axioms ECMA.GenericPairs.Machine.Attached.satisfiesAt
+#print axioms ECMA.GenericPairs.Machine.Attached.replay
+#print axioms ECMA.GenericPairs.Machine.Attached.replaysAt
+#print axioms ECMA.GenericPairs.Machine.certified_iff
+#print axioms ECMA.GenericPairs.Machine.Certified.correct
+#print axioms ECMA.GenericPairs.Machine.Certified.all
+#print axioms Source.TypeLevel.Property.accepts_refl
+#print axioms Source.TypeLevel.Property.accepts_trans
+#print axioms Source.TypeLevel.recordsFit_iff
+#print axioms Source.TypeLevel.recordsFit_extra
+#print axioms Source.TypeLevel.commonKeys_iff
+#print axioms Source.TypeLevel.fields_origin
+#print axioms Source.TypeLevel.key_origin
+#print axioms Source.TypeLevel.keyof_never
+#print axioms Source.TypeLevel.keyof_unknown
+#print axioms Source.TypeLevel.keyof_exact
+#print axioms Source.TypeLevel.field_present
+#print axioms Source.TypeLevel.field_member
+#print axioms Source.TypeLevel.selection_iff
+#print axioms Source.TypeLevel.index_never
+#print axioms Source.TypeLevel.never_index
+#print axioms Source.TypeLevel.indexed_exact
+#print axioms Source.TypeLevel.indexed_present
+#print axioms Source.TypeLevel.strings_mem
+#print axioms Source.TypeLevel.keyof_member
+#print axioms Source.TypeLevel.values_exact
+#print axioms ECMA.Recursion.queryCompletion_iff
+#print axioms ECMA.Recursion.queryCompletion_eventually
+#print axioms ECMA.Recursion.queryCompletion_stable
+#print axioms ECMA.Recursion.reply_iff
+#print axioms ECMA.Recursion.reply_stable
+#print axioms ECMA.Recursion.reply_event
+#print axioms ECMA.Recursion.runPublic_reply
+#print axioms ECMA.Recursion.runPublic_event
+#print axioms ECMA.Recursion.runPublic_visible
+#print axioms ECMA.Recursion.hidden
+#print axioms ECMA.Recursion.runPublic_stable
+#print axioms ECMA.Recursion.runPublic_pure
+#print axioms ECMA.Recursion.reply_eventually
+#print axioms ECMA.Recursion.public_iff
+#print axioms ECMA.Recursion.public_sound
+#print axioms ECMA.Recursion.public_possible
+#print axioms ECMA.Recursion.file_eq
+#print axioms ECMA.Recursion.project_eq
+#print axioms ECMA.Recursion.clients
+#print axioms ECMA.exported_answer
+#print axioms ECMA.Purity.Text.length_iff
+#print axioms ECMA.Purity.Text.internal_of_strict
+#print axioms ECMA.Purity.Text.CleanRun.forget
+#print axioms ECMA.Purity.Text.CleanRun.tail
+#print axioms ECMA.Purity.Text.CleanRun.visited
+#print axioms ECMA.Purity.Text.CleanRun.no_access
+#print axioms ECMA.Purity.Text.CleanRun.receiver
+#print axioms ECMA.Purity.Text.CleanRun.unchanged
+#print axioms ECMA.Purity.Text.red
+#print axioms ECMA.Purity.Text.Applies.forget
+#print axioms ECMA.Purity.Text.mirrors_observed
+#print axioms ECMA.Purity.Text.function
+#print axioms ECMA.Purity.Text.guard
+#print axioms ECMA.Purity.Text.Function.forget
+#print axioms ECMA.Purity.Text.Guard.forget
+#print axioms ECMA.Purity.Text.Function.applies
+#print axioms ECMA.Purity.Text.follows_iff
+#print axioms ECMA.Purity.Text.Follows.forget
+#print axioms ECMA.Purity.Text.Certified.always
+#print axioms ECMA.Purity.Text.Always.unique
+#print axioms ECMA.Purity.Text.Always.trace
+#print axioms ECMA.Purity.Text.Certified.function
+#print axioms ECMA.Purity.Text.Certified.satisfies
+#print axioms ECMA.Purity.Text.Box.own
+#print axioms ECMA.Purity.Text.Box.stringCreate
+#print axioms ECMA.Purity.Text.Box.reached
+#print axioms ECMA.Purity.Text.Box.inherited
+#print axioms ECMA.Purity.Text.approved_of_isolated
+#print axioms ECMA.Purity.Text.Certified.of_strict
+#print axioms ECMA.Purity.Text.strict_prefix
+#print axioms ECMA.Purity.Text.clean_of_isolated
+#print axioms ECMA.Purity.Text.applies_iff
+#print axioms ECMA.Purity.Text.always_iff
+#print axioms Source.TypeLevel.Property.read_iff
+#print axioms Source.TypeLevel.Mapping.retained
+#print axioms Source.TypeLevel.Mapping.made_readonly
+#print axioms Source.TypeLevel.Mapping.made_mutable
+#print axioms Source.TypeLevel.Mapping.optional_read
+#print axioms Source.TypeLevel.Mapping.required_read
+#print axioms Source.TypeLevel.Mapping.shared_all
+#print axioms Source.TypeLevel.Mapping.Mapper.one_iff
+#print axioms Source.TypeLevel.Mapping.Mapper.members_iff
+#print axioms Source.TypeLevel.Mapping.Mapper.keys
+#print axioms Source.TypeLevel.Mapping.Mapper.distributes
+#print axioms Source.TypeLevel.Mapping.Mapper.never
+#print axioms Source.TypeLevel.Mapping.Mapper.concrete_keys
+#print axioms JSNumber.exact_length
+#print axioms ECMA.Eval.Symbolic.length_eq
+#print axioms ECMA.Eval.Symbolic.length_eq_rev
+#print axioms Source.TypeLevel.negative_no_inherited
+#print axioms Source.TypeLevel.lookup_scoped
+#print axioms Source.TypeLevel.ObjectPattern.accepts_iff
+#print axioms Source.TypeLevel.ObjectPattern.candidate_iff
+#print axioms Source.TypeLevel.ObjectPattern.inferred_iff
+#print axioms Source.TypeLevel.ObjectPattern.no_candidate
+#print axioms Source.TypeLevel.ObjectPattern.lookup_bindings
+#print axioms Source.TypeLevel.object_scope
+#print axioms Source.TypeLevel.object_fallback
+#print axioms Source.TypeLevel.object_unsupported
 
 def atomName : Atom → String
   | .str => "string"

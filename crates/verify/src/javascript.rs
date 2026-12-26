@@ -15,6 +15,7 @@ pub(crate) enum Runtime {
     Off,
     Ecma,
     Pure,
+    PureText,
 }
 
 impl Runtime {
@@ -26,6 +27,7 @@ impl Runtime {
         match flag.to_str()? {
             "--require-ecma" => Some(Self::Ecma),
             "--pure" => Some(Self::Pure),
+            "--pure-text" => Some(Self::PureText),
             _ => None,
         }
     }

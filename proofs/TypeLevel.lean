@@ -7,7 +7,7 @@ namespace Source.TypeLevel
    decoder. A private token above the Unicode range keeps template
    substitutions separate from ordinary quoted types and parentheses.
    Angle brackets and a following '=' are separate type punctuation
-   even across whitespace. Nested templates and braces are excluded. -/
+   even across whitespace. Nested templates and braces in substitutions are excluded. -/
 namespace Reader
 
 def marker := 0x110000
@@ -32,10 +32,10 @@ private def chunk (inHole : Bool) (state : LexState) (acc : List Nat) :
     | .block star =>
       chunk inHole (if star && n == 47 then .code else .block (n == 42)) (n::acc) rest
     | .code =>
-      if n == 96 || n == 125 then
+      if n == 96 || (inHole && n == 125) then
         _root_.guard ((inHole && n == 125) || (!inHole && n == 96))
         return (← Source.scan .code [] [] acc.reverse,some rest)
-      _root_.guard (n != 123)
+      _root_.guard (!inHole || n != 123)
       if n == 34 || n == 39 then return ← chunk inHole (.quote n false) (n::acc) rest
       if n == 47 then
         match rest with
@@ -204,7 +204,78 @@ def tupleInference (readonly : Bool) (ts : Items) : Option Pattern := do
     _root_.guard (!p.fields.contains (some x))
   return .tuple p
 
+def unwrap : Items → Option Items
+  | [.group 91 inside] => do
+    let [one] ← parts 44 inside | none
+    _root_.guard (!one.isEmpty)
+    return one
+  | _ => none
+
+def substitutions (sub : Items → Option Code) : Items → Option (List (Code × Text))
+  | [] => some []
+  | .punct sep :: .group 40 inner :: .quoted last :: rest => do
+    _root_.guard (sep == marker)
+    return (← sub inner,← decode last) :: (← substitutions sub rest)
+  | _ => none
+
+def propertyName : Item → Option Text
+  | .quoted raw => decode raw
+  | .word w => do
+    _root_.guard (!w.isEmpty && !numberHead w && w.all (fun c => c < 128 && wordUnit c))
+    return w.flatMap codeUnits
+  | _ => none
+
+def property (sub : Items → Option Code) (ts : Items) : Option PropertyExpr := do
+  let (readonly,core) := match ts with
+    | _ :: .punct 58 :: _ | _ :: .punct 63 :: .punct 58 :: _ => (false,ts)
+    | .word word :: rest => if word == letters "readonly" then (true,rest) else (false,ts)
+    | _ => (false,ts)
+  let key :: after := core | none
+  let (optional,rhs) ← match after with
+    | .punct 58 :: value => some (false,value)
+    | .punct 63 :: .punct 58 :: value => some (true,value)
+    | _ => none
+  return ⟨← propertyName key,readonly,optional,← sub rhs⟩
+
+def memberChunks (ts : Items) : Option (List Items) := do
+  let sections ← separate (fun item => item.atCode 44 || item.atCode 59) 0 [] [] ts
+  let chunks := match sections.reverse with
+    | [] :: rest => rest.reverse
+    | _ => sections
+  return chunks
+
+def objectType (sub : Items → Option Code) (ts : Items) : Option Code := do
+  let props ← (← memberChunks ts).mapM (property sub)
+  _root_.guard (!props.isEmpty && decide (props.map PropertyExpr.key).Nodup)
+  return .record props
+
+def simpleSlot : Items → Option Slot
+  | [.quoted raw] => return [.str (← decode raw)]
+  | [.word word] => do
+    if numberHead word then return ← slot (← (← numeric false word).eval [])
+    slot (← primitive word)
+  | [.punct 45,.word word] => do slot (← (← numeric true word).eval [])
+  | _ => none
+
+def fieldPattern (ts : Items) : Option FieldPattern := do
+  let core := match ts with
+    | _ :: .punct 58 :: _ => ts
+    | .word w :: rest => if w == letters "readonly" then rest else ts
+    | _ => ts
+  let name :: .punct 58 :: rhs := core | none
+  let key ← propertyName name
+  if let some x := binder rhs then return ⟨key,some x,[]⟩
+  let fields ← (← parts 124 rhs).mapM simpleSlot
+  return ⟨key,none,fields.flatten⟩
+
+def objectInference (ts : Items) : Option Pattern := do
+  let fields ← (← memberChunks ts).mapM fieldPattern
+  let pattern := ObjectPattern.mk fields
+  _root_.guard (!pattern.names.isEmpty && decide (fields.map FieldPattern.key).Nodup)
+  return .record pattern
+
 def inference : Items → Option Pattern
+  | [.group 123 members] => objectInference members
   | [.group 91 fields] => tupleInference false fields
   | [.word w,.group 91 fields] => do
     _root_.guard (w == letters "readonly")
@@ -222,32 +293,68 @@ def inference : Items → Option Pattern
     return .elements (w == letters "ReadonlyArray") (← binder (← angles args))
   | _ => none
 
-def unwrap : Items → Option Items
-  | [.group 91 inside] => do
-    let [one] ← parts 44 inside | none
-    _root_.guard (!one.isEmpty)
-    return one
+def change (matchesToken : Item → Bool) : Items → Mapping.Change × Items
+  | .punct 43 :: op :: tail => if matchesToken op then (.add,tail) else (.keep,[])
+  | .punct 45 :: op :: tail => if matchesToken op then (.remove,tail) else (.keep,[])
+  | op :: tail => if matchesToken op then (.add,tail) else (.keep,op::tail)
+  | [] => (.keep,[])
+
+-- A generic alias can reduce to keyof a naked type parameter. Only
+-- direct syntactic parameters and closed key sources are admitted.
+def closedUnder (locals : List Name) : Nat → Items → Bool
+  | 0,_ => false
+  | fuel+1,ts => ts.all fun item =>
+    match item with
+    | .word w => !locals.contains w
+    | .group _ inside => closedUnder locals fuel inside
+    | _ => true
+
+def literalKey : Items → Option Text
+  | [.quoted raw] => decode raw
   | _ => none
 
-def substitutions (sub : Items → Option Code) : Items → Option (List (Code × Text))
-  | [] => some []
-  | .punct sep :: .group 40 inner :: .quoted last :: rest => do
-    _root_.guard (sep == marker)
-    return (← sub inner,← decode last) :: (← substitutions sub rest)
-  | _ => none
+def mapDomain (locals : List Name) (sub : Items → Option Code) (binder : Name)
+    (ts : Items) : Option Mapping.Domain := do
+  if let .word op :: input := ts then
+    if op == letters "keyof" then
+      let source ← sub input
+      if let some name := source.naked then
+        _root_.guard (binder != name)
+        return .parameter name
+      _root_.guard (closedUnder (binder :: locals) 64 input)
+      return .closed source
+  return .literals (← (← parts 124 ts).mapM literalKey)
+
+def mapped (locals : List Name) (parse : List Name → Items → Option Code) (ts : Items) :
+    Option Code := do
+  let (readonly,rest) := change (Item.named "readonly") ts
+  let .group 91 (.word binder :: .word op :: keys) :: tail := rest | none
+  _root_.guard (identifier binder && op == letters "in" && !locals.contains binder)
+  let (optional,after) := change (Item.atCode 63) tail
+  let .punct 58 :: body := after | none
+  let value := if body.getLast?.any (Item.atCode 59) then body.dropLast else body
+  let domain ← mapDomain locals (parse locals) binder keys
+  let code ← parse (binder :: locals) value
+  return (Mapping.Mapper.mk ⟨readonly,optional⟩ binder code).code domain
 
 def ordinary (table : Table) (locals : List Name) (sub : Items → Option Code)
     (ts : Items) : Option Code := do
+  if let .word op :: tail := ts then
+    if op == letters "keyof" then return .keys (← sub tail)
   let (readonly,core) := match ts with
     | .word k :: rest => if k == letters "readonly" then (true,rest) else (false,ts)
     | _ => (false,ts)
-  if let .group 91 [] :: rev := core.reverse then
-    if !rev.isEmpty then return .array readonly (← sub rev.reverse)
+  if let .group 91 inner :: rev := core.reverse then
+    if !rev.isEmpty then
+      if inner.isEmpty then return .array readonly (← sub rev.reverse)
+      _root_.guard (!readonly)
+      return .access (← sub rev.reverse) (← sub inner)
   if let [.group 91 fields] := core then
     if fields.isEmpty then return .tuple readonly []
     return .tuple readonly (← (← parts 44 fields).mapM sub)
   _root_.guard (!readonly)
   match ts with
+  | [.group 123 fields] => objectType sub fields
   | [.group 40 (.quoted initial :: .punct 0x110000 :: rest)] =>
     return .template (← decode initial) (← substitutions sub (.punct marker :: rest))
   | [.group 40 inner] => sub inner
@@ -287,6 +394,8 @@ def expression (table : Table) : Nat → List Name → Items → Option Code
       return .conditional blocked x test yes no
     let ps ← parts 124 ts
     if ps.length > 1 then return .union (← ps.mapM sub)
+    if let [.group 123 fields] := ts then
+      if let some code := mapped locals (expression table fuel) fields then return code
     ordinary table locals sub ts
 
 end Reader

@@ -12,6 +12,7 @@ export RUST_TEST_THREADS=1 LEAN_NUM_THREADS=1
 target/release/ts-verify --harness --syntax
 target/release/ts-verify --harness --type-level --jobs 1 --json > target/verify-types.json
 target/release/ts-verify --harness --pure --jobs 1 --json > target/verify-pure.json
+target/release/ts-verify --harness --pure-text --jobs 1 --json > target/verify-pure-text.json
 target/release/ts-verify --harness --types --json > target/verify-types.json
 target/release/ts-verify --harness --case valid --case invalid --case state/errors
 target/release/ts-verify --harness --jobs 1 --json > target/verify-run.json
@@ -33,6 +34,8 @@ target/release/ts-verify --harness --node --case for-await --strict --json > tar
 [`--harness --type-level`](../Types.ja.md) は出力 JS を使わない仕様だけを選択します。`--types` は両コンパイラでの検査までで停止するため、証明の件数には加えません。変性注釈の違反が TS2636 で報告された場合は `variance-rejected` として区別します。型エイリアスの `type_instances` は、反復を除いた各仕様の型引数の組み合わせ数です。集計値はハーネスの `coverage.type_instances`、バッチの `type_instances` にあります。ジェネリック関数の全称証明と変性の証明には有限の組み合わせ数を付けません。
 
 `--harness --pure` は外部状態に依存しないことを証明するケースを選びます。`coverage.evidence` の `pure-js` は、外部へのアクセスがないことを証明したケース数です。仕様に反例のある純粋関数も含むため、仕様の判定は `proved`、`refuted`、`unknown` を確認してください。
+
+`--harness --pure-text` は型条件を満たす文字列に対する `.length` を含むケースを選びます。証拠の名前は `pure-text-js` です。[長さの例](../pureText/length.ts)は仕様を満たしますが、空文字列では `+0` と `-0` の両方が許されるため、一意性の集計では `ambiguous` です。
 
 非厳格な `with` の `.js` は `--types` で `script-parsed` と記録します。所要時間も `rust_script_parse` と `reference_script_parse` に分け、型検査の時間から除きます。
 

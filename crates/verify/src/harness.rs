@@ -625,6 +625,16 @@ fn registry(stage: Stage) -> Vec<Case> {
         ("variance/methodsBroken", Feature::Variance, Goal::Functions { count: 5, violations: &[(1, "BadField: counterexample for out T, substitution string -> string | number violates assignability"), (2, "BadResult: counterexample for in T, substitution string | number -> string violates assignability"), (3, "BadMixed: counterexample for out Value, substitution string -> string | number violates assignability"), (4, "BadCallback: counterexample for in T, substitution string | number -> string violates assignability")] }),
         ("types/tupleInference", Feature::TypeLevel, Goal::Functions { count: 16, violations: &[] }),
         ("types/tupleInferenceFault", Feature::TypeLevel, Goal::Functions { count: 4, violations: &[(0, "check_readonly: inferred \"blocked\", expected 1, \"blocked\" is not assignable to 1"), (2, "check_mismatch: inferred [2, 3], expected readonly [2, 3], readonly [2, 3] is not assignable to [2, 3]"), (3, "Take<\"y\">: inferred \"y\", expected never, \"y\" is not assignable to never")] }),
+        ("generics/choose", Feature::GenericPair, Goal::Functions { count: 5, violations: &[] }),
+        ("generics/chooseFault", Feature::GenericPair, Goal::Functions { count: 4, violations: &[(0, "swapped: counterexample (\"a\", \"b\"), type parameters = (singleton(\"a\"), singleton(\"b\")), returned \"b\", outside the declared result type"), (1, "lost: counterexample (undefined, \"\"), type parameters = (never, singleton(\"\")), returned \"\", outside the declared result type"), (2, "overlap: counterexample (0n, -1n), type parameters = (singleton(0n), singleton(-1n)), returned 0n, outside the declared result type")] }),
+        ("generics/pairType", Feature::GenericPairType, Goal::Functions { count: 2, violations: &[] }),
+        ("generics/pairTypeFault", Feature::GenericPairType, Goal::Functions { count: 2, violations: &[(1, "second: counterexample (\"a\", \"b\"), type parameters = (singleton(\"a\"), singleton(\"b\")), returned \"b\", outside the declared result type")] }),
+        ("types/records", Feature::TypeLevel, Goal::Functions { count: 12, violations: &[] }),
+        ("types/recordsFault", Feature::TypeLevel, Goal::Functions { count: 4, violations: &[(0, "check_common: inferred \"id\", expected \"id\" | \"left\", \"left\" is not assignable to \"id\""), (2, "check_extra: inferred { readonly \"id\": 1; \"left\": \"a\" }, expected { \"id\": number }, { \"id\": number } is not assignable to { readonly \"id\": 1; \"left\": \"a\" }"), (3, "Field<\"retries\">: inferred 0 | 1, expected 0, 1 is not assignable to 0")] }),
+        ("types/mapped", Feature::TypeLevel, Goal::Functions { count: 11, violations: &[] }),
+        ("types/mappedFault", Feature::TypeLevel, Goal::Functions { count: 4, violations: &[(0, "check_optional: inferred { \"id\"?: 1 }, expected { \"id\": 1 | undefined }, { \"id\"?: 1 } is not assignable to { \"id\": 1 | undefined }"), (2, "check_union: inferred \"kind\" | \"left\" | \"right\", expected \"kind\", \"left\" is not assignable to \"kind\""), (3, "Flag<\"b\">: inferred { \"a\": false; \"b\": true }, expected { \"a\": false; \"b\": false }, { \"a\": false; \"b\": true } is not assignable to { \"a\": false; \"b\": false }")] }),
+        ("types/objectInference", Feature::TypeLevel, Goal::Functions { count: 14, violations: &[] }),
+        ("types/objectInferenceFault", Feature::TypeLevel, Goal::Functions { count: 4, violations: &[(0, "check_locked: inferred \"missing\", expected 1, \"missing\" is not assignable to 1"), (2, "check_repeat: inferred 1 | 2, expected 1, 2 is not assignable to 1"), (3, "Unbox<\"y\">: inferred \"y\", expected never, \"y\" is not assignable to never")] }),
         ("arrays/arrayRead", Feature::ArrayRead, Goal::Proved),
         ("arrays/arrayLast", Feature::ArrayRead, Goal::Proved),
         ("arrays/arrayLength", Feature::ArrayRead, Goal::Proved),
@@ -695,6 +705,7 @@ fn registry(stage: Stage) -> Vec<Case> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Filter {
     Pure,
+    PureText,
     TypeLevel,
 }
 
@@ -702,9 +713,12 @@ impl Filter {
     fn includes(self, case: &Case) -> bool {
         match self {
             Self::TypeLevel => matches!(case.suite, Suite::Operation(f, _) if f.type_only()),
+            Self::PureText => {
+                matches!(case.suite, Suite::Contract(..)) && catalog::pure_text(&case.id)
+            }
             Self::Pure => match case.suite {
                 Suite::Contract(..) => catalog::pure(&case.id),
-                Suite::Project(goal) => goal.name == "main",
+                Suite::Project(goal) => catalog::pure_project(goal.name),
                 _ => false,
             },
         }
@@ -748,6 +762,10 @@ impl Options {
             match args {
                 [flag, rest @ ..] if flag == "--type-level" && filter.is_none() => {
                     filter = Some(Filter::TypeLevel);
+                    args = rest;
+                }
+                [flag, rest @ ..] if flag == "--pure-text" && filter.is_none() => {
+                    filter = Some(Filter::PureText);
                     args = rest;
                 }
                 [flag, rest @ ..] if flag == "--pure" && filter.is_none() => {

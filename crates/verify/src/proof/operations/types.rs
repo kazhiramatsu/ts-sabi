@@ -50,7 +50,7 @@ pub(super) fn aliases(a: &NodeArena, items: &[NodeId]) -> Result<Vec<String>> {
     Ok(names)
 }
 
-pub(super) fn generics(a: &NodeArena, items: &[NodeId]) -> Result<Vec<String>> {
+pub(super) fn generics(a: &NodeArena, items: &[NodeId], arity: usize) -> Result<Vec<String>> {
     let mut names = Vec::with_capacity(items.len());
     for &id in items {
         let f = a
@@ -70,35 +70,38 @@ pub(super) fn generics(a: &NodeArena, items: &[NodeId]) -> Result<Vec<String>> {
             )
             .into());
         }
-        let [ty] = a
-            .node_array(f.type_parameters.ok_or("expected a type parameter")?)
-            .nodes
-        else {
-            return Err("expected a single type parameter".into());
-        };
-        let ty = a
-            .node(*ty)
-            .as_type_parameter()
-            .ok_or("missing type parameter")?;
-        program::ident(a, ty.name)?;
-        let [arg] = a
+        let types = a
+            .node_array(f.type_parameters.ok_or("expected type parameters")?)
+            .nodes;
+        let params = a
             .node_array(f.parameters.ok_or("missing parameters")?)
-            .nodes
-        else {
-            return Err("expected one required generic argument".into());
-        };
-        let arg = a.node(*arg).as_parameter().ok_or("expected a parameter")?;
-        program::ident(a, arg.name)?;
-        if ty.modifiers.is_some()
-            || ty.r#default.is_some()
-            || ty.expression.is_some()
-            || arg.r#type.is_none()
-            || arg.dot_dot_dot_token.is_some()
-            || arg.initializer.is_some()
-            || arg.question_token.is_some()
-            || arg.modifiers.is_some()
-        {
-            return Err(format!("{name}: unsupported generic signature").into());
+            .nodes;
+        if types.len() != arity || params.len() != arity {
+            return Err(
+                format!("{name}: expected {arity} type parameters and {arity} arguments").into(),
+            );
+        }
+        let mut type_names = std::collections::BTreeSet::new();
+        let mut value_names = std::collections::BTreeSet::new();
+        for (&ty, &arg) in types.iter().zip(params) {
+            let ty = a
+                .node(ty)
+                .as_type_parameter()
+                .ok_or("missing type parameter")?;
+            let arg = a.node(arg).as_parameter().ok_or("expected a parameter")?;
+            if !type_names.insert(program::ident(a, ty.name)?)
+                || !value_names.insert(program::ident(a, arg.name)?)
+                || ty.modifiers.is_some()
+                || ty.r#default.is_some()
+                || ty.expression.is_some()
+                || arg.r#type.is_none()
+                || arg.dot_dot_dot_token.is_some()
+                || arg.initializer.is_some()
+                || arg.question_token.is_some()
+                || arg.modifiers.is_some()
+            {
+                return Err(format!("{name}: unsupported generic signature").into());
+            }
         }
         names.push(name.to_owned());
     }
@@ -200,12 +203,15 @@ fn variance_diagnostics(bytes: &[u8]) -> Option<Vec<String>> {
 
 impl Feature {
     pub(crate) fn type_only(self) -> bool {
-        matches!(self, Self::GenericType | Self::TypeLevel | Self::Variance)
+        matches!(
+            self,
+            Self::GenericType | Self::GenericPairType | Self::TypeLevel | Self::Variance
+        )
     }
 
     pub(crate) fn type_contract(source: &str) -> Result<(Self, Vec<String>)> {
         let file = program::parse_checked(source)?;
-        for feature in [Self::GenericType, Self::Variance] {
+        for feature in [Self::GenericType, Self::GenericPairType, Self::Variance] {
             if let Ok(names) = feature.inspect_file(&file) {
                 return Ok((feature, names));
             }

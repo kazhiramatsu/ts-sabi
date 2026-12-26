@@ -196,7 +196,10 @@ impl Feature {
             return super::types::aliases(arena, items);
         }
         if matches!(self, Self::Generic | Self::GenericType) {
-            return super::types::generics(arena, items);
+            return super::types::generics(arena, items, 1);
+        }
+        if matches!(self, Self::GenericPair | Self::GenericPairType) {
+            return super::types::generics(arena, items, 2);
         }
         if self == Self::Overload {
             return super::group::overload_names(arena, items);

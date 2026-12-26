@@ -373,3 +373,21 @@ fn source_only_cases_exclude_execution_proofs() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn string_receiver_checks_require_a_distinct_proof() -> Result<()> {
+    let typed = options(&["--pure-text"])?.select()?;
+    let strict = options(&["--pure"])?.select()?;
+    assert!(typed.iter().any(|c| c.id == "pureText/guarded"));
+    assert!(strict.iter().any(|c| c.id == "project/twiceSum"));
+    assert!(typed.iter().all(|c| !strict.iter().any(|s| c.id == s.id)));
+    for args in [
+        &["--pure-text", "--case", "quoted"][..],
+        &["--pure-text", "--pure"],
+        &["--pure-text", "--node"],
+        &["--pure-text", "--type-level"],
+    ] {
+        assert!(options(args).and_then(|o| o.select()).is_err(), "{args:?}");
+    }
+    Ok(())
+}

@@ -200,3 +200,50 @@ fn pure_rejects_ambient_access_even_in_a_contract() -> Result<()> {
     assert!(!cert.exists() && !js.exists());
     Ok(())
 }
+
+#[test]
+fn typed_text_requires_emission_and_is_separate_from_strict_isolation() -> Result<()> {
+    for args in [
+        vec!["--pure-text", "f.ts"],
+        vec!["--project", "--pure-text", "f.ts"],
+        vec!["--pure-text", "--emit-js", "f.mjs", "f.ts"],
+    ] {
+        let args = args.into_iter().map(OsString::from).collect::<Vec<_>>();
+        let (_, request, inputs) = Request::parse(&args)?;
+        assert_eq!(request.runtime, javascript::Runtime::PureText);
+        assert_ne!(request.target, Target::Off);
+        assert_eq!(inputs, ["f.ts"]);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Lean and the release tsc-rs CLI"]
+fn a_length_property_needs_a_primitive_string_on_all_typed_paths() -> Result<()> {
+    use javascript::Runtime::{Pure, PureText};
+    let temp = tempfile::tempdir()?;
+    let cert = temp.path().join("failed.lean");
+    let js = temp.path().join("failed.mjs");
+    for (name, runtime) in [
+        ("pureText/length", Pure),
+        ("pureText/unsafeGuard", PureText),
+        ("pureText/unsupportedGetter", PureText),
+        ("quoted", PureText),
+        ("unique", PureText),
+    ] {
+        let request = Request {
+            target: Target::Save(&js),
+            runtime,
+        };
+        let result = verify_module(
+            &ROOT.join(format!("proofs/{name}.ts")),
+            Some(&cert),
+            None,
+            Mode::Source,
+            request,
+        );
+        assert!(result.is_err(), "{name} should be unsupported");
+        assert!(!cert.exists() && !js.exists());
+    }
+    Ok(())
+}

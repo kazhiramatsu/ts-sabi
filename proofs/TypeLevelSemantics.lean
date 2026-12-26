@@ -196,7 +196,7 @@ def compatibleLength (p : TuplePattern) (n : Nat) : Bool :=
   if p.rest.openEnded then p.fields.length ≤ n else p.fields.length == n
 
 def inspect (p : TuplePattern) : Part → Option Slice
-  | .scalar _ => none
+  | .scalar _ | .record _ => none
   | .array r elems => do
     _root_.guard (compatible r p.readonly && p.rest.openEnded && p.fields.isEmpty)
     return ⟨[],.array false elems⟩
@@ -317,7 +317,7 @@ def Code.tuple (readonly : Bool) (xs : List Code) : Code where
 def Part.elements (readonly : Bool) : Part → Option Slot
   | .array r elements => if compatible r readonly then some elements else none
   | .tuple r fields => if compatible r readonly then some fields.flatten else none
-  | .scalar _ => none
+  | .scalar _ | .record _ => none
 
 -- A non-distributed never supplies no inference candidate. By contrast
 -- a concrete empty tuple supplies the empty element union.
@@ -371,14 +371,67 @@ theorem inferred_member {r : Bool} {input out : Ty} (nonempty : input ≠ [])
    A positive ordinary inclusion already suffices. -/
 def Part.canSplit : Part → Bool
   | .tuple _ slots => slots.any fun s => s.length > 1
+  | .record fields => fields.any fun f => f.read.length > 1
   | _ => false
 
 def Part.isTuple : Part → Bool
   | .tuple _ _ => true
   | _ => false
 
+def Part.isRecord : Part → Bool
+  | .record _ => true
+  | _ => false
+
+def Part.isSequence : Part → Bool
+  | .array _ _ | .tuple _ _ => true
+  | _ => false
+
+def Part.hasPrototype : Part → Bool
+  | .record _ | .scalar .null | .scalar .undef | .scalar .unknown => false
+  | _ => true
+
+-- Absence of an optional member can trigger TypeScript's weak-type
+-- rule. We deliberately avoid that case: in general object assignment
+-- with missing optional members is not transitive.
+def Part.missingOptional : Part → Part → Bool
+  | .record src,.record dst =>
+    dst.any fun field => field.optional && !(src.any fun f => f.key == field.key)
+  | _,_ => false
+
+-- Closed programs assume the compiler's unaugmented ES library. These
+-- members of Object can satisfy an undeclared property requirement.
+-- The differential check verifies this key set against both libraries.
+-- Never decide a negative structural comparison from that omission.
+def objectMembers : List Text :=
+  ["constructor","toString","toLocaleString","valueOf","hasOwnProperty",
+    "isPrototypeOf","propertyIsEnumerable"].map textUnits
+
+def Part.missingInherited : Part → Part → Bool
+  | .record src,.record dst =>
+    dst.any fun property => objectMembers.contains property.key &&
+      !(src.any fun p => p.key == property.key)
+  | _,_ => false
+
+-- Primitives and arrays have standard-library properties, so a failed
+-- comparison against a record could still succeed in the compiler.
+-- Likewise some multi-valued discriminants can split across alternatives.
 def comparable (src dst : Ty) : Bool :=
-  dst.length ≤ 1 || !dst.any Part.isTuple || !src.any Part.canSplit || assignable src dst
+  assignable src dst ||
+    (!(dst.any Part.isRecord && src.any Part.hasPrototype) &&
+      !(src.any Part.isRecord && dst.any Part.isSequence) &&
+      !(src.any fun part => dst.any part.missingOptional) &&
+      !(src.any fun part => dst.any part.missingInherited) &&
+      (dst.length ≤ 1 || !(dst.any Part.isTuple || dst.any Part.isRecord) || !src.any Part.canSplit))
+
+theorem negative_no_inherited {src dst : Ty} (checked : comparable src dst = true)
+    (no : assignable src dst = false) {x y : Part} (left : x ∈ src) (right : y ∈ dst) :
+    x.missingInherited y = false := by
+  cases bad : x.missingInherited y with
+  | false => rfl
+  | true =>
+    have potential : (src.any fun part => dst.any part.missingInherited) = true :=
+      List.any_eq_true.mpr ⟨x,left,List.any_eq_true.mpr ⟨y,right,bad⟩⟩
+    simp [comparable,no,potential] at checked
 
 def comparablePair (a b : Ty) : Bool := comparable a b && comparable b a
 
@@ -388,6 +441,16 @@ def Code.template (initial : Text) (holes : List (Code × Text)) : Code where
       let values ← arg.eval env
       return (← values.mapM spelling,last)
     expandTemplate initial pieces
+
+theorem lookup_scoped (get : Name → Ty) (env : Env) {x : Name} {names : List Name}
+    (mem : x ∈ names) :
+    (names.map (fun y => (y,get y)) ++ env).lookup x = some (get x) := by
+  induction names with
+  | nil => contradiction
+  | cons y ys ih =>
+    by_cases eq : x = y
+    · simp [eq]
+    · simp [List.lookup_cons,beq_eq_false_iff_ne.mpr eq,ih ((List.mem_cons.mp mem).resolve_left eq)]
 
 namespace TuplePattern
 
@@ -400,14 +463,7 @@ def matchTuple (p : TuplePattern) (input : Ty) : Option Env :=
 theorem lookup_bindings {p : TuplePattern} {rows : List Slice} {x : Name}
     (env : Env) (mem : x ∈ p.names) :
     (p.bindings rows ++ env).lookup x = some (p.inferred x rows) := by
-  unfold bindings
-  generalize p.names = names at mem ⊢
-  induction names with
-  | nil => contradiction
-  | cons y ys ih =>
-    by_cases eq : x = y
-    · simp [eq]
-    · simp [List.lookup_cons,beq_eq_false_iff_ne.mpr eq,ih ((List.mem_cons.mp mem).resolve_left eq)]
+  exact lookup_scoped (fun y => p.inferred y rows) env mem
 
 theorem tuple_candidate {p : TuplePattern} {input : Ty} {rows : List Slice}
     {x : Name} {q : Part} (nonempty : input ≠ []) (ok : input.mapM p.inspect = some rows) :
@@ -432,16 +488,109 @@ theorem tuple_candidate {p : TuplePattern} {input : Ty} {rows : List Slice}
 
 end TuplePattern
 
+
+/- Required object pattern fields are covariant. All occurrences of a
+   binder contribute to one inferred union. Each source alternative must
+   satisfy the fixed guards before a blocked conditional can succeed.
+   Scalar inputs with library properties, arrays, inherited members, and
+   optional pattern fields are outside this rule. -/
+
+structure FieldPattern where
+  key : Text
+  binder : Option Name
+  constraint : Slot
+  deriving DecidableEq, Repr
+
+def FieldPattern.expected (f : FieldPattern) : Property :=
+  ⟨f.key,false,false,if f.binder.isSome then [.unknown] else f.constraint⟩
+
+structure ObjectPattern where
+  members : List FieldPattern
+  deriving DecidableEq, Repr
+
+namespace ObjectPattern
+
+def names (p : ObjectPattern) := (p.members.filterMap FieldPattern.binder).eraseDups
+def requirements (p : ObjectPattern) : Fields := p.members.map FieldPattern.expected
+
+def supported (p : ObjectPattern) (input : Ty) : Bool :=
+  !(input.any Part.hasPrototype) &&
+    !(input.any fun part => part.missingInherited (.record p.requirements))
+
+def accepts (p : ObjectPattern) (input : Ty) : Bool :=
+  input.all fun part => part.fits (.record p.requirements)
+
+theorem accepts_iff {p : ObjectPattern} {input : Ty} :
+    p.accepts input = true ↔ ∀ src ∈ input, ∃ fields, src = .record fields ∧
+      ∀ pat ∈ p.members, ∃ field ∈ fields, pat.key = field.key ∧ field.optional = false ∧
+        ∀ a ∈ field.read, ∃ b ∈ pat.expected.read, a.fits b = true := by
+  rw [accepts,List.all_eq_true]
+  apply forall_congr'
+  intro part
+  apply forall_congr'
+  intro _
+  cases part <;> simp [Part.fits,recordsFit_iff,requirements,FieldPattern.expected,compatible,and_assoc]
+
+def selected (p : ObjectPattern) (x : Name) (field : Property) : Bool :=
+  !field.optional && p.members.any fun pat => pat.key == field.key && pat.binder == some x
+
+def candidates (p : ObjectPattern) (x : Name) : Part → Slot
+  | .record fields => (fields.filter (p.selected x)).flatMap Property.values
+  | _ => []
+
+theorem candidate_iff {p : ObjectPattern} {x : Name} {a : Atom} {part : Part} :
+    a ∈ p.candidates x part ↔
+      ∃ fields, part = .record fields ∧ ∃ field ∈ fields, field.optional = false ∧
+        (∃ pat ∈ p.members, pat.key = field.key ∧ pat.binder = some x) ∧ a ∈ field.values := by
+  cases part <;> simp [candidates,selected,and_assoc]
+
+def inferred (p : ObjectPattern) (x : Name) (input : Ty) : Ty :=
+  if input.isEmpty then [.scalar .unknown]
+  else normalize ((input.flatMap (p.candidates x)).map Part.scalar)
+
+theorem inferred_iff {p : ObjectPattern} {input : Ty} {x : Name} {q : Part}
+    (nonempty : input ≠ []) :
+    Admits (p.inferred x input) q ↔ ∃ fields, .record fields ∈ input ∧
+      ∃ field ∈ fields, field.optional = false ∧
+        (∃ pat ∈ p.members, pat.key = field.key ∧ pat.binder = some x) ∧
+        ∃ a ∈ field.values, q.fits (.scalar a) = true := by
+  simp only [inferred,List.isEmpty_iff,nonempty,ite_false]
+  rw [normalize_exact _ q]
+  constructor
+  · rintro ⟨_,inside,fit⟩
+    obtain ⟨a,listed,rfl⟩ := List.mem_map.mp inside
+    obtain ⟨part,mem,value⟩ := List.mem_flatMap.mp listed
+    obtain ⟨fields,rfl,f,found,required,selected,here⟩ := candidate_iff.mp value
+    exact ⟨fields,mem,f,found,required,selected,a,here,fit⟩
+  · rintro ⟨fields,mem,f,found,required,selected,a,here,fit⟩
+    have value := candidate_iff (p := p) (part := .record fields) (x := x) (a := a) |>.mpr
+      ⟨fields,rfl,f,found,required,selected,here⟩
+    exact ⟨_,List.mem_map_of_mem (List.mem_flatMap.mpr ⟨_,mem,value⟩),fit⟩
+
+theorem no_candidate (p : ObjectPattern) (x : Name) : p.inferred x [] = [.scalar .unknown] := rfl
+
+def bindings (p : ObjectPattern) (input : Ty) : Env :=
+  p.names.map fun x => (x,p.inferred x input)
+
+theorem lookup_bindings {p : ObjectPattern} {input : Ty} {x : Name}
+    (env : Env) (mem : x ∈ p.names) :
+    (p.bindings input ++ env).lookup x = some (p.inferred x input) := by
+  exact lookup_scoped (fun y => p.inferred y input) env mem
+
+end ObjectPattern
+
 inductive Pattern where
   | ordinary (rhs : Code)
   | elements (readonly : Bool) (binder : Name)
   | whole (binder : Name)
   | template (before after : Text) (binder : Name)
   | tuple (p : TuplePattern)
+  | record (p : ObjectPattern)
 
 def Pattern.binders : Pattern → List Name
   | .ordinary _ => []
   | .tuple p => p.names
+  | .record p => p.names
   | .elements _ x | .whole x | .template _ _ x => [x]
 
 def Pattern.choose (env : Env) (input : Ty) (yes no : Code) : Pattern → Option Ty
@@ -454,6 +603,9 @@ def Pattern.choose (env : Env) (input : Ty) (yes no : Code) : Pattern → Option
     | none => no.eval env
     | some value => yes.eval ((binder,value) :: env)
   | .whole binder => yes.eval ((binder,input) :: env)
+  | .record p => do
+    _root_.guard (p.supported input)
+    if p.accepts input then yes.eval (p.bindings input ++ env) else no.eval env
   | .tuple p =>
     match p.matchTuple input with
     | none => no.eval env
@@ -568,7 +720,7 @@ theorem capture_member {input out : Ty} {before after s : Text}
       cases a <;> try contradiction
       rw [← capture_iff.mp hit]
       exact mem
-    | array | tuple => contradiction
+    | array | tuple | record => contradiction
   · intro mem
     exact ⟨_,mem,capture_iff.mpr rfl⟩
 
@@ -590,6 +742,28 @@ theorem tuple_fallback {env : Env} {p : TuplePattern} {input : Ty} (yes no : Cod
     (failed : input.mapM p.inspect = none) :
     Pattern.choose env input yes no (.tuple p) = no.eval env := by
   simp [Pattern.choose,TuplePattern.matchTuple,failed]
+
+
+theorem object_scope {env : Env} {input : Ty} {x : Name} {p : ObjectPattern}
+    (fallback : Code) (mem : x ∈ p.names) (safe : p.supported input = true)
+    (matched : p.accepts input = true) :
+    Pattern.choose env input (.param x) fallback (.record p) = some (p.inferred x input) := by
+  simp [Pattern.choose,Code.param,_root_.guard,safe,matched,ObjectPattern.lookup_bindings env mem]
+
+theorem object_fallback {env : Env} {input : Ty} {p : ObjectPattern} {bad : Part}
+    (yes no : Code) (safe : p.supported input = true) (mem : bad ∈ input)
+    (failed : bad.fits (.record p.requirements) = false) :
+    Pattern.choose env input yes no (.record p) = no.eval env := by
+  have miss : ¬p.accepts input = true := fun h => by
+    have ok := List.all_eq_true.mp h bad mem
+    rw [failed] at ok
+    contradiction
+  simp [Pattern.choose,_root_.guard,safe,miss]
+
+theorem object_unsupported {env : Env} {input : Ty} {p : ObjectPattern}
+    (yes no : Code) (excluded : p.supported input = false) :
+    Pattern.choose env input yes no (.record p) = none := by
+  simp [Pattern.choose,_root_.guard,excluded,failure]
 
 end Source.TypeLevel
 
@@ -788,6 +962,407 @@ end Source.TypeLevel
 
 namespace Source.TypeLevel
 
+/- Property names are UTF-16 strings. An object union admits only
+   keys common to every alternative. Indexed access collects property
+   values across all combinations of record and key, rejecting a missing
+   property even when other branches can supply it. -/
+
+def fieldNames (fields : Fields) : List Text := fields.map Property.key
+
+def commonKeys (rows : List Fields) : List Text :=
+  ((rows.flatMap fieldNames).filter fun k =>
+    rows.all fun fields => (fieldNames fields).contains k).eraseDups
+
+theorem commonKeys_iff {rows : List Fields} {k : Text} (nonempty : rows ≠ []) :
+    k ∈ commonKeys rows ↔ ∀ fields ∈ rows, ∃ prop ∈ fields, prop.key = k := by
+  simp only [commonKeys,List.mem_eraseDups,List.mem_filter,List.mem_flatMap,List.all_eq_true,
+    List.contains_iff_mem,fieldNames,List.mem_map]
+  refine ⟨fun h => h.2, fun h => ⟨?_,h⟩⟩
+  obtain ⟨x,mem⟩ := List.exists_mem_of_ne_nil rows nonempty
+  exact ⟨x,mem,h x mem⟩
+
+def asFields : Part → Option Fields
+  | .record fields => some fields
+  | _ => none
+
+def asKey : Part → Option Text
+  | .scalar (.str k) => some k
+  | _ => none
+
+theorem fields_origin {src : Ty} {rows : List Fields} {fields : Fields}
+    (ok : src.mapM asFields = some rows) :
+    fields ∈ rows ↔ .record fields ∈ src := by
+  rw [mapM_values ok]
+  constructor
+  · rintro ⟨part,mem,eq⟩
+    cases part <;> cases eq
+    exact mem
+  · exact fun mem => ⟨_,mem,rfl⟩
+
+theorem key_origin {src : Ty} {keys : List Text} {k : Text}
+    (ok : src.mapM asKey = some keys) :
+    k ∈ keys ↔ .scalar (.str k) ∈ src := by
+  rw [mapM_values ok]
+  constructor
+  · rintro ⟨part,mem,eq⟩
+    cases part with
+    | scalar a => cases a <;> cases eq; exact mem
+    | record | array | tuple => contradiction
+  · exact fun mem => ⟨_,mem,rfl⟩
+
+def keysOf (src : Ty) : Option Ty := do
+  if src.isEmpty then return [.scalar .string,.scalar .number,.scalar .symbol]
+  if src == [.scalar .unknown] then return []
+  return strings (commonKeys (← src.mapM asFields))
+
+theorem keyof_never :
+    keysOf [] = some [.scalar .string,.scalar .number,.scalar .symbol] := rfl
+
+theorem keyof_unknown : keysOf [.scalar .unknown] = some [] := rfl
+
+theorem keyof_exact {src out : Ty} {k : Text} (nonempty : src ≠ [])
+    (ordinary : src ≠ [.scalar .unknown]) (ok : keysOf src = some out) :
+    Admits out (.scalar (.str k)) ↔
+      ∀ fields, .record fields ∈ src → ∃ prop ∈ fields, prop.key = k := by
+  simp only [keysOf,List.isEmpty_iff,nonempty,beq_iff_eq,ordinary,ite_false] at ok
+  obtain ⟨rows,done,eq⟩ := Option.bind_eq_some_iff.mp ok
+  cases eq
+  obtain ⟨part,mem⟩ := List.exists_mem_of_ne_nil src nonempty
+  obtain ⟨row,inside,_⟩ := mapM_inputs done mem
+  rw [strings_iff,commonKeys_iff (List.ne_nil_of_mem inside)]
+  simp only [fields_origin done]
+
+def fieldValues (fields : Fields) (k : Text) : Option Slot :=
+  if (fieldNames fields).contains k then
+    some ((fields.filter fun prop => prop.key == k).flatMap Property.read)
+  else none
+
+theorem field_present {fields : Fields} {k : Text} :
+    (fieldValues fields k).isSome = true ↔ ∃ prop ∈ fields, prop.key = k := by
+  simp [fieldValues,fieldNames]
+
+theorem field_member {fields : Fields} {k : Text} {values : Slot} {a : Atom}
+    (ok : fieldValues fields k = some values) :
+    a ∈ values ↔ ∃ prop ∈ fields, prop.key = k ∧ a ∈ prop.read := by
+  unfold fieldValues at ok
+  split at ok
+  · cases ok
+    simp [and_assoc]
+  · contradiction
+
+def selection (rows : List Fields) (keys : List Text) : List (Fields × Text) :=
+  rows.flatMap fun fields => keys.map (fields,·)
+
+theorem selection_iff {rows : List Fields} {keys : List Text} {fields : Fields} {k : Text} :
+    (fields,k) ∈ selection rows keys ↔ fields ∈ rows ∧ k ∈ keys := by
+  simp [selection]
+
+def indexed (src ks : Ty) : Option Ty := do
+  if src.isEmpty || ks.isEmpty then return []
+  let rows ← src.mapM asFields
+  let keys ← ks.mapM asKey
+  let slots ← (selection rows keys).mapM (fun pair => fieldValues pair.1 pair.2)
+  return normalize (slots.flatten.map Part.scalar)
+
+theorem index_never (src : Ty) : indexed src [] = some [] := by simp [indexed]
+theorem never_index (ks : Ty) : indexed [] ks = some [] := by simp [indexed]
+
+theorem indexed_exact {src ks out : Ty} {q : Part} (ok : indexed src ks = some out) :
+    Admits out q ↔ ∃ fields, .record fields ∈ src ∧ ∃ k, .scalar (.str k) ∈ ks ∧
+      ∃ prop ∈ fields, prop.key = k ∧ ∃ a ∈ prop.read, q.fits (.scalar a) = true := by
+  by_cases empty : src = [] ∨ ks = []
+  · rcases empty with rfl | rfl <;> simp [index_never,never_index] at ok <;> simp [Admits,ok]
+  simp only [indexed,Bool.or_eq_true,List.isEmpty_iff,empty,ite_false] at ok
+  obtain ⟨rows,records,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨keys,names,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨slots,values,eq⟩ := Option.bind_eq_some_iff.mp ok
+  cases eq
+  rw [normalize_exact _ q]
+  constructor
+  · rintro ⟨_,inside,fit⟩
+    obtain ⟨a,listed,rfl⟩ := List.mem_map.mp inside
+    obtain ⟨slot,found,mem⟩ := List.mem_flatten.mp listed
+    obtain ⟨⟨fields,k⟩,selected,load⟩ := (mapM_values values _).mp found
+    obtain ⟨row,key⟩ := selection_iff.mp selected
+    obtain ⟨prop,here,matchKey,memberOf⟩ := (field_member load).mp mem
+    exact ⟨fields,(fields_origin records).mp row,k,(key_origin names).mp key,
+      prop,here,matchKey,a,memberOf,fit⟩
+  · rintro ⟨fields,inside,k,listed,prop,found,matchKey,a,mem,fit⟩
+    have pair := selection_iff.mpr ⟨(fields_origin records).mpr inside,(key_origin names).mpr listed⟩
+    obtain ⟨slot,here,load⟩ := mapM_inputs values pair
+    have chosen := field_member (a := a) load |>.mpr ⟨prop,found,matchKey,mem⟩
+    exact ⟨_,List.mem_map_of_mem (List.mem_flatten.mpr ⟨slot,here,chosen⟩),fit⟩
+
+structure PropertyExpr where
+  key : Text
+  readonly : Bool
+  optional : Bool
+  body : Code
+
+def PropertyExpr.eval (env : Env) (p : PropertyExpr) : Option Property := do
+  return ⟨p.key,p.readonly,p.optional,← slot (← p.body.eval env)⟩
+
+def Code.record (properties : List PropertyExpr) : Code where
+  eval env := do
+    return [.record (← properties.mapM (PropertyExpr.eval env))]
+
+def Code.keys (x : Code) : Code where
+  eval env := do keysOf (← x.eval env)
+
+def Code.access (x keys : Code) : Code where
+  eval env := do indexed (← x.eval env) (← keys.eval env)
+
+
+theorem indexed_present {src ks out : Ty} {fields : Fields} {k : Text}
+    (ok : indexed src ks = some out) (row : .record fields ∈ src)
+    (key : .scalar (.str k) ∈ ks) : ∃ prop ∈ fields, prop.key = k := by
+  have nonempty := List.ne_nil_of_mem row
+  have nonemptyKeys := List.ne_nil_of_mem key
+  simp only [indexed,Bool.or_eq_true,List.isEmpty_iff,nonempty,nonemptyKeys,
+    or_self,ite_false] at ok
+  obtain ⟨rows,records,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨keys,names,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨slots,values,_⟩ := Option.bind_eq_some_iff.mp ok
+  have pair := selection_iff.mpr ⟨(fields_origin records).mpr row,(key_origin names).mpr key⟩
+  obtain ⟨_,_,load⟩ := mapM_inputs values pair
+  exact field_present.mp (Option.isSome_iff_exists.mpr ⟨_,load⟩)
+
+theorem strings_mem {names : List Text} {k : Text} :
+    .scalar (.str k) ∈ strings names ↔ k ∈ names := by
+  constructor
+  · intro h
+    obtain ⟨v,mem,eq⟩ := List.mem_map.mp (normalized_member h)
+    cases eq
+    exact mem
+  · intro mem
+    have noTop : .scalar .unknown ∉ names.map (fun s => Part.scalar (.str s)) := by simp
+    simp [strings,normalize,noTop,Part.parent,Atom.parent,mem]
+
+theorem keyof_member {src keys : Ty} {k : Text} (nonempty : src ≠ [])
+    (ordinary : src ≠ [.scalar .unknown]) (ok : keysOf src = some keys) :
+    .scalar (.str k) ∈ keys ↔
+      ∀ fields, .record fields ∈ src → ∃ prop ∈ fields, prop.key = k := by
+  rw [← keyof_exact nonempty ordinary ok]
+  simp only [keysOf,List.isEmpty_iff,nonempty,beq_iff_eq,ordinary,ite_false] at ok
+  obtain ⟨_,_,eq⟩ := Option.bind_eq_some_iff.mp ok
+  cases eq
+  rw [strings_mem,strings_iff]
+
+-- T[keyof T] observes only properties present in every constituent.
+-- Values of a common property may differ among them.
+theorem values_exact {src keys out : Ty} {q : Part}
+    (names : keysOf src = some keys) (ok : indexed src keys = some out) :
+    Admits out q ↔ ∃ fields, .record fields ∈ src ∧ ∃ prop ∈ fields,
+      (∀ other, .record other ∈ src → ∃ field ∈ other, field.key = prop.key) ∧
+      ∃ a ∈ prop.read, q.fits (.scalar a) = true := by
+  rw [indexed_exact ok]
+  have key {fields : Fields} (mem : .record fields ∈ src) (k : Text) :=
+    keyof_member (k := k) (List.ne_nil_of_mem mem) (by rintro rfl; simp at mem) names
+  constructor
+  · rintro ⟨fields,mem,k,selected,prop,inside,rfl,valid⟩
+    exact ⟨fields,mem,prop,inside,(key mem _).mp selected,valid⟩
+  · rintro ⟨fields,mem,prop,inside,shared,valid⟩
+    exact ⟨fields,mem,_,(key mem _).mpr shared,prop,inside,rfl,valid⟩
+
+end Source.TypeLevel
+
+
+namespace Source.TypeLevel
+
+/- Mapped types over keyof a naked parameter act separately on each
+   object alternative. The bound variable takes one string key at a time.
+   A closed source instead maps the intersection of keys once. Reject
+   closed unions when their shared property modifiers disagree. -/
+
+namespace Mapping
+
+inductive Change where
+  | keep | add | remove
+  deriving DecidableEq, Repr
+
+def Change.apply : Change → Bool → Bool
+  | .keep, old => old
+  | .add, _ => true
+  | .remove, _ => false
+
+structure Label where
+  key : Text
+  readonly : Bool
+  optional : Bool
+  deriving DecidableEq, Repr
+
+def label (p : Property) : Label := ⟨p.key,p.readonly,p.optional⟩
+
+structure Rules where
+  readonly : Change
+  optional : Change
+  deriving DecidableEq, Repr
+
+def Rules.transform (rules : Rules) (src : Label) (values : Slot) : Property :=
+  let next := if src.optional && rules.optional == .remove then values.filter (· != .undef)
+    else values
+  ⟨src.key,rules.readonly.apply src.readonly,rules.optional.apply src.optional,next⟩
+
+theorem retained (src : Label) (values : Slot) :
+    (Rules.mk .keep .keep).transform src values =
+      ⟨src.key,src.readonly,src.optional,values⟩ := by
+  simp [Rules.transform,Change.apply]
+
+theorem made_readonly (change : Change) (src : Label) (values : Slot) :
+    ((Rules.mk .add change).transform src values).readonly = true := rfl
+
+theorem made_mutable (change : Change) (src : Label) (values : Slot) :
+    ((Rules.mk .remove change).transform src values).readonly = false := rfl
+
+theorem optional_read (change : Change) (src : Label) (values : Slot) :
+    ((Rules.mk change .add).transform src values).read = values ++ [.undef] := by
+  simp [Property.read,Rules.transform,Change.apply]
+
+theorem required_read (change : Change) (src : Label) (values : Slot) :
+    ((Rules.mk change .remove).transform src values).read =
+      if src.optional then values.filter (· != .undef) else values := by
+  simp [Property.read,Rules.transform,Change.apply]
+
+def pick (k : Text) (fields : Fields) : Option Label :=
+  (fields.find? fun p => p.key == k).map label
+
+def shared (rows : List Fields) (k : Text) : Option Label := do
+  let first :: others ← rows.mapM (pick k) | none
+  _root_.guard (others.all (· == first))
+  return first
+
+theorem shared_all {rows : List Fields} {k : Text} {s : Label}
+    (ok : shared rows k = some s) {fields : Fields} (mem : fields ∈ rows) :
+    s.key = k ∧ ∃ p ∈ fields, label p = s := by
+  obtain ⟨labels,done,eq⟩ := Option.bind_eq_some_iff.mp ok
+  cases labels with
+  | nil => contradiction
+  | cons head tail =>
+    obtain ⟨_,same,eq⟩ := Option.bind_eq_some_iff.mp eq
+    have sameHead : head = s := Option.some.inj eq
+    subst s
+    have all : ∀ v ∈ tail, v = head := by simpa [_root_.guard,failure] using same
+    obtain ⟨v,listed,hit⟩ := mapM_inputs done mem
+    have ident : v = head := (List.mem_cons.mp listed).elim id (all v)
+    subst v
+    obtain ⟨p,found,rfl⟩ := Option.map_eq_some_iff.mp hit
+    exact ⟨eq_of_beq (List.find?_some (p := fun q : Property => q.key == k) found),
+      p,List.mem_of_find?_eq_some found,rfl⟩
+
+structure Mapper where
+  rules : Rules
+  binder : Name
+  value : Code
+
+def Mapper.one (m : Mapper) (env : Env) (item : Label) : Option Property := do
+  let result ← m.value.eval ((m.binder,[.scalar (.str item.key)]) :: env)
+  return m.rules.transform item (← slot result)
+
+def Mapper.members (m : Mapper) (env : Env) (labels : List Label) : Option Fields := do
+  _root_.guard (!labels.isEmpty)
+  labels.mapM (m.one env)
+
+theorem Mapper.one_iff {m : Mapper} {env : Env} {item : Label} {p : Property} :
+    m.one env item = some p ↔ ∃ result values,
+      m.value.eval ((m.binder,[.scalar (.str item.key)]) :: env) = some result ∧
+      slot result = some values ∧ m.rules.transform item values = p := by
+  constructor
+  · intro ok
+    obtain ⟨result,done,ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨values,selected,eq⟩ := Option.bind_eq_some_iff.mp ok
+    exact ⟨result,values,done,selected,Option.some.inj eq⟩
+  · rintro ⟨result,values,done,selected,rfl⟩
+    simp [one,done,selected]
+
+theorem Mapper.members_iff {m : Mapper} {env : Env} {labels : List Label} {fields : Fields}
+    (ok : m.members env labels = some fields) {p : Property} :
+    p ∈ fields ↔ ∃ item ∈ labels, m.one env item = some p := by
+  obtain ⟨_,_,done⟩ := Option.bind_eq_some_iff.mp ok
+  exact mapM_values done p
+
+theorem Mapper.keys {m : Mapper} {env : Env} {labels : List Label} {fields : Fields}
+    (ok : m.members env labels = some fields) : fieldNames fields = labels.map Label.key := by
+  obtain ⟨_,_,done⟩ := Option.bind_eq_some_iff.mp ok
+  refine mapped_eq done _ _ ?_
+  intro item p hit
+  obtain ⟨_,_,_,_,rfl⟩ := Mapper.one_iff.mp hit
+  rfl
+
+def Mapper.branch (m : Mapper) (env : Env) (name : Name) (source : Part) : Option Part := do
+  let fields ← asFields source
+  return .record (← m.members ((name,[source]) :: env) (fields.map label))
+
+def Mapper.homomorphic (m : Mapper) (env : Env) (name : Name) (input : Ty) : Option Ty :=
+  (input.mapM (m.branch env name)).map normalize
+
+theorem Mapper.distributes {m : Mapper} {env : Env} {name : Name} {input out : Ty}
+    (ok : m.homomorphic env name input = some out) (q : Part) :
+    Admits out q ↔ ∃ fields, .record fields ∈ input ∧ ∃ mapped,
+      m.members ((name,[.record fields]) :: env) (fields.map label) = some mapped ∧
+      q.fits (.record mapped) = true := by
+  obtain ⟨parts,done,rfl⟩ := Option.map_eq_some_iff.mp ok
+  rw [normalize_exact _ q]
+  constructor
+  · rintro ⟨part,inside,fit⟩
+    obtain ⟨source,mem,hit⟩ := (mapM_values done _).mp inside
+    obtain ⟨fields,found,hit⟩ := Option.bind_eq_some_iff.mp hit
+    have eq : source = .record fields := by cases source <;> cases found; rfl
+    subst source
+    obtain ⟨mapped,selected,hit⟩ := Option.bind_eq_some_iff.mp hit
+    cases hit
+    exact ⟨fields,mem,mapped,selected,fit⟩
+  · rintro ⟨fields,mem,mapped,selected,fit⟩
+    exact ⟨_,(mapM_values done _).mpr
+      ⟨_,mem,by simp [branch,asFields,selected]⟩,fit⟩
+
+theorem Mapper.never (m : Mapper) (env : Env) (name : Name) :
+    m.homomorphic env name [] = some [] := rfl
+
+def Mapper.concrete (m : Mapper) (env : Env) (input : Ty) : Option Fields := do
+  let rows ← input.mapM asFields
+  let labels ← (commonKeys rows).mapM (shared rows)
+  m.members env labels
+
+theorem Mapper.concrete_keys {m : Mapper} {env : Env} {input : Ty} {fields : Fields}
+    (ok : m.concrete env input = some fields) :
+    ∃ rows, input.mapM asFields = some rows ∧ fieldNames fields = commonKeys rows := by
+  obtain ⟨rows,records,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨labels,sharedFields,done⟩ := Option.bind_eq_some_iff.mp ok
+  have nonempty : labels ≠ [] := by
+    rintro rfl
+    contradiction
+  obtain ⟨s,memberOf⟩ := List.exists_mem_of_ne_nil labels nonempty
+  have notNil : rows ≠ [] := by
+    rintro rfl
+    simp [commonKeys] at sharedFields
+    simp [sharedFields] at nonempty
+  obtain ⟨row,inside⟩ := List.exists_mem_of_ne_nil rows notNil
+  refine ⟨rows,records,?_⟩
+  rw [Mapper.keys done]
+  have eq := mapped_eq sharedFields id Label.key (fun _ _ same => (shared_all same inside).1)
+  simpa using eq
+
+inductive Domain where
+  | parameter (name : Name)
+  | closed (source : Code)
+  | literals (names : List Text)
+
+def Mapper.code (m : Mapper) (domain : Domain) : Code where
+  eval env := do
+    match domain with
+    | .parameter name => m.homomorphic env name (← env.lookup name)
+    | .closed source => return [.record (← m.concrete env (← source.eval env))]
+    | .literals names =>
+      let labels := names.eraseDups.map fun key => Label.mk key false false
+      return [.record (← m.members env labels)]
+
+end Mapping
+
+end Source.TypeLevel
+
+
+namespace Source.TypeLevel
+
 /- Witnesses carry printable source spelling, but counterexample proofs
    additionally exhibit the original types and a rejected constituent. -/
 def hex (n : Nat) := if n < 10 then n + 48 else n + 55
@@ -816,8 +1391,13 @@ def renderUnion (xs : List (List Nat)) : List Nat :=
 
 def renderSlot (xs : Slot) := renderUnion (xs.map Atom.render)
 
+def Property.render (p : Property) : List Nat :=
+  (if p.readonly then letters "readonly " else []) ++ (Atom.str p.key).render ++
+    (if p.optional then [63,58,32] else [58,32]) ++ renderSlot p.values
+
 def Part.render : Part → List Nat
   | .scalar a => a.render
+  | .record fields => [123,32] ++ List.intercalate [59,32] (fields.map Property.render) ++ [32,125]
   | .array readonly s =>
     let atom := renderSlot s
     let inner := if s.length > 1 then [40] ++ atom ++ [41] else atom

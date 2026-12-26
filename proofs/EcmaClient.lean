@@ -214,7 +214,7 @@ private theorem public_call (ok : Verified a) (names : Names p a.ds)
 
 -- For a typed request the contract establishes a source result. Independently
 -- executing the matching JS procedure yields the same value after erasure.
-private theorem exported_answer (h : Matches p text ds) (correct : Source.TypedProgram text)
+theorem exported_answer (h : Matches p text ds) (correct : Source.TypedProgram text)
     (ready : q.Ready ⟨text, ds⟩ k) (visible : Visible p file q)
     (answer : q.answer ⟨text, ds⟩ = some x) :
     ∃ args w, arguments q = some args ∧ value x = some w ∧

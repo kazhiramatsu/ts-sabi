@@ -265,8 +265,10 @@ impl<'a> Reader<'a> {
                 if !valid {
                     return Err("invalid JavaScript intrinsic arity".into());
                 }
-                if op != "sequence" {
-                    self.ambient.get_or_insert(op);
+                if op != "sequence" && (self.ambient.is_none() || self.ambient == Some("length")) {
+                    // A length read cannot hide another intrinsic from
+                    // the more permissive typed string check.
+                    self.ambient = Some(op);
                 }
                 self.out.push_str("(.prim .");
                 self.out.push_str(op);
@@ -323,6 +325,10 @@ mod tests {
         assert_eq!(
             procedure(&format!("{prefix}7 15 1 0 7 0 0 0"))?.1,
             Some("length")
+        );
+        assert_eq!(
+            procedure(&format!("{prefix}7 15 1 0 7 0 7 13 0"))?.1,
+            Some("number")
         );
         assert_eq!(
             procedure(&format!("{prefix}0 1 6 1 103 1 7 13 0"))?.1,
