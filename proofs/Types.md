@@ -109,6 +109,19 @@ For a preceding alias with one closed arrow signature, `Parameters` produces a m
 
 This model assumes the standard library and requires fixed, required parameters with scalar types or unions. It excludes generics on the function, overloads, `this`, optional and rest parameters, and modules that shadow either utility. A parameter that expands to `never` is excluded because `ReturnType` can then produce `any` in strict mode. A return type of `never` is allowed. The proof concerns the declared call signature and makes no claim about a function body.
 
+### Query a literal with `typeof`
+
+```ts
+const row = ["x", -3, true, 9n, null] as const;
+export type check_slot = [typeof row[1], -3];
+export type check_length = [typeof row["length"], 5];
+export type check_items = [typeof row[number], "x" | -3 | true | 9n | null];
+```
+
+The [query model](TypeLevelQuery.lean) preserves literal types for earlier top-level declarations of the form `const x = literal as const;`. A dense array of literals produces a fixed-length readonly tuple. [Examples](types/typeQuery.ts) show that a type alias or type parameter named `x` leaves the value referenced by `typeof x` in scope. The [counterexamples](types/typeQueryFault.ts) cover widening and assignment to a mutable tuple.
+
+The initializer must be a string, boolean, safe decimal integer, BigInt or a single flat tuple. Tuple elements may also be `null`. The reader rejects holes, spreads, computed initializers, forward references and qualified queries. The claim concerns the inferred type. Runtime freezing and the behavior of JavaScript emitted for the declaration are outside its scope.
+
 ### Change the case of string literal types
 
 ```ts

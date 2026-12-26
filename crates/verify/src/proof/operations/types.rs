@@ -5,14 +5,31 @@ use super::{effects, encode_text, group, library, program, Feature, Model, Resul
 use std::{fs, path::Path, process::Command};
 use tsc_syntax::{NodeArena, NodeId};
 
+mod query;
+
 pub(super) fn aliases(a: &NodeArena, items: &[NodeId]) -> Result<Vec<String>> {
     let mut helpers = std::collections::BTreeSet::new();
+    let mut values = std::collections::BTreeSet::new();
     let mut names = Vec::new();
     for &id in items {
+        if a.node(id).kind == K::VariableStatement {
+            let name = query::binding(a, id).ok_or("expected const name = literal as const")?;
+            if !values.insert(name) {
+                return Err(format!("duplicate const {name}").into());
+            }
+            continue;
+        }
         let alias = a
             .node(id)
             .as_type_alias_declaration()
-            .ok_or("expected only type aliases")?;
+            .ok_or("expected type aliases or as const literals")?;
+        for node in super::inspect::descendants(a, id) {
+            if let Some(q) = a.node(node).as_type_query() {
+                if q.type_arguments.is_some() || !values.contains(program::ident(a, q.expr_name)?) {
+                    return Err("typeof requires a preceding literal const".into());
+                }
+            }
+        }
         let name = program::ident(a, alias.name)?;
         let claim = if let Some(suffix) = name.strip_prefix("check_") {
             if suffix.is_empty()

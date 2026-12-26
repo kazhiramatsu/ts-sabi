@@ -1,5 +1,6 @@
 import TypeLevelIndex
 import TypeLevelString
+import TypeLevelQuery
 
 namespace Source.TypeLevel
 
@@ -412,10 +413,20 @@ private def canBeginBracket (inHole : Bool) : List Token → Bool
   | .punct c :: _ => [40,44,58,60,61,63,91,123,124].contains c
   | .quoted _ :: _ => false
 
--- Source.scan drops most line terminators. Split only at opening
--- brackets after a line terminator, so the check sees the actual
--- preceding token even across comments. Each prefix is scanned once.
-private def chunk (inHole : Bool) (state : LexState) (line : Bool)
+-- An expression cannot start an "as" assertion across a line terminator.
+-- Restrict this check to the value declaration currently being scanned.
+private def inConstant (rev : List Token) : Bool :=
+  let statement := (rev.takeWhile (· != .punct 59)).reverse
+  match statement with
+  | .word x :: _ => x == letters "const" ||
+      (x == letters "export" && statement[1]? == some (.word (letters "const")))
+  | _ => false
+
+-- Source.scan drops most line terminators. At an opening bracket or
+-- potential "as" after a line break, inspect the actual preceding
+-- tokens even across comments. Earlier tokens include template literals
+-- already consumed by expand. Each prefix is scanned once.
+private def chunk (earlier : List Token) (inHole : Bool) (state : LexState) (line : Bool)
     (out : List Token) (acc : List Nat) : List Nat → Option (List Token × Option (List Nat))
   | [] => do
     _root_.guard (!inHole)
@@ -424,29 +435,29 @@ private def chunk (inHole : Bool) (state : LexState) (line : Bool)
     match state with
     | .quote q escaped =>
       let next := if !escaped && n == q then LexState.code else .quote q (!escaped && n == 92)
-      chunk inHole next false out (n::acc) rest
+      chunk earlier inHole next false out (n::acc) rest
     | .line =>
-      chunk inHole (if lineEnd n then .code else .line) (line || lineEnd n) out (n::acc) rest
+      chunk earlier inHole (if lineEnd n then .code else .line) (line || lineEnd n) out (n::acc) rest
     | .block star =>
       let next := if star && n == 47 then LexState.code else .block (n == 42)
-      chunk inHole next (line || lineEnd n) out (n::acc) rest
+      chunk earlier inHole next (line || lineEnd n) out (n::acc) rest
     | .code =>
       if n == 96 || (inHole && n == 125) then
         _root_.guard ((inHole && n == 125) || (!inHole && n == 96))
         return (out.reverse ++ (← Source.scan .code [] [] acc.reverse),some rest)
       _root_.guard (!inHole || n != 123)
-      if n == 34 || n == 39 then return ← chunk inHole (.quote n false) false out (n::acc) rest
+      if n == 34 || n == 39 then return ← chunk earlier inHole (.quote n false) false out (n::acc) rest
       if n == 47 then
         match rest with
-        | 47 :: tail => return ← chunk inHole .line line out (47::n::acc) tail
-        | 42 :: tail => return ← chunk inHole (.block false) line out (42::n::acc) tail
+        | 47 :: tail => return ← chunk earlier inHole .line line out (47::n::acc) tail
+        | 42 :: tail => return ← chunk earlier inHole (.block false) line out (42::n::acc) tail
         | _ => none
-      if line && n == 91 then
+      if line && (n == 91 || (n == 97 && rest.head? == some 115)) then
         let prior := (← Source.scan .code [] [] acc.reverse).reverse ++ out
-        _root_.guard (canBeginBracket inHole prior)
-        return ← chunk inHole .code false prior [n] rest
+        _root_.guard (if n == 91 then canBeginBracket inHole prior else !inConstant (prior ++ earlier))
+        return ← chunk earlier inHole .code false prior [n] rest
       let nextLine := lineEnd n || (line && space n)
-      chunk inHole .code nextLine out (n::acc) rest
+      chunk earlier inHole .code nextLine out (n::acc) rest
 
 -- A backslash and the following character form one lexical unit.
 -- Newlines in unescaped literal text normalize to a single cooked LF.
@@ -466,7 +477,7 @@ private def segment (acc : List Nat) : List Nat → Option (Token × Bool × Lis
 private def holes : Nat → List Nat → Option (List Token × List Nat)
   | 0,_ => none
   | fuel+1,raw => do
-    let (inner,some tail) ← chunk true .code false [] [] raw | none
+    let (inner,some tail) ← chunk [] true .code false [] [] raw | none
     let grouped ← group [] [] (inner.filter fun t => t != .gap)
     _root_.guard (!grouped.isEmpty)
     let (piece,more,rest) ← segment [] tail
@@ -478,7 +489,7 @@ private def holes : Nat → List Nat → Option (List Token × List Nat)
 private def expand (out : List Token) : Nat → List Nat → Option (List Token)
   | 0,_ => none
   | fuel+1,raw => do
-    let (ts,body) ← chunk false .code false [] [] raw
+    let (ts,body) ← chunk out false .code false [] [] raw
     let prior := ts.reverse ++ out
     let some input := body | return prior.reverse
     let (initial,more,tail) ← segment [] input
@@ -490,7 +501,8 @@ private def expand (out : List Token) : Nat → List Nat → Option (List Token)
 def tokenize (text : List Nat) : Option (List Token) := do
   _root_.guard (text.all (· < marker))
   if !text.contains 96 && (!text.contains 91 || !text.any lineEnd) then
-    return ← Source.lex text
+    let tokens ← Source.lex text
+    if !tokens.contains (.word (letters "const")) || !text.any lineEnd then return tokens
   let body := match text with
     | 35 :: 33 :: rest => rest.dropWhile (fun n => !lineEnd n)
     | _ => text
@@ -561,14 +573,7 @@ def primitive (w : Name) : Option Ty :=
   if w == letters "boolean" then some [.scalar (.flag false),.scalar (.flag true)] else none
 
 def numeric (negative : Bool) (w : Name) : Option Code := do
-  let big := w.getLast? == some 110
-  let digits := if big then w.dropLast else w
-  _root_.guard (!digits.isEmpty && digits.all decimalDigit &&
-    (digits.length == 1 || digits.head? != some 48))
-  let n : Nat := digits.foldl (fun acc digit => acc * 10 + (digit - 48)) 0
-  _root_.guard (big || n ≤ 9007199254740991)
-  let val := if negative then -(n : Int) else (n : Int)
-  return .constant [.scalar (if big then .big val else .num val)]
+  return .constant [.scalar (← Query.numeric negative w).atom]
 
 def reference (table : Table) (locals : List Name) (w : Name) (args : List Code) : Option Code := do
   if locals.contains w then
@@ -862,10 +867,13 @@ def ordinary (table : Table) (sensitive locals : List Name) (sub : Items → Opt
     reference table locals w (← (← parts 44 inner).mapM sub)
   | _ => none
 
-def expression (table : Table) (sensitive : List Name) : Nat → List Name → Items → Option Code
+def expressionWith (values : Query.Context) (table : Table) (sensitive : List Name) :
+    Nat → List Name → Items → Option Code
   | 0,_,_ => none
   | fuel+1,locals,ts => do
-    let sub := expression table sensitive fuel locals
+    if let [.word op, .word key] := ts then
+      if op == letters "typeof" then return ← Query.resolve values key
+    let sub := expressionWith values table sensitive fuel locals
     if let some (input,rest) := cut (Item.named "extends") 0 0 [] ts then
       let (pat,branches) ← cut (Item.atCode 63) 0 0 [] rest
       let (left,right) ← cut (Item.atCode 58) 0 0 [] branches
@@ -880,14 +888,25 @@ def expression (table : Table) (sensitive : List Name) : Nat → List Name → I
       let test ← match inference target with
         | some p => some p
         | none => Pattern.ordinary <$> sub target
-      let yes ← expression table sensitive fuel (test.binders ++ locals) left
+      let yes ← expressionWith values table sensitive fuel (test.binders ++ locals) left
       let no ← sub right
       return .conditional blocked x test yes no
     let ps ← parts 124 ts
     if ps.length > 1 then return .union (← ps.mapM sub)
     if let [.group 123 fields] := ts then
-      if let some code := mapped locals (expression table sensitive fuel) fields then return code
+      if let some code := mapped locals (expressionWith values table sensitive fuel) fields then return code
     ordinary table sensitive locals sub ts
+
+abbrev expression := expressionWith []
+
+theorem query_origin {values : Query.Context} {table : Table} {sensitive locals : List Name}
+    {fuel : Nat} {key : Name} {code : Code}
+    (parsed : expressionWith values table sensitive (fuel+1) locals
+      [.word (letters "typeof"), .word key] = some code) :
+    ∃ value, (key,value) ∈ values ∧ ∀ env, code.eval env = some value.typeOf := by
+  rw [expressionWith] at parsed
+  apply Query.resolves
+  simpa using parsed
 
 end Reader
 
@@ -896,9 +915,10 @@ end Source.TypeLevel
 
 namespace Source.TypeLevel
 
-/- Only declarations of type aliases are accepted. Helpers are resolved
-   lexically to preceding aliases. Every check_ alias and every _ensures
-   declaration contributes an obligation in source order. -/
+/- Only type aliases and closed literal const assertions are accepted.
+   Type and value references resolve to preceding declarations in their
+   own spaces. Every check_ alias and every _ensures declaration contributes
+   an obligation in source order. -/
 namespace Reader
 
 def comparison (actual expected : Definition) (xs : List Ty) : Option (Ty × Ty) := do
@@ -926,13 +946,14 @@ def obligation (actual expected : Definition) : Option Job := do
     expected.params actual.params
   return ⟨actual.name,← domains ps,comparison actual expected⟩
 
-def parameter (table : Table) (sensitive : List Name) (limit : Nat) : Items → Option Parameter
+def parameterWith (values : Query.Context) (table : Table) (sensitive : List Name) (limit : Nat) :
+    Items → Option Parameter
   | [.word x] => do
     _root_.guard (identifier x)
     return ⟨x,none⟩
   | .word x :: .word word :: rhs => do
     _root_.guard (identifier x && word == letters "extends")
-    let constraint ← expression table sensitive limit [] rhs
+    let constraint ← expressionWith values table sensitive limit [] rhs
     return ⟨x,some (← constraint.eval [])⟩
   | _ => none
 
@@ -951,13 +972,16 @@ def parameterName : Items → Option Name
   | .word x :: _ => some x
   | _ => none
 
-def parameters (table : Table) (sensitive : List Name) (limit : Nat) (header : Items) : Option (List Parameter) := do
+abbrev parameter := parameterWith []
+
+def parameters (table : Table) (sensitive : List Name) (limit : Nat) (header : Items)
+    (values : Query.Context := []) : Option (List Parameter) := do
   if header.isEmpty then return []
   let ts ← angles header
   let params ← parts 44 ts
   let names ← params.mapM parameterName
   _root_.guard (decide names.Nodup)
-  params.mapM (parameter (visible table names) sensitive limit)
+  params.mapM (parameterWith values (visible table names) sensitive limit)
 
 -- Alias declarations shadow the library throughout the module, including
 -- uses before the declaration. A forward reference stays unsupported.
@@ -1155,22 +1179,25 @@ structure State where
   functions : FunctionAlias.Context := []
   allowFunctions : Bool := false
 
-def statement (limit : Nat) (s : State) (ts : Items) : Option State := do
+def statement (limit : Nat) (s : State) (ts : Items) (values : Query.Context := []) : Option State := do
   let first :: tail := ts | none
   let .word keyword :: .word name :: rest := if first.named "export" then tail else ts | none
   _root_.guard (keyword == letters "type" && identifier name && !s.seen.contains name)
   let (header,rhs) ← cut (Item.atCode 61) 0 0 [] rest
-  let params ← parameters s.helpers s.sensitive limit header
+  let params ← parameters s.helpers s.sensitive limit header values
   _root_.guard (supportedRemoval params rhs)
-  let parse := expression s.helpers s.sensitive limit (params.map Parameter.name)
   let sec := letters "_ensures"
   let seen := name :: s.seen
   let spec := name.drop (name.length - sec.length) == sec
   if let .group 40 args :: .arrow :: result := rhs then
     _root_.guard (s.allowFunctions && header.isEmpty && !spec && name.take 6 != letters "check_")
     let fields ← if args.isEmpty then some [] else parts 44 args
+    -- Value parameters shadow outer constants even in the return type.
+    let visibleValues := Query.hide (← fields.mapM parameterName) values
+    let parse := expressionWith visibleValues s.helpers s.sensitive limit []
     let f ← FunctionAlias.signature parse fields result
     return {s with seen,functions := (name,f) :: s.functions}
+  let parse := expressionWith values s.helpers s.sensitive limit (params.map Parameter.name)
   let parse := if params.isEmpty then FunctionAlias.expression s.functions parse else parse
   if name.take 6 == letters "check_" then
     _root_.guard (!spec && name.length > 6)
@@ -1188,16 +1215,79 @@ def statement (limit : Nat) (s : State) (ts : Items) : Option State := do
   let sensitive := if removesOptional 64 rhs then name :: s.sensitive else s.sensitive
   return {s with seen,helpers := d :: s.helpers,sensitive}
 
+def step (limit : Nat) (prior : State × Query.Context) (items : Items) :
+    Option (State × Query.Context) := do
+  if Query.starts items then
+    return (prior.1, ← Query.extend (fun x => identifier x && Template.strictBinding x) prior.2 items)
+  return (← statement limit prior.1 items prior.2, prior.2)
+
+-- All resolved values originate in the prefix and are unique by name.
+-- Type aliases and type parameters cannot displace a value binding.
+def queryBinding (items : Items) : Option (Name × Query.Value) :=
+  if Query.starts items then
+    Query.declaration (fun x => identifier x && Template.strictBinding x) items
+  else none
+
+private theorem step_values {limit : Nat} {before after : State × Query.Context} {items : Items}
+    (distinct : (before.2.map Prod.fst).Nodup) (ok : step limit before items = some after) :
+    after.2.reverse = before.2.reverse ++ [items].filterMap queryBinding ∧
+    (after.2.map Prod.fst).Nodup := by
+  by_cases starts : Query.starts items = true
+  · cases h : Query.extend (fun x => identifier x && Template.strictBinding x) before.2 items with
+    | none => simp [step, starts, h] at ok
+    | some values =>
+      simp [step, starts, h] at ok
+      subst after
+      have nodup := Query.extend_nodup distinct h
+      obtain ⟨entry,found,_,rfl⟩ := Query.extend_iff.mp h
+      exact ⟨by simp [queryBinding, starts, found],nodup⟩
+  · cases h : statement limit before.1 items before.2 with
+    | none => simp [step, starts, h] at ok
+    | some state =>
+      simp [step, starts, h] at ok
+      subst after
+      exact ⟨by simp [queryBinding, starts],distinct⟩
+
+theorem values_from_prefix {limit : Nat} {before after : State × Query.Context} {rows : List Items}
+    (distinct : (before.2.map Prod.fst).Nodup) (ok : rows.foldlM (step limit) before = some after) :
+    after.2.reverse = before.2.reverse ++ rows.filterMap queryBinding ∧
+    (after.2.map Prod.fst).Nodup := by
+  induction rows generalizing before with
+  | nil => simp at ok; simp [← ok,distinct]
+  | cons row rows ih =>
+    rw [List.foldlM_cons] at ok
+    obtain ⟨next,moved,done⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨head,fresh⟩ := step_values distinct moved
+    obtain ⟨tail,safe⟩ := ih fresh done
+    have names : [row].filterMap queryBinding ++ rows.filterMap queryBinding =
+        (row :: rows).filterMap queryBinding :=
+      (List.filterMap_append (f := queryBinding) (l := [row]) (l' := rows)).symm
+    exact ⟨by rw [tail,head,List.append_assoc,names],safe⟩
+
+theorem query_from_prefix {limit fuel : Nat} {initial : State} {after : State × Query.Context}
+    {rows : List Items} {locals : List Name} {key : Name} {code : Code}
+    (ok : rows.foldlM (step limit) (initial,[]) = some after)
+    (parsed : expressionWith after.2 after.1.helpers after.1.sensitive (fuel+1) locals
+      [.word (letters "typeof"), .word key] = some code) :
+    ∃ row ∈ rows, ∃ value, queryBinding row = some (key,value) ∧
+      ∀ env, code.eval env = some value.typeOf := by
+  obtain ⟨value,present,eval⟩ := query_origin parsed
+  have origin := List.mem_reverse.mpr present
+  rw [(values_from_prefix (by simp) ok).1] at origin
+  simp only [List.reverse_nil,List.nil_append,List.mem_filterMap] at origin
+  obtain ⟨row,member,found⟩ := origin
+  exact ⟨row,member,value,found,eval⟩
+
 def declarations (tokens : List Token) : Option (List Job) := do
   -- Adjacent or separated closing angle brackets close type arguments.
   let ts ← group [] [] (tokens.filter fun token => token != .gap)
   let statements ← parts 59 ts
   let [] :: prior := statements.reverse | none
-  let names ← prior.reverse.mapM aliasName
+  let names ← (prior.reverse.filter fun ts => !Query.starts ts).mapM aliasName
   let required := Utility.Op.requiredObject.name
   let sensitive := if names.contains required then [] else [required]
-  let state ← prior.reverse.foldlM (statement (min 64 (tokens.length+1)))
-    {helpers := Utility.available names,sensitive,allowFunctions := FunctionAlias.unshadowed names}
+  let (state,_) ← prior.reverse.foldlM (step (min 64 (tokens.length+1)))
+    ({helpers := Utility.available names,sensitive,allowFunctions := FunctionAlias.unshadowed names}, [])
   _root_.guard (state.functions.isEmpty || FunctionAlias.adjacent tokens)
   let jobs := state.pending.reverse
   _root_.guard (!jobs.isEmpty && decide (jobs.map Job.name).Nodup)

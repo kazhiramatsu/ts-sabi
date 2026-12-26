@@ -109,6 +109,19 @@ export type check_r = [ReturnType<F>, "ok"];
 
 標準ライブラリを仮定し、引数はスカラー型またはその union を取る固定個の必須引数に限ります。関数の型パラメータ、オーバーロード、`this`、省略可能な引数、残余引数、いずれかのユーティリティ型と同名の型宣言がある場合は判定を保留します。展開後に `never` となる引数も、厳格モードで `ReturnType` が `any` を返すことがあるため対象外です。戻り値の型には `never` を使えます。保証は宣言された型に限り、関数本体の動作は対象外です。
 
+### リテラルの型を `typeof` で参照する
+
+```ts
+const row = ["x", -3, true, 9n, null] as const;
+export type check_slot = [typeof row[1], -3];
+export type check_length = [typeof row["length"], 5];
+export type check_items = [typeof row[number], "x" | -3 | true | 9n | null];
+```
+
+[型クエリのモデル](TypeLevelQuery.lean)では、先にモジュール直下で `const x = literal as const;` と宣言した値のリテラル型を保ちます。要素が連続する配列は固定長の読み取り専用タプルになります。[使用例](types/typeQuery.ts)では、型エイリアスや型パラメータにも同じ名前を使った場合に `typeof x` が値を参照することを確かめます。[反例](types/typeQueryFault.ts)では、型の拡大や書き換え可能なタプルへの代入を検査します。
+
+初期値には文字列、真偽値、10 進の安全な整数、BigInt のリテラル、またはこれらを並べた 1 段のタプルを使えます。タプルの要素には `null` も使えます。穴、スプレッド、計算を伴う初期値、前方参照、修飾名のクエリは対象外です。保証は推論された型に限り、実行時の凍結や出力した JavaScript の動作は扱いません。
+
 ### 文字列リテラルの大文字と小文字を変換する
 
 ```ts

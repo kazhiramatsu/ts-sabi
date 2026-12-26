@@ -853,7 +853,9 @@ import TypeLevelSplit
 import TypeLevelSemantics
 import TypeLevelIndex
 import TypeLevelString
+import TypeLevelQuery
 import TypeLevel
+import TypeLevelQueryTests
 import TypeLevelTests
 import Variance
 import VarianceWitness
@@ -8420,6 +8422,23 @@ open Primitive
 #print axioms ECMA.TypeGuards.TypeCorrectAt.returns
 #print axioms ECMA.TypeGuards.TypeCounterexampleAt.replay
 #print axioms ECMA.TypeGuards.boolean_truth
+#print axioms Source.TypeLevel.Query.scalar_exact
+#print axioms Source.TypeLevel.Query.tuple_at
+#print axioms Source.TypeLevel.Query.tuple_number
+#print axioms Source.TypeLevel.Query.tuple_length
+#print axioms Source.TypeLevel.Query.readonly_tuple
+#print axioms Source.TypeLevel.Query.extend_iff
+#print axioms Source.TypeLevel.Query.extend_nodup
+#print axioms Source.TypeLevel.Query.hidden
+#print axioms Source.TypeLevel.Query.resolves
+#print axioms Source.TypeLevel.Query.inserted
+#print axioms Source.TypeLevel.Reader.query_origin
+#print axioms Source.TypeLevel.Reader.values_from_prefix
+#print axioms Source.TypeLevel.Reader.query_from_prefix
+#print axioms Source.TypeLevel.QueryTests.certified
+#print axioms Source.TypeLevel.QueryTests.counterexamples
+#print axioms Source.TypeLevel.QueryTests.rejects
+#print axioms Source.TypeLevel.QueryTests.precision
 
 def atomName : Atom → String
   | .str => "string"

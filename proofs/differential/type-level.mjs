@@ -128,6 +128,13 @@ fixture("functionUtilitiesFault", ["check_order", "check_readonly", "check_r",
   "check_count", "check_second", "Result"],
   ["check_order", "check_readonly", "check_r", "check_count", "Result"]);
 
+fixture("typeQuery", ["check_value", "check_alias", "check_readonly", "check_length",
+  "check_element", "check_slot", "check_empty", "check_local", "check_utility",
+  "check_parameter", "check_result", ["Tag", ['"red"', '"blue"']]]);
+fixture("typeQueryFault", ["check_widening", "check_mutable", "check_slot",
+  "check_length", "check_last", "check_element"],
+  ["check_widening", "check_mutable", "check_slot", "check_length", "check_element"]);
+
 // Broad primitive types, literal absorption, readonly variance, tuple
 // positions and blocked versus distributive conditionals are all tested
 // in the checker itself. Neither backend receives an emitted program.
@@ -471,6 +478,18 @@ sources.push({
 const objectMembers = ["constructor", "toString", "toLocaleString", "valueOf", "hasOwnProperty",
   "isPrototypeOf", "propertyIsEnumerable"];
 const excluded = [
+  ["queryShadow", "const x = 1 as const; type F = (x: 2) => typeof x; type check_x = [ReturnType<F>, 2];",
+    "Both<check_x[0], check_x[1]>"],
+  ["queryForward", "type check_x = [typeof x, 1]; const x = 1 as const;",
+    "Both<check_x[0], check_x[1]>"],
+  ["queryMutable", "let x = 1; type check_x = [typeof x, number];",
+    "Both<check_x[0], check_x[1]>"],
+  ["queryWide", "const x = [1, 2]; type check_x = [typeof x, number[]];",
+    "Both<check_x[0], check_x[1]>"],
+  ["queryReference", "const a = 1 as const; const x = [a] as const; type check_x = [typeof x, readonly [1]];",
+    "Both<check_x[0], check_x[1]>"],
+  ["queryQualified", "const x = [1] as const; type check_x = [typeof x.length, 1];",
+    "Both<check_x[0], check_x[1]>"],
   ["fnThis", "type F = (this: 1, x: 2) => 3; type check_signature = [Parameters<F>, [2]];",
     "Both<check_signature[0], check_signature[1]>"],
   ["fnOptional", "type F = (x?: 1) => 2; type check_signature = [Parameters<F>, [x?: 1]];",
@@ -709,7 +728,7 @@ function inspect(index, source, rows) {
       lines.push("// " + count + " " + a + " / " + b);
       // The fallback of ReturnType can be any, which is assignable both
       // ways with most types. Test independently for that loss of precision.
-      if (source.stem.startsWith("functionUtilities"))
+      if (source.stem.startsWith("functionUtilities") || source.stem.startsWith("typeQuery"))
         lines.push("type Probe" + tests++ + " = Verify<0 extends (1 & " + a + ") ? false : true>;");
       // Validate both computed types against their original source
       // aliases as well as each direction between the aliases.

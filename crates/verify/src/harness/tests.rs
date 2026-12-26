@@ -434,6 +434,8 @@ fn source_only_cases_exclude_execution_proofs() -> Result<()> {
         "types/utilitiesShadow",
         "types/sequenceIndex",
         "types/sequenceUtilitiesFault",
+        "types/typeQuery",
+        "types/typeQueryFault",
         "types/stringMapping",
         "variance/broken",
     ] {
