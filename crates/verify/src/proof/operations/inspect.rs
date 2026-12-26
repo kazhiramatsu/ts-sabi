@@ -208,8 +208,8 @@ impl Feature {
         if matches!(self, Self::Overload | Self::OverloadType) {
             return super::group::overload_names(arena, items);
         }
-        if self == Self::Asserts {
-            return super::group::assertion_names(arena, items);
+        if self.predicate() {
+            return super::group::predicate_names(arena, items, self.assertions());
         }
         if matches!(self, Self::Namespace | Self::CommonJs) {
             return super::group::namespace_names(arena, items, self == Self::CommonJs);

@@ -58,38 +58,62 @@ pub(super) fn overload_names(a: &NodeArena, items: &[NodeId]) -> Result<Vec<Stri
     Ok(names)
 }
 
-pub(super) fn assertion_names(a: &NodeArena, items: &[NodeId]) -> Result<Vec<String>> {
-    if !(1..=2).contains(&items.len()) {
-        return Err("expected an assertion and an optional private predicate".into());
+// A guard module consists entirely of exported type predicates. An
+// assertion may have one private predicate before the public signature.
+pub(super) fn predicate_names(
+    a: &NodeArena,
+    items: &[NodeId],
+    asserts: bool,
+) -> Result<Vec<String>> {
+    if items.is_empty() || (asserts && items.len() > 2) {
+        return Err("expected a predicate module or an assertion with an optional helper".into());
     }
-    let mut names = Vec::new();
+    let mut names = Vec::with_capacity(items.len());
     for (i, &id) in items.iter().enumerate() {
-        let assertion = i + 1 == items.len();
+        let assertion = asserts && i + 1 == items.len();
         let f = a
             .node(id)
             .as_function_declaration()
-            .ok_or("expected a predicate or assertion")?;
+            .ok_or("expected a predicate declaration")?;
         let exported = f.modifiers.is_some_and(
             |mods| matches!(a.node_array(mods).nodes, [id] if a.node(*id).kind == K::ExportKeyword),
         );
+        let predicate = f
+            .r#type
+            .and_then(|ty| a.node(ty).as_type_predicate())
+            .ok_or("expected a type predicate or assertion signature")?;
         if f.body.is_none()
             || f.type_parameters.is_some()
             || f.asterisk_token.is_some()
-            || (assertion && !exported)
-            || (!assertion && f.modifiers.is_some())
-            || !f
-                .r#type
-                .and_then(|ty| a.node(ty).as_type_predicate())
-                .is_some_and(|predicate| predicate.asserts_modifier.is_some() == assertion)
-            || !f
-                .parameters
-                .is_some_and(|p| a.node_array(p).nodes.len() == 1)
+            || (if asserts && !assertion {
+                f.modifiers.is_some()
+            } else {
+                !exported
+            })
+            || predicate.asserts_modifier.is_some() != assertion
+            || !assertion && predicate.r#type.is_none()
         {
-            return Err("expected one exported unary assertion after any private guard".into());
+            return Err("unexpected predicate signature or visibility".into());
+        }
+        let [arg] = a
+            .node_array(f.parameters.ok_or("missing parameters")?)
+            .nodes
+        else {
+            return Err("expected one predicate argument".into());
+        };
+        let arg = a.node(*arg).as_parameter().ok_or("expected a parameter")?;
+        if arg.r#type.is_none()
+            || arg.question_token.is_some()
+            || arg.dot_dot_dot_token.is_some()
+            || arg.initializer.is_some()
+            || arg.modifiers.is_some()
+            || program::ident(a, arg.name)? != program::ident(a, predicate.parameter_name)?
+        {
+            return Err("expected a predicate on the required typed parameter".into());
         }
         let name = program::ident(a, f.name)?.to_owned();
         if names.contains(&name) {
-            return Err("duplicate assertion name".into());
+            return Err("duplicate predicate declaration".into());
         }
         names.push(name);
     }
@@ -334,69 +358,96 @@ fn type_witness(name: &str, line: &str) -> Result<Evidence> {
     })
 }
 
-fn input_flags(line: &str, declarations: usize) -> Result<Vec<bool>> {
-    let flags = line
-        .strip_prefix("inputs ")
-        .ok_or("missing generic input report")?
-        .split(' ')
-        .map(str::parse::<bool>)
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    if flags.len() != declarations {
-        return Err("incorrect generic input count".into());
+#[derive(Clone, Copy)]
+enum Existence {
+    Input,
+    Normal,
+}
+
+impl Existence {
+    fn flags(self, line: &str, declarations: usize) -> Result<Vec<bool>> {
+        let prefix = match self {
+            Self::Input => "inputs ",
+            Self::Normal => "normals ",
+        };
+        let flags = line
+            .strip_prefix(prefix)
+            .ok_or("missing domain report")?
+            .split(' ')
+            .map(str::parse::<bool>)
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        if flags.len() != declarations {
+            return Err("incorrect domain count".into());
+        }
+        Ok(flags)
     }
-    Ok(flags)
+
+    // Reduce the domain predicates together with the declaration verdicts.
+    // Project a logical existence (or nonexistence) theorem for every index.
+    fn certify(
+        self,
+        code: &mut String,
+        audits: &mut Vec<String>,
+        feature: Feature,
+        flags: &[bool],
+    ) -> Result<()> {
+        let prefix = feature.label();
+        let ns = feature.scope();
+        let (tag, member, projection) = match self {
+            Self::Normal => ("normal", "Normal", "row.2.2.2"),
+            Self::Input if feature.assertions() => ("input", "Input", "row.2.2.1"),
+            Self::Input => ("input", "Input", "row.2.2"),
+        };
+        writeln!(
+            code,
+            "theorem {prefix}_{tag}s : ({prefix}_file.functions.map fun (fn : {ns}.Function) => fn.has{member}) = {flags:?} :=
+  congrArg (fun row => {projection}) {prefix}_checked"
+        )?;
+        audits.push(format!("{prefix}_{tag}s"));
+        for (i, flag) in flags.iter().enumerate() {
+            let (neg, term) = if *flag {
+                ("", format!("fn.has{member}_iff.mp hit"))
+            } else {
+                ("¬ ", format!("by rw [← fn.has{member}_iff, hit]; decide"))
+            };
+            writeln!(
+                code,
+                "theorem {prefix}_{tag}_{i} :
+    ∃ fn : {ns}.Function, {prefix}_file.functions[{i}]? = some fn ∧ {neg}fn.Has{member} := by
+  have h : ({prefix}_file.functions.map fun (fn : {ns}.Function) => fn.has{member})[{i}]? = some {flag} := by
+    rw [{prefix}_{tag}s]
+    rfl
+  rw [List.getElem?_map, Option.map_eq_some_iff] at h
+  obtain ⟨fn, slot, hit⟩ := h
+  exact ⟨fn, slot, {term}⟩"
+            )?;
+            audits.push(format!("{prefix}_{tag}_{i}"));
+        }
+        Ok(())
+    }
 }
 
 #[test]
 fn every_input_flag_is_required() -> Result<()> {
-    assert_eq!(input_flags("inputs false true", 2)?, [false, true]);
+    assert_eq!(
+        Existence::Input.flags("inputs false true", 2)?,
+        [false, true]
+    );
+    assert_eq!(
+        Existence::Normal.flags("normals true false", 2)?,
+        [true, false]
+    );
+    assert!(Existence::Normal.flags("inputs true false", 2).is_err());
     for line in [
         "",
+        "normals false true",
         "counts false true",
         "inputs true",
         "inputs true 0",
         "inputs true  true",
         "inputs true false false",
     ] {
-        assert!(input_flags(line, 2).is_err(), "{line}");
-    }
-    Ok(())
-}
-
-// These results are checked in the same reduction as the verdicts. Each
-// indexed theorem also states what the Boolean means for that function.
-fn certify_inputs(
-    code: &mut String,
-    audits: &mut Vec<String>,
-    feature: Feature,
-    flags: &[bool],
-) -> Result<()> {
-    let prefix = feature.label();
-    let ns = feature.scope();
-    writeln!(
-        code,
-        "theorem {prefix}_inputs : ({prefix}_file.functions.map fun (fn : {ns}.Function) => fn.hasInput) = {flags:?} :=
-  congrArg (fun row => row.2.2) {prefix}_checked"
-    )?;
-    audits.push(format!("{prefix}_inputs"));
-    for (i, flag) in flags.iter().enumerate() {
-        let (neg, term) = if *flag {
-            ("", "fn.hasInput_iff.mp hit")
-        } else {
-            ("¬ ", "by rw [← fn.hasInput_iff, hit]; decide")
-        };
-        writeln!(
-            code,
-            "theorem {prefix}_input_{i} :
-    ∃ fn : {ns}.Function, {prefix}_file.functions[{i}]? = some fn ∧ {neg}fn.HasInput := by
-  have h : ({prefix}_file.functions.map fun (fn : {ns}.Function) => fn.hasInput)[{i}]? = some {flag} := by
-    rw [{prefix}_inputs]
-    rfl
-  rw [List.getElem?_map, Option.map_eq_some_iff] at h
-  obtain ⟨fn, slot, hit⟩ := h
-  exact ⟨fn, slot, {term}⟩"
-        )?;
-        audits.push(format!("{prefix}_input_{i}"));
+        assert!(Existence::Input.flags(line, 2).is_err(), "{line}");
     }
     Ok(())
 }
@@ -670,6 +721,51 @@ fn overload_evidence_checks_tags_arity_and_text() -> Result<()> {
     Ok(())
 }
 
+fn guard_witness(name: &str, line: &str) -> Result<Evidence> {
+    let fields = line.split_ascii_whitespace().collect::<Vec<_>>();
+    let &[sample, actual, expected] = fields.as_slice() else {
+        return Err("incomplete predicate observation".into());
+    };
+    if !matches!((actual, expected), ("true", "false") | ("false", "true")) {
+        return Err("expected a Boolean mismatch".into());
+    }
+    let (input, tag) = match sample {
+        "nan" => ("NaN", ".nan".to_owned()),
+        "negZero" => ("-0", ".negZero".to_owned()),
+        "infinity" => ("Infinity", ".infinity".to_owned()),
+        other => (sample_value(other)?, format!(".basic .{other}")),
+    };
+    Ok(Evidence {
+        term: format!("⟨{tag}, {actual}, {expected}⟩"),
+        detail: format!("{name}: counterexample ({input}), returned {actual}, expected {expected}"),
+    })
+}
+
+#[test]
+fn guard_witness_checks_both_directions_and_class_names() -> Result<()> {
+    assert_eq!(
+        guard_witness("p", "negZero false true")?.term,
+        "⟨.negZero, false, true⟩"
+    );
+    assert_eq!(
+        guard_witness("p", "null true false")?.term,
+        "⟨.basic .null, true, false⟩"
+    );
+    for invalid in [
+        "",
+        "nan false",
+        "NaN true false",
+        "zero true false",
+        "fn false false",
+        "negZero true false extra",
+        "undef true 0",
+        "null true false #eval",
+    ] {
+        assert!(guard_witness("p", invalid).is_err());
+    }
+    Ok(())
+}
+
 fn assertion_witness(name: &str, line: &str) -> Result<Evidence> {
     let fields = line.split_ascii_whitespace().collect::<Vec<_>>();
     let &[helper, sample, actual, expected] = fields.as_slice() else {
@@ -934,7 +1030,8 @@ pub(super) fn verify(
             "Witness",
         ),
         Feature::Overload | Feature::OverloadType => ("[o.input.label, o.returned.tokens]", "Witness"),
-        Feature::Asserts => (
+        Feature::TypeGuards => ("[o.sample.label, toString o.actual, toString o.expected]", "Witness"),
+        Feature::Asserts | Feature::AssertsType => (
             "[toString o.inGuard, o.sample.label, toString o.actual, toString o.expected]",
             "Observation",
         ),
@@ -951,13 +1048,14 @@ pub(super) fn verify(
         ),
         _ => return Err("expected a group of contracts".into()),
     };
-    let setup = if feature == Feature::TypeLevel {
+    let check_inputs = feature.generic() || feature.predicate();
+    let mut setup = if feature == Feature::TypeLevel {
         format!(
             r#"  let pack := fun (xs : List Nat) => String.intercalate "," (xs.map toString)
   IO.println ("counts " ++ String.intercalate " " ({prefix}_file.counts.map toString))
 "#
         )
-    } else if feature.generic() {
+    } else if check_inputs {
         format!(
             r#"  IO.println ("inputs " ++ String.intercalate " " ({prefix}_file.functions.map fun (fn : {ns}.Function) => toString fn.hasInput))
 "#
@@ -965,6 +1063,12 @@ pub(super) fn verify(
     } else {
         String::new()
     };
+    if feature.assertions() {
+        writeln!(
+            setup,
+            r#"  IO.println ("normals " ++ String.intercalate " " ({prefix}_file.functions.map fun (fn : {ns}.Function) => toString fn.hasNormal))"#
+        )?;
+    }
     let answers = Proposal {
         model: &code,
         work,
@@ -985,11 +1089,28 @@ pub(super) fn verify(
     } else {
         None
     };
-    let domains = if feature.generic() {
-        Some(input_flags(
-            lines.next().ok_or("missing generic input report")?,
+    let domains = if check_inputs {
+        Some(Existence::Input.flags(
+            lines.next().ok_or("missing input domains")?,
             functions.len(),
         )?)
+    } else {
+        None
+    };
+    let normals = if feature.assertions() {
+        let values = Existence::Normal.flags(
+            lines.next().ok_or("missing normal returns")?,
+            functions.len(),
+        )?;
+        let inputs = domains.as_ref().ok_or("missing assertion input domains")?;
+        if values
+            .iter()
+            .zip(inputs)
+            .any(|(&normal, &input)| normal && !input)
+        {
+            return Err("normal return reported for an empty input domain".into());
+        }
+        Some(values)
     } else {
         None
     };
@@ -1027,6 +1148,7 @@ pub(super) fn verify(
     let mut failures = 0;
     for (i, (name, answer)) in functions.iter().zip(lines).enumerate() {
         let inhabited = domains.as_ref().map(|flags| flags[i]);
+        let returns = normals.as_ref().map(|flags| flags[i]);
         if answer == "proved" {
             if runtime {
                 machine.push(MachineCase::Proved);
@@ -1045,13 +1167,22 @@ theorem {prefix}_proved_{i} : {ns}.{correct} {inputs} {prefix}_file {i} :=
             audits.push(format!("{prefix}_proved_{i}"));
             let result = match inhabited {
                 Some(false) => "proved vacuously (no input in the modeled domain)",
+                Some(true) if returns == Some(false) => {
+                    "proved vacuously (no normal return on the modeled domain)"
+                }
+                Some(true) if feature.assertions() && i + 1 == functions.len() => {
+                    "proved on every normal return"
+                }
+                Some(true) if feature.predicate() => {
+                    "proved in both directions on every modeled input"
+                }
                 Some(true) => "proved for all inputs in the modeled domains",
                 None => "proved for all inputs",
             };
             messages.push(format!("{name}: {result}"));
         } else {
-            if inhabited == Some(false) {
-                return Err("counterexample reported for an empty input domain".into());
+            if inhabited == Some(false) || returns == Some(false) {
+                return Err("counterexample requires an admitted input and a normal return".into());
             }
             let bad = match feature {
                 Feature::Variance => variance_witness(name, answer)?,
@@ -1064,7 +1195,8 @@ theorem {prefix}_proved_{i} : {ns}.{correct} {inputs} {prefix}_file {i} :=
                     bad
                 }
                 Feature::Overload | Feature::OverloadType => overload_witness(name, answer)?,
-                Feature::Asserts => assertion_witness(name, answer)?,
+                Feature::TypeGuards => guard_witness(name, answer)?,
+                Feature::Asserts | Feature::AssertsType => assertion_witness(name, answer)?,
                 Feature::Namespace
                 | Feature::CommonJs
                 | Feature::CommonJsProject
@@ -1114,6 +1246,12 @@ theorem {prefix}_refuted_{i} : ¬ {ns}.{correct} {inputs} {prefix}_file {i} :=
         (
             String::from(", f.counts"),
             format!(", {values:?}"),
+            "(fun row => row.2.1)",
+        )
+    } else if let (Some(flags), Some(normal)) = (&domains, &normals) {
+        (
+            format!(", f.functions.map (fun (fn : {ns}.Function) => fn.hasInput), f.functions.map (fun (fn : {ns}.Function) => fn.hasNormal)"),
+            format!(", {flags:?}, {normal:?}"),
             "(fun row => row.2.1)",
         )
     } else if let Some(flags) = &domains {
@@ -1187,7 +1325,10 @@ theorem {prefix}_coverage :
         audits.extend(["instances", "coverage"].map(|s| format!("{prefix}_{s}")));
     }
     if let Some(flags) = &domains {
-        certify_inputs(&mut code, &mut audits, feature, flags)?;
+        Existence::Input.certify(&mut code, &mut audits, feature, flags)?;
+    }
+    if let Some(flags) = &normals {
+        Existence::Normal.certify(&mut code, &mut audits, feature, flags)?;
     }
     if runtime {
         generic_execution(&mut code, &mut audits, feature, &machine, first_bad)?;
@@ -1297,7 +1438,12 @@ theorem {prefix}_calls {{path : List ECMA.Ident}} {{xs : List Int}} {{out : Int}
     }
     let mut report = effects::certify(work, code, &audits, messages, failures)?;
     report.type_instances = counts;
-    report.generic_inputs = domains;
+    if feature.predicate() {
+        report.predicate_inputs = domains;
+        report.normal_returns = normals;
+    } else {
+        report.generic_inputs = domains;
+    }
     Ok(report)
 }
 

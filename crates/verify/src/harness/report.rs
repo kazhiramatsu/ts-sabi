@@ -7,12 +7,12 @@ use tsc_syntax::SyntaxKind;
 pub(super) const SCHEMA: u32 = 1;
 
 #[derive(Default)]
-pub(super) struct GenericDomains {
+pub(super) struct DomainCounts {
     pub checked: usize,
     pub empty: usize,
 }
 
-impl GenericDomains {
+impl DomainCounts {
     pub fn include(&mut self, flags: Option<&[bool]>) {
         if let Some(domains) = flags {
             self.checked += domains.len();
@@ -25,7 +25,9 @@ impl GenericDomains {
 pub(super) struct Totals {
     pub proved: usize,
     type_instances: usize,
-    domains: GenericDomains,
+    domains: DomainCounts,
+    predicates: DomainCounts,
+    normal: DomainCounts,
     pub refuted: usize,
     pub quality: usize,
     pub ambiguous: usize,
@@ -41,6 +43,8 @@ impl Totals {
     pub fn include(&mut self, obs: &Observed) {
         self.proved += obs.proved;
         self.domains.include(obs.generic_inputs.as_deref());
+        self.predicates.include(obs.predicate_inputs.as_deref());
+        self.normal.include(obs.normal_returns.as_deref());
         self.type_instances += obs.type_instances.iter().flatten().sum::<usize>();
         self.refuted += obs.refuted;
         self.unknown += obs.unknown;
@@ -283,7 +287,12 @@ pub(super) fn build(
                 result.unknown,
                 result.quality,
                 result.evidence,
-                (&result.type_instances, &result.generic_inputs),
+                (
+                    &result.type_instances,
+                    &result.generic_inputs,
+                    &result.predicate_inputs,
+                    &result.normal_returns,
+                ),
                 &result.detail,
                 result.matched_js,
                 result.unsupported_js,
@@ -360,6 +369,8 @@ pub(super) fn build(
         "failures":failed+strict_failures,"strict_failures":strict_failures,"changed_inputs":changed,
         "coverage":{"cases":outcomes, "type_instances":totals.type_instances,
             "generic_domains":totals.domains.checked,"empty_generic_domains":totals.domains.empty,
+            "predicate_domains":totals.predicates.checked,"empty_predicate_domains":totals.predicates.empty,
+            "normal_return_checks":totals.normal.checked,"no_normal_returns":totals.normal.empty,
             "evidence":evidence,"proved":totals.proved,"refuted":totals.refuted,
             "unknown":totals.unknown,"claims":claims,"expected_claims":scheduled,
             "unaccounted":scheduled.saturating_sub(claims),

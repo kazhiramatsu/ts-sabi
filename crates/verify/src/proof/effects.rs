@@ -12,6 +12,8 @@ use std::path::Path;
 pub(crate) struct Report {
     pub type_instances: Option<Vec<usize>>,
     pub generic_inputs: Option<Vec<bool>>,
+    pub predicate_inputs: Option<Vec<bool>>,
+    pub normal_returns: Option<Vec<bool>>,
     pub certificate: String,
     pub messages: Vec<String>,
     pub failures: usize,
@@ -326,6 +328,8 @@ pub(super) fn certify(
     Ok(Report {
         type_instances: None,
         generic_inputs: None,
+        predicate_inputs: None,
+        normal_returns: None,
         certificate: code,
         messages,
         failures,

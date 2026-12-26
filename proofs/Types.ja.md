@@ -2,7 +2,7 @@
 
 [検証器の準備](README.ja.md) · [出力 JS の検証](Operations.ja.md) · [ハーネスと KPI](harness/README.ja.md) · [English](Types.md)
 
-`--type-level` は単独の `.ts` を受け取り、型エイリアスの仕様、型引数の変性、オーバーロード、ジェネリック関数の戻り値のいずれかを検査します。ファイルごとに 1 種類を選び、全宣言を読みます。Rust 版コンパイラで strict 型検査を行い、Lean が同じソースから対象と判定結果を復元します。このモードは出力 JS を必要としません。
+`--type-level` は単独の `.ts` を受け取り、型エイリアスの仕様、型引数の変性、オーバーロード、型ガード、アサーション関数、ジェネリック関数の戻り値のいずれかを検査します。ファイルごとに 1 種類を選び、全宣言を読みます。Rust 版コンパイラで strict 型検査を行い、Lean が同じソースから対象と判定結果を復元します。このモードは出力 JS を必要としません。
 
 ```sh
 cargo build --locked --release -p tsc-rs-cli
@@ -152,6 +152,42 @@ export type check_implicit = [Row[never], Row[number]];
 [添字の例](types/sequenceIndex.ts)では `K extends 0 | 1 | 2` の部分集合 8 通りについて `Row[K]` を検証します。特に `K = never` でも、このタプルには数値の添字シグネチャがあるため、要素型全体の union が得られます。文字列キーだけを持つ `{ x: 1 }[never]` の結果は `never` です。[反例](types/sequenceIndexFault.ts)は、タプルでも同じ結果を期待すると `"left"` を取りこぼすことを示します。
 
 [添字の規則](TypeLevelIndex.lean)は `number`、非負の安全な整数、先頭に余分なゼロのない十進文字列、`"length"` とそれらの union を扱います。タプルでは既知の位置だけを読めます。配列の長さは `number` で、文字列リテラルでも長さは `number`、要素は `string` です。ここでは型を計算します。実行時の範囲と副作用については [`--pure-text`](Operations.ja.md) を参照してください。
+
+## 型ガードの真偽両方を検査する
+
+```sh
+target/debug/ts-verify --type-level proofs/guards/typeGuards.ts
+target/debug/ts-verify --type-guards proofs/guards/typeGuardsFault.ts
+```
+
+型ガード `function isA(x: T): x is A` には、`true` なら A に属し、`false` なら A に属さないことを求めます。
+[分類の証明](TypeGuards.lean) は、対応する式で観測できる結果が 16 分類への写像で保存されることを示します。これにより T の全入力が対象になります。
+[読み取り](TypeGuardsRead.lean) は、単項の公開関数すべてについて引数と対象型の対応、短絡評価が返す値、戻り値が真偽値であることも検査します。
+
+[反例集](guards/typeGuardsFault.ts) の `Object.is(x, 0)` だけでは、型 `0` に含まれる `-0` を取りこぼします。
+`!!x` で文字列を判定すると空文字列を取りこぼします。他にも `NaN`、無限大、`null`、関数参照を区別する例があります。
+`Number.isNaN`、`Number.isFinite`、`Object.is` は変更されていないと仮定します。
+任意のユーザー関数の呼び出し、アクセサー、構造的オブジェクト型、コメントはこのモードの対象外です。
+
+## アサーション関数の正常復帰を検査する
+
+```sh
+target/debug/ts-verify --asserts-type proofs/objects/assertTruthyFault.ts
+target/debug/ts-verify --batch --type-level --jobs 1 --json proofs/objects/assertNeverInput.ts proofs/objects/assertAlwaysThrows.ts
+```
+
+`asserts` で指定した条件は正常に戻ったときに成立する必要があります。先に宣言した非公開の型ガードには真偽両方の正しさを要求します。
+[検証定理](AssertionsType.lean) は、入力が一つでも存在するか、正常に戻る入力があるかも示します。
+入力が空の場合と、入力があっても必ず例外を投げる場合は、どちらも正常復帰時の条件が空虚に成立します。
+
+| 宣言 | 入力が存在する | 正常に戻る入力がある |
+| --- | --- | --- |
+| [assertUnreachable](objects/assertNeverInput.ts) | いいえ | いいえ |
+| [isImpossible](objects/assertAlwaysThrows.ts) | はい | はい。`false` を返す |
+| [assertImpossible](objects/assertAlwaysThrows.ts) | はい | いいえ |
+
+バッチとハーネスの `predicate_inputs` と `normal_returns` は宣言順です。後者はアサーション関数とその補助関数について記録します。
+出力 JS も検証するときは `--asserts` を使います。`--type-level` と `--asserts-type` は TS 原文だけを使います。
 
 ## オーバーロードと実装を検査する
 

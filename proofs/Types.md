@@ -2,7 +2,7 @@
 
 [Setup](README.md) · [Execution proofs](Operations.md) · [日本語](Types.ja.md)
 
-Use `--type-level` on one closed TypeScript source at a time. It recognizes files of type alias contracts, annotated generic declarations, overloaded functions, or generic functions with declared return types. The Rust compiler checks each snapshot in strict mode. Lean reads the same source independently and accounts for the claims in declaration order. This mode uses no JavaScript output.
+Use `--type-level` on one closed TypeScript source at a time. It recognizes files of type alias contracts, annotated generic declarations, overloaded functions, type predicates, assertions, or generic functions with declared return types. The Rust compiler checks each snapshot in strict mode. Lean reads the same source independently and accounts for the claims in declaration order. This mode uses no JavaScript output.
 
 ```sh
 cargo build --locked --release -p tsc-rs-cli
@@ -152,6 +152,54 @@ export type check_implicit = [Row[never], Row[number]];
 The [index examples](types/sequenceIndex.ts) check `Row[K]` on all eight subsets of `0 | 1 | 2`. In particular, when `K = never`, the tuple's numeric index signature yields the union of its element types. A record with only named properties gives `never` for `{ x: 1 }[never]`. In the [counterexamples](types/sequenceIndexFault.ts), expecting the same answer for a tuple misses `"left"`.
 
 The [index rules](TypeLevelIndex.lean) accept `number`, nonnegative safe integers, decimal strings in canonical form, `"length"` and unions of those keys. A specific tuple index must name an existing position. An array's length has type `number`. Even a string literal has length type `number` and element type `string`. For runtime bounds and side effects, see [`--pure-text`](Operations.md).
+
+## Check both branches of a type guard
+
+```sh
+target/debug/ts-verify --type-level proofs/guards/typeGuards.ts
+target/debug/ts-verify --type-guards proofs/guards/typeGuardsFault.ts
+```
+
+For an exported unary `function isA(x: T): x is A`, a result of `true` requires
+membership in A and `false` requires nonmembership. Both statements apply to
+every modeled input of T. The [classification proof](TypeGuards.lean) preserves
+the observations in the restricted expression language across 16 classes.
+The [reader](TypeGuardsRead.lean) checks all declarations, parameter bindings,
+targets, short-circuit values and Boolean returns. It supports primitive tests,
+references, unions and intersections, branches, `Object.is`, `Number.isNaN`
+and `Number.isFinite` with the original intrinsics.
+
+For example, [testing only positive zero](guards/typeGuardsFault.ts) with
+`Object.is(x, 0)` misses `-0`, a member of the TypeScript literal type `0`.
+A guard based on `!!x` misses the empty string. The examples also exercise
+`NaN`, infinity, null and callable objects. The proof covers the modeled
+input domain. This reader excludes arbitrary user calls, accessors, structural
+object types and comments.
+
+## Check assertions on normal return
+
+```sh
+target/debug/ts-verify --asserts-type proofs/objects/assertTruthyFault.ts
+target/debug/ts-verify --batch --type-level --jobs 1 --json proofs/objects/assertNeverInput.ts proofs/objects/assertAlwaysThrows.ts
+```
+
+An assertion promises its condition when it returns normally. A private guard
+before it is checked on both branches even if the assertion happens to be
+correct. [The proofs](AssertionsType.lean) also determine whether a declaration
+admits any inputs and whether it can return normally. An empty domain and an
+assertion that throws on every input both satisfy a normal-return implication
+vacuously. The results distinguish them.
+
+| Declaration | Admits an input | Can return normally |
+| --- | --- | --- |
+| [assertUnreachable](objects/assertNeverInput.ts) | No | No |
+| [isImpossible](objects/assertAlwaysThrows.ts) | Yes | Yes, returning false |
+| [assertImpossible](objects/assertAlwaysThrows.ts) | Yes | No |
+
+The batch and harness fields `predicate_inputs` and `normal_returns` follow
+declaration order. The latter is recorded for assertion files and their helpers.
+Use `--asserts` to check emitted JS too. A proof in `--type-level` or
+`--asserts-type` only uses the original TS source.
 
 ## Check overloads and the implementation
 

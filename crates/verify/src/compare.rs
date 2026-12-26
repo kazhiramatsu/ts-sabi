@@ -456,6 +456,8 @@ fn modules() -> impl DoubleEndedIterator<Item = &'static str> {
             "NamespaceAssignmentTests",
             "NamespaceMergeTests",
             "AssertionsReadTests",
+            "AssertionsTypeTests",
+            "TypeGuardsTests",
             "NamespaceTests",
             "NamespaceReadTests",
             "ObjectEnumEraseReadTests",

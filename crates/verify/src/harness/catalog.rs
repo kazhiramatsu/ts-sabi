@@ -465,6 +465,7 @@ pub(super) const EXECUTABLE: &[(&str, &str, usize, usize)] = &[
     ("import-types", "ImportTypeCases", 1086, 0),
     ("namespace-project", "NamespaceExportCases", 327, 0),
     ("assertions", "AssertionCases", 1107, 0),
+    ("type-guards", "TypeGuardCases", 4704, 0),
     ("type-level", "TypeLevelCases", 6622, 113),
     ("variance", "VarianceCases", 105, 0),
     ("pure-text", "PureTextCases", 96, 0),

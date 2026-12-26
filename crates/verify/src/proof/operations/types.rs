@@ -300,7 +300,19 @@ impl Feature {
     }
 
     pub(crate) fn source_function(self) -> bool {
-        self.generic_type() || self == Self::OverloadType
+        self.generic_type()
+            || matches!(
+                self,
+                Self::OverloadType | Self::TypeGuards | Self::AssertsType
+            )
+    }
+
+    pub(crate) fn assertions(self) -> bool {
+        matches!(self, Self::Asserts | Self::AssertsType)
+    }
+
+    pub(crate) fn predicate(self) -> bool {
+        self.assertions() || self == Self::TypeGuards
     }
 
     pub(crate) fn type_only(self) -> bool {
@@ -312,11 +324,15 @@ impl Feature {
         if let Ok(group) = generics(&file, true) {
             return Ok(group);
         }
-        if let Ok(names) = Self::OverloadType.inspect_file(&file) {
-            return Ok((Self::OverloadType, names));
-        }
-        if let Ok(names) = Self::Variance.inspect_file(&file) {
-            return Ok((Self::Variance, names));
+        for reader in [
+            Self::OverloadType,
+            Self::TypeGuards,
+            Self::AssertsType,
+            Self::Variance,
+        ] {
+            if let Ok(names) = reader.inspect_file(&file) {
+                return Ok((reader, names));
+            }
         }
         Ok((Self::TypeLevel, Self::TypeLevel.inspect_file(&file)?))
     }
@@ -386,6 +402,48 @@ impl Feature {
         encode_text(&mut code, "sourceText", source)?;
         group::verify(self, work, code, names, rejected)
     }
+}
+
+#[test]
+fn predicate_modules_are_complete_and_use_their_own_argument() -> Result<()> {
+    for (case, count, expected) in [
+        ("guards/typeGuards", 11, Feature::TypeGuards),
+        ("guards/typeGuardsFault", 8, Feature::TypeGuards),
+        ("objects/assertObject", 1, Feature::AssertsType),
+        ("objects/assertAlwaysThrows", 2, Feature::AssertsType),
+        ("objects/assertGuardFault", 2, Feature::AssertsType),
+        ("objects/assertTruthyFault", 1, Feature::AssertsType),
+    ] {
+        let source = fs::read_to_string(crate::ROOT.join(format!("proofs/{case}.ts")))?;
+        let (reader, names) = Feature::type_contract(&source)?;
+        assert_eq!(reader, expected);
+        assert!(reader.type_only() && reader.predicate());
+        assert_eq!(names.len(), count);
+        assert_eq!(expected.inspect(&source)?, names);
+        if reader.assertions() {
+            assert_eq!(Feature::Asserts.inspect(&source)?, names);
+        }
+    }
+    let guard = "export function g(x: unknown): x is string { return typeof x === \"string\"; }";
+    let check = "export function a(x: unknown): asserts x { if (!x) throw x; }";
+    for bad in [
+        guard.replace("export ", ""),
+        guard.replace("function", "async function"),
+        guard.replace("x: unknown", "x?: unknown"),
+        guard.replace("x: unknown", "x: unknown, y: unknown"),
+        guard.replace("x: unknown", "x: unknown = 1"),
+        guard.replace("x is", "other is"),
+        guard.replace("x: unknown", "x"),
+        guard.replace("x: unknown", "...x: unknown[]"),
+        check.replace("asserts x", "asserts y"),
+        format!("{guard}{guard}"),
+        format!("{guard}{check}"),
+        format!("{check}{guard}"),
+        format!("{guard} const ignored = 1;"),
+    ] {
+        assert!(Feature::type_contract(&bad).is_err(), "{bad}");
+    }
+    Ok(())
 }
 
 #[test]

@@ -355,6 +355,8 @@ impl Counts {
 struct Verdict {
     type_instances: Option<Vec<usize>>,
     generic_inputs: Option<Vec<bool>>,
+    predicate_inputs: Option<Vec<bool>>,
+    normal_returns: Option<Vec<bool>>,
     selected: Option<&'static str>,
     claims: Counts,
     unique: Option<Counts>,
@@ -370,6 +372,8 @@ impl Verdict {
         Ok(Self {
             type_instances: r.type_instances,
             generic_inputs: r.generic_inputs,
+            predicate_inputs: r.predicate_inputs,
+            normal_returns: r.normal_returns,
             claims: Counts::checked(count, r.failures, 0)?,
             messages: r.messages,
             selected,
@@ -392,6 +396,8 @@ impl Verdict {
             selected: None,
             type_instances: None,
             generic_inputs: None,
+            predicate_inputs: None,
+            normal_returns: None,
             claims: Counts::checked(count, r.failures, r.unknown)?,
             unique: quality(mode.unique(), r.uniqueness)?,
             total: quality(mode.total(), r.totality)?,
@@ -502,7 +508,9 @@ fn collect(opts: &Options) -> Result<(Value, ExitCode)> {
     let mut files = Counts::default();
     let mut claims = Counts::default();
     let mut type_instances = 0usize;
-    let mut domains = report::GenericDomains::default();
+    let mut domains = report::DomainCounts::default();
+    let mut predicates = report::DomainCounts::default();
+    let mut normal = report::DomainCounts::default();
     let mut unique = Counts::default();
     let mut total = Counts::default();
     let mut reports = Vec::with_capacity(items.len());
@@ -527,6 +535,8 @@ fn collect(opts: &Options) -> Result<(Value, ExitCode)> {
         claims.include(result.claims);
         type_instances += result.type_instances.iter().flatten().sum::<usize>();
         domains.include(result.generic_inputs.as_deref());
+        predicates.include(result.predicate_inputs.as_deref());
+        normal.include(result.normal_returns.as_deref());
         if let Some(c) = result.unique {
             unique.include(c);
         }
@@ -540,6 +550,7 @@ fn collect(opts: &Options) -> Result<(Value, ExitCode)> {
             "path":item.path.to_string_lossy(), "status":status, "kind":result.selected.unwrap_or(kind),
             "expected_claims":expected, "claims":result.claims.json(), "type_instances":result.type_instances,
             "generic_inputs":result.generic_inputs,
+            "predicate_inputs":result.predicate_inputs,"normal_returns":result.normal_returns,
             "uniqueness":result.unique.map(Counts::json), "totality":result.total.map(Counts::json),
             "messages":result.messages, "error":row.error,
             "read_us":item.read_us, "verify_us":row.verification_us,"lean":row.lean.json(),
@@ -559,6 +570,8 @@ fn collect(opts: &Options) -> Result<(Value, ExitCode)> {
             "requirements":{"emission":!opts.type_level, "type_level":opts.type_level, "project":opts.project, "ecma":opts.runtime.enabled(), "pure": opts.runtime == Runtime::Pure, "pure_text": opts.runtime == Runtime::PureText,
                 "unique":opts.mode.unique(),"total_spec":opts.mode.total()},
             "type_instances":type_instances, "generic_domains":domains.checked, "empty_generic_domains":domains.empty,
+            "predicate_domains":predicates.checked, "empty_predicate_domains":predicates.empty,
+            "normal_return_checks":normal.checked, "no_normal_returns":normal.empty,
             "files":files.json(), "unclassified_files":items.len()-accepted, "claims":claims.json(),
             "uniqueness":opts.mode.unique().then(|| unique.json()),
             "totality":opts.mode.total().then(|| total.json()),

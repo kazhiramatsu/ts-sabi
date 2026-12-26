@@ -293,6 +293,46 @@ fn count_generic_input_domains_once_and_compare_each_position() {
 }
 
 #[test]
+fn compare_predicate_inputs_and_normal_returns_independently() {
+    let opts = options(&["--case", "objects/assertAlwaysThrows", "--repeat", "2"]).unwrap();
+    let cases = opts.select().unwrap();
+    let mut rows = [1, 2].map(|iteration| Sample {
+        case: &cases[0],
+        iteration,
+        row: Row {
+            result: Observed {
+                status: "proved",
+                proved: 2,
+                predicate_inputs: Some(vec![true, true]),
+                normal_returns: Some(vec![true, false]),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    });
+    let build = |rows: &[Sample<'_>]| report::build(&opts, rows, None, 10, None).unwrap();
+    let result = build(&rows);
+    assert_eq!(result["ok"], true);
+    let coverage = &result["coverage"];
+    assert_eq!(coverage["generic_domains"], 0);
+    assert_eq!(coverage["predicate_domains"], 2);
+    assert_eq!(coverage["empty_predicate_domains"], 0);
+    assert_eq!(coverage["normal_return_checks"], 2);
+    assert_eq!(coverage["no_normal_returns"], 1);
+    rows[1].row.result.normal_returns = Some(vec![false, true]);
+    assert_eq!(
+        build(&rows)["changed_results"][0],
+        "objects/assertAlwaysThrows"
+    );
+    rows[1].row.result.normal_returns = Some(vec![true, false]);
+    rows[1].row.result.predicate_inputs = Some(vec![true, false]);
+    assert_eq!(
+        build(&rows)["changed_results"][0],
+        "objects/assertAlwaysThrows"
+    );
+}
+
+#[test]
 fn track_missing_claims_and_different_evidence_on_repeats() {
     let opts = options(&["--case", "control/for", "--repeat", "2"]).unwrap();
     let cases = opts.select().unwrap();

@@ -910,6 +910,11 @@ import GenericInputTests
 import NamespaceExportOrigins
 import OverloadType
 import OverloadTypeTests
+import AssertionsType
+import AssertionsTypeTests
+import TypeGuards
+import TypeGuardsRead
+import TypeGuardsTests
 
 open Primitive
 
@@ -8341,6 +8346,80 @@ open Primitive
 #print axioms ECMA.Overloads.TypeTests.callable
 #print axioms ECMA.Overloads.TypeTests.implementationFailure
 #print axioms ECMA.Overloads.TypeTests.noFabricatedWitness
+#print axioms ECMA.Assertions.File.function_at
+#print axioms ECMA.Assertions.File.function_names
+#print axioms ECMA.Assertions.Function.hasInput_iff
+#print axioms ECMA.Assertions.Exit.return_iff
+#print axioms ECMA.Assertions.Function.hasNormal_iff
+#print axioms ECMA.Assertions.Function.normal_input
+#print axioms ECMA.Assertions.Function.noNormal_valid
+#print axioms ECMA.Assertions.readTS_iff
+#print axioms ECMA.Assertions.Parsed.same
+#print axioms ECMA.Assertions.Parsed.distinct
+#print axioms ECMA.Assertions.Parsed.hidden
+#print axioms ECMA.Assertions.Parsed.invoked
+#print axioms ECMA.Assertions.Parsed.correctAt
+#print axioms ECMA.Assertions.Parsed.exposesAt
+#print axioms ECMA.Assertions.Parsed.refutedAt
+#print axioms ECMA.Assertions.Parsed.refutedProgram
+#print axioms ECMA.Assertions.Parsed.allProved
+#print axioms ECMA.Assertions.type_iff
+#print axioms ECMA.Assertions.TypeCorrectAt.returns
+#print axioms ECMA.Assertions.TypeCorrectAt.helper
+#print axioms ECMA.Assertions.TypeCounterexampleAt.replay
+#print axioms ECMA.Assertions.Corresponds.parsed
+#print axioms ECMA.Assertions.Corresponds.typeAt_iff
+#print axioms ECMA.Assertions.Corresponds.typeCounterexample_iff
+#print axioms ECMA.Assertions.ProgramCorrect.typed
+#print axioms ECMA.Assertions.Corresponds.type_iff
+#print axioms ECMA.TypeGuards.Sample.mem
+#print axioms ECMA.TypeGuards.Sample.representable
+#print axioms ECMA.TypeGuards.Sample.classify_value
+#print axioms ECMA.TypeGuards.sample_projection
+#print axioms ECMA.TypeGuards.lift_stable
+#print axioms ECMA.TypeGuards.all_inputs
+#print axioms ECMA.TypeGuards.numeric_stable
+#print axioms ECMA.TypeGuards.Literal.strict_eq
+#print axioms ECMA.TypeGuards.Literal.isEqual_iff
+#print axioms ECMA.TypeGuards.Literal.stable
+#print axioms ECMA.TypeGuards.Ty.holds_iff
+#print axioms ECMA.TypeGuards.Ty.stable
+#print axioms ECMA.TypeGuards.Ty.subset_iff
+#print axioms ECMA.TypeGuards.Probe.self_strict
+#print axioms ECMA.TypeGuards.Probe.stable
+#print axioms ECMA.TypeGuards.Expr.eval_truth
+#print axioms ECMA.TypeGuards.Expr.returns
+#print axioms ECMA.TypeGuards.Expr.stable
+#print axioms ECMA.TypeGuards.Body.returns
+#print axioms ECMA.TypeGuards.Body.stable
+#print axioms ECMA.TypeGuards.Function.returns
+#print axioms ECMA.TypeGuards.Function.target_subset
+#print axioms ECMA.TypeGuards.Function.hasInput_iff
+#print axioms ECMA.TypeGuards.Function.empty_valid
+#print axioms ECMA.TypeGuards.Function.Valid.branch
+#print axioms ECMA.TypeGuards.Function.issue_iff
+#print axioms ECMA.TypeGuards.Function.stable
+#print axioms ECMA.TypeGuards.Function.verdict_iff
+#print axioms ECMA.TypeGuards.Function.reproduces
+#print axioms ECMA.TypeGuards.Function.Reproduces.refutes
+#print axioms ECMA.TypeGuards.File.count_eq
+#print axioms ECMA.TypeGuards.File.name_at
+#print axioms ECMA.TypeGuards.File.verdict_at
+#print axioms ECMA.TypeGuards.File.verify_iff
+#print axioms ECMA.TypeGuards.readTS_iff
+#print axioms ECMA.TypeGuards.Parsed.same
+#print axioms ECMA.TypeGuards.Parsed.distinct
+#print axioms ECMA.TypeGuards.Parsed.nonempty
+#print axioms ECMA.TypeGuards.Parsed.invoked
+#print axioms ECMA.TypeGuards.Parsed.correctAt
+#print axioms ECMA.TypeGuards.Parsed.exposesAt
+#print axioms ECMA.TypeGuards.Parsed.refutedAt
+#print axioms ECMA.TypeGuards.Parsed.refutedProgram
+#print axioms ECMA.TypeGuards.Parsed.allProved
+#print axioms ECMA.TypeGuards.type_iff
+#print axioms ECMA.TypeGuards.TypeCorrectAt.returns
+#print axioms ECMA.TypeGuards.TypeCounterexampleAt.replay
+#print axioms ECMA.TypeGuards.boolean_truth
 
 def atomName : Atom → String
   | .str => "string"

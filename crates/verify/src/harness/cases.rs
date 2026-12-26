@@ -95,6 +95,8 @@ pub(super) struct Observed {
     pub node_version: Option<String>,
     pub type_instances: Option<Vec<usize>>,
     pub generic_inputs: Option<Vec<bool>>,
+    pub predicate_inputs: Option<Vec<bool>>,
+    pub normal_returns: Option<Vec<bool>>,
     pub script_us: Option<(u64, u64)>,
     pub rust_us: Option<u64>,
     pub reference_us: Option<u64>,
@@ -107,6 +109,7 @@ impl Observed {
         json!({
             "type_instances":self.type_instances,
             "generic_inputs":self.generic_inputs,
+            "predicate_inputs":self.predicate_inputs,"normal_returns":self.normal_returns,
             "outcome": self.status, "evidence": self.evidence, "proved":self.proved,
             "refuted":self.refuted, "unknown":self.unknown,
             "ambiguous":self.quality.map(|(a,_)|a), "partial":self.quality.map(|(_,p)|p),
@@ -788,14 +791,19 @@ impl Run<'_> {
                         return Err(format!("incorrect finite coverage for {}", case.id).into());
                     }
                 }
-                if f.generic() {
-                    let flags = report
-                        .generic_inputs
-                        .as_deref()
-                        .ok_or("missing generic input domains")?;
+                if f.generic() || f.predicate() {
+                    let flags = if f.generic() {
+                        &report.generic_inputs
+                    } else {
+                        &report.predicate_inputs
+                    }
+                    .as_deref()
+                    .ok_or("missing input domains")?;
                     let expected_empty: &[usize] = match case.id.as_str() {
                         "generics/emptyDomain" => &[0, 1, 3],
                         "generics/emptyForward" => &[0, 1],
+                        "objects/assertNeverInput" => &[0],
+                        "guards/typeGuards" => &[10],
                         _ => &[],
                     };
                     let audited = |tag: &str| {
@@ -807,14 +815,39 @@ impl Run<'_> {
                         || !audited("inputs")
                         || !flags.iter().enumerate().all(|(i, &present)| {
                             present != expected_empty.contains(&i)
-                                && present != report.messages[i].contains("proved vacuously")
+                                && present
+                                    != report.messages[i].contains("no input in the modeled domain")
                                 && audited(&format!("input_{i}"))
                         })
                     {
                         return Err(format!("incorrect input domains for {}", case.id).into());
                     }
+                    if f.assertions() {
+                        let normal = report
+                            .normal_returns
+                            .as_deref()
+                            .ok_or("missing normal return domains")?;
+                        let no_normal: &[usize] = match case.id.as_str() {
+                            "objects/assertNeverInput" => &[0],
+                            "objects/assertAlwaysThrows" => &[1],
+                            _ => &[],
+                        };
+                        if normal.len() != flags.len()
+                            || !audited("normals")
+                            || !normal.iter().enumerate().all(|(i, &returns)| {
+                                returns != no_normal.contains(&i)
+                                    && (!returns && flags[i])
+                                        == report.messages[i].contains("no normal return")
+                                    && audited(&format!("normal_{i}"))
+                            })
+                        {
+                            return Err(format!("incorrect normal returns for {}", case.id).into());
+                        }
+                    }
                 }
                 obs.generic_inputs = report.generic_inputs;
+                obs.predicate_inputs = report.predicate_inputs;
+                obs.normal_returns = report.normal_returns;
                 obs.type_instances = report.type_instances;
                 obs.detail = report.messages;
                 obs.evidence = Some(f.label());
