@@ -17,7 +17,7 @@ def Input.truth : Input → Bool
   | .prim v => truthy v
   | .obj _ | .fn _ => true
 
-def Input.typeof : Input → Guard
+def Input.typeof : Input → Primitive.Guard
   | .prim v => typeOf v.tag
   | .obj _ => .obj
   | .fn _ => .fn

@@ -61,8 +61,9 @@ from starting several checks at once.
 
 ```sh
 target/debug/ts-verify --require-js proofs/rawTemplate.ts
-target/debug/ts-verify --jsx proofs/jsx/render.tsx --emit-js target/render.js --emit target/render.lean
-target/debug/ts-verify --jsx proofs/jsx/render.tsx --match-js target/render.js --replay target/render.lean
+target/debug/ts-verify --jsx-contracts proofs/jsx/contracts.tsx
+target/debug/ts-verify --jsx --emit-js target/render.js proofs/jsx/render.tsx --emit target/render.lean
+target/debug/ts-verify --jsx --match-js target/render.js proofs/jsx/render.tsx --replay target/render.lean
 ```
 
 [The raw template example](rawTemplate.ts) checks that backslashes survive
@@ -72,6 +73,25 @@ fragment, and proves the result is `22n * x + 50n` for every bigint input.
 Choose fresh output paths. The last command checks the saved JS and replays
 the certificate. See [the supported TSX fragment](Operations.md) for the
 factory and property restrictions.
+
+For [component contracts](jsx/contracts.tsx), place a matching `_ensures`
+function after each implementation. `--jsx-contracts` checks every component,
+including unused ones, and the renderer. Both `--jsx` and `--batch` recognize
+this form automatically.
+
+## Verify a UMD library's public API
+
+```sh
+target/debug/ts-verify --umd proofs/umd/toolkit.ts proofs/umd/toolkit.d.ts
+target/debug/ts-verify --batch --jobs 1 proofs/umd/equals.ts proofs/jsx/contracts.tsx
+```
+
+The [declaration](umd/toolkit.d.ts) and [script](umd/toolkit.ts) are
+type-checked independently. Lean reads both files and the emitted JavaScript,
+checks the exported names and arities on each loader branch, and verifies
+the contracts of every factory function, including private helpers.
+In batch mode the declaration is the sibling with the same stem and a
+`.d.ts` extension. See the [host assumptions](Operations.md).
 
 ## Verifying emitted JavaScript
 

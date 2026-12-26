@@ -5,7 +5,11 @@ use crate::{
     javascript,
     program::{self, stateful, Program},
     project::Project,
-    proof::{self, effects, Model, Summary},
+    proof::{
+        self, effects,
+        operations::{Declaration, Texts},
+        Model, Summary,
+    },
     Mode, Result, USAGE,
 };
 use serde_json::{json, Value};
@@ -80,7 +84,7 @@ enum Input {
     Project(Project, Box<Program>),
     State(String, stateful::Surface, usize),
     Heap(String, &'static str),
-    Operation(String, Feature, Vec<String>),
+    Operation(String, Feature, Vec<String>, Option<Declaration>),
 }
 
 impl Input {
@@ -99,8 +103,8 @@ impl Input {
             if opts.mode != Mode::Source || opts.runtime {
                 return Err("requested proof requires a direct TypeScript program".into());
             }
-            let exports = Feature::Jsx.inspect(&source)?;
-            return Ok(Self::Operation(source, Feature::Jsx, exports));
+            let (feature, exports) = Feature::Jsx.resolve(&source)?;
+            return Ok(Self::Operation(source, feature, exports, None));
         }
         let file = program::parse_checked(&source)?;
         let reason = match program::translate_file(&file, &source) {
@@ -124,7 +128,12 @@ impl Input {
         let state = stateful::inspect_file(&file).ok();
         if state.as_ref().is_none_or(|s| s.cells.is_empty()) {
             if let Some((feature, exports)) = Feature::contract(&file) {
-                return Ok(Self::Operation(source, feature, exports));
+                let declaration = if feature == Feature::Umd {
+                    Some(Declaration::read(&path.with_extension("d.ts"))?)
+                } else {
+                    None
+                };
+                return Ok(Self::Operation(source, feature, exports, declaration));
             }
         }
         if let Some(surface) = state {
@@ -140,7 +149,7 @@ impl Input {
             Self::Project(_, p) => ("project", p.claims.len()),
             Self::State(_, _, count) => ("state", *count),
             Self::Heap(..) => ("heap", 1),
-            Self::Operation(_, f, names) => (f.label(), names.len()),
+            Self::Operation(_, f, names, _) => (f.label(), names.len()),
         }
     }
 
@@ -155,7 +164,7 @@ impl Input {
             }
             Self::State(..) => groups.state = true,
             Self::Heap(..) => groups.objects = true,
-            Self::Operation(_, f, _) => {
+            Self::Operation(_, f, ..) => {
                 groups.readers.insert(f.model().into());
             }
         }
@@ -181,21 +190,33 @@ impl Input {
         // emit_checked runs the strict compiler with noEmitOnError, isolates
         // type roots, checks the snapshot again and validates the JS syntax.
         let language = match self {
-            Self::Operation(_, feature, _) => feature.language(),
+            Self::Operation(_, feature, ..) => feature.language(),
             _ => crate::Language::Ts,
         };
         fs::write(work.join(language.snapshot()), source)?;
         let target = match self {
-            Self::Operation(_, feature, _) => feature.target(),
+            Self::Operation(_, feature, ..) => feature.target(),
             _ => crate::ModuleTarget::Es,
         };
+        if let Self::Operation(_, _, _, Some(decl)) = self {
+            decl.check(&crate::compiler(), work)?;
+        }
         let js = javascript::emit_language(work, source, language, target)?;
         if let Self::Direct(_, p, callback) = self {
             // The specialized path can prove equivalence via reachable
             // states or produce a shortest witness. Retain general contracts
             // when its reader or proof does not accept this program.
             let alternate_error = if let Some((feature, names)) = callback {
-                match feature.verify(work, source, &js, names.clone(), Model::Batch) {
+                match feature.verify(
+                    work,
+                    Texts {
+                        source,
+                        js: &js,
+                        declaration: None,
+                    },
+                    names.clone(),
+                    Model::Batch,
+                ) {
                     Ok(r) => return Verdict::operation(count, Some(feature.label()), r),
                     Err(err) => Some(err),
                 }
@@ -223,9 +244,16 @@ impl Input {
         let report = match self {
             Self::State(_, surface, _) => effects::verify(work, source, &js, surface, Model::Batch),
             Self::Heap(_, name) => effects::heap::verify(work, source, &js, name, Model::Batch),
-            Self::Operation(_, f, names) => {
-                f.verify(work, source, &js, names.clone(), Model::Batch)
-            }
+            Self::Operation(_, f, names, declaration) => f.verify(
+                work,
+                Texts {
+                    source,
+                    js: &js,
+                    declaration: declaration.as_ref(),
+                },
+                names.clone(),
+                Model::Batch,
+            ),
             _ => unreachable!(),
         }?;
         Verdict::operation(count, None, report)

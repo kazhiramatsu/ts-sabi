@@ -1085,7 +1085,14 @@ pub(super) fn parse_language(
     source: &str,
     language: crate::Language,
 ) -> Result<tsc_syntax::SourceFile> {
-    let filename = language.snapshot();
+    parse_isolated(source, language.snapshot())
+}
+
+pub(super) fn parse_declaration(source: &str) -> Result<tsc_syntax::SourceFile> {
+    parse_isolated(source, "api.d.ts")
+}
+
+fn parse_isolated(source: &str, filename: &str) -> Result<tsc_syntax::SourceFile> {
     let options = ParseOptions {
         script_kind: tsc_syntax::ScriptKind::ensure_from_file_name(filename),
         ..ParseOptions::default()

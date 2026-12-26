@@ -71,6 +71,34 @@ fn returns_promise(arena: &NodeArena, f: NodeId) -> bool {
     })
 }
 
+fn jsx_function(arena: &NodeArena, id: NodeId, exported: bool) -> Result<String> {
+    let f = arena
+        .node(id)
+        .as_function_declaration()
+        .ok_or("expected a JSX function")?;
+    let visibility = match f.modifiers {
+        None => !exported,
+        Some(mods) => {
+            exported
+                && matches!(arena.node_array(mods).nodes, [id]
+            if arena.node(*id).kind == K::ExportKeyword)
+        }
+    };
+    if !visibility
+        || f.body.is_none()
+        || f.asterisk_token.is_some()
+        || !f
+            .r#type
+            .is_some_and(|ty| arena.node(ty).kind == K::BigIntKeyword)
+        || !f
+            .parameters
+            .is_some_and(|p| arena.node_array(p).nodes.len() == 1)
+    {
+        return Err("expected a unary JSX function with a bigint result".into());
+    }
+    Ok(program::ident(arena, f.name)?.to_owned())
+}
+
 impl Feature {
     pub(crate) fn inspect(self, source: &str) -> Result<Vec<String>> {
         self.inspect_file(&program::parse_language(source, self.language())?)
@@ -127,6 +155,9 @@ impl Feature {
         let items = arena
             .node_array(root.statements.ok_or("empty source file")?)
             .nodes;
+        if self == Self::Umd {
+            return super::umd::names(arena, items);
+        }
         if self == Self::Asserts {
             return super::group::assertion_names(arena, items);
         }
@@ -447,6 +478,39 @@ impl Feature {
             {
                 check_post(*f, *post, &[2, 3, 7])?;
                 std::slice::from_ref(f)
+            }
+            (Self::JsxContracts, [global, factory, fragment, components @ .., f, post])
+                if !components.is_empty()
+                    && arena.node(*global).kind == K::ModuleDeclaration
+                    && arena.node(*factory).as_function_declaration().is_some_and(|fun|
+                        program::ident(arena, fun.name) == Ok("h") && fun.modifiers.is_none())
+                    && arena.node(*fragment).kind == K::VariableStatement
+                    && descendants(arena, *f).any(|id| matches!(
+                         arena.node(id).kind,
+                         K::JsxElement | K::JsxFragment | K::JsxSelfClosingElement
+                    )) =>
+            {
+                let mut names = Vec::new();
+                let mut rest = components;
+                while let [id, tail @ ..] = rest {
+                    if arena.node(*id).kind == K::VariableStatement {
+                        // The Lean readers check the UI object and its bindings.
+                        rest = tail;
+                        continue;
+                    }
+                    let [spec, tail @ ..] = tail else {
+                        return Err("missing JSX component contract".into());
+                    };
+                    check_post(*id, *spec, &[2])?;
+                    names.push(jsx_function(arena, *id, false)?);
+                    rest = tail;
+                }
+                if names.is_empty() {
+                    return Err("expected a JSX component and its contract".into());
+                }
+                check_post(*f, *post, &[2])?;
+                names.push(jsx_function(arena, *f, true)?);
+                return Ok(names);
             }
             (Self::Jsx, [global, factory, fragment, components @ .., f, post])
                 if arena.node(*global).kind == K::ModuleDeclaration

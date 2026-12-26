@@ -20,6 +20,14 @@ mod resources;
 mod returns;
 mod settlement;
 mod sparse;
+mod umd;
+pub(crate) use umd::Declaration;
+
+pub(crate) struct Texts<'a> {
+    pub source: &'a str,
+    pub js: &'a str,
+    pub declaration: Option<&'a Declaration>,
+}
 
 mod catalog;
 pub(crate) use catalog::Feature;
@@ -38,6 +46,7 @@ impl Proposal<'_> {
         let path = self.work.join("Probe.lean");
         let ns = self.feature.scope();
         let prefix = self.feature.label();
+        let (reader, inputs) = self.feature.reader();
         let model = self.model;
         std::fs::write(
             &path,
@@ -47,7 +56,7 @@ set_option maxRecDepth 32000
 set_option maxHeartbeats 4000000
 
 #eval do
-  let some {prefix}_file := {ns}.readPair sourceText emittedText | return ← IO.println "unsupported"
+  let some {prefix}_file := {ns}.{reader} {inputs} | return ← IO.println "unsupported"
 {body}
 "#
             ),
@@ -203,24 +212,44 @@ impl Feature {
         }
     }
 
+    fn reader(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Umd => ("readTriple", "declarationText sourceText emittedText"),
+            _ => ("readPair", "sourceText emittedText"),
+        }
+    }
+
     pub(crate) fn target(self) -> crate::ModuleTarget {
         match self {
             Self::CommonJs => crate::ModuleTarget::CommonJs,
+            Self::Umd => crate::ModuleTarget::Script,
             _ => crate::ModuleTarget::Es,
         }
     }
 
     pub(crate) fn language(self) -> crate::Language {
-        if self == Self::Jsx {
+        if matches!(self, Self::Jsx | Self::JsxContracts) {
             crate::Language::Tsx
         } else {
             crate::Language::Ts
         }
     }
 
-    pub(crate) fn emit(self, work: &Path, source: &str) -> Result<(Vec<String>, String)> {
-        let name = self.inspect(source)?;
+    pub(crate) fn resolve(self, source: &str) -> Result<(Self, Vec<String>)> {
+        if self == Self::Jsx {
+            // A component postcondition cannot be silently discarded. The
+            // renderer-only reader rejects any private Boolean declaration.
+            if let Ok(names) = Self::JsxContracts.inspect(source) {
+                return Ok((Self::JsxContracts, names));
+            }
+        }
+        Ok((self, self.inspect(source)?))
+    }
+
+    pub(crate) fn emit(self, work: &Path, source: &str) -> Result<(Self, Vec<String>, String)> {
+        let (feature, name) = self.resolve(source)?;
         Ok((
+            feature,
             name,
             javascript::emit_language(work, source, self.language(), self.target())?,
         ))
@@ -229,15 +258,28 @@ impl Feature {
     pub(crate) fn verify(
         self,
         work: &Path,
-        source: &str,
-        js: &str,
+        texts: Texts<'_>,
         exports: Vec<String>,
         format: Model,
     ) -> Result<effects::Report> {
+        let Texts {
+            source,
+            js,
+            declaration,
+        } = texts;
         let mut code = library::operation(format, self.model())?;
+        if (self == Self::Umd) != declaration.is_some() {
+            return Err("expected a declaration exactly for UMD verification".into());
+        }
+        if let Some(decl) = declaration {
+            encode_text(&mut code, "declarationText", decl.text())?;
+        }
         encode_text(&mut code, "sourceText", source)?;
         encode_text(&mut code, "emittedText", js)?;
-        if matches!(self, Self::Namespace | Self::CommonJs | Self::Asserts) {
+        if matches!(
+            self,
+            Self::Namespace | Self::CommonJs | Self::Asserts | Self::JsxContracts | Self::Umd
+        ) {
             return group::verify(self, work, code, &exports);
         }
         let ns = self.scope();

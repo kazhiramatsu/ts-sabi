@@ -505,6 +505,14 @@ impl Run<'_> {
             digest.update(text.as_bytes());
             Ok(())
         };
+        let declaration = if matches!(case.suite, Suite::Operation(super::Feature::Umd, _)) {
+            let path = format!("{}.d.ts", case.id);
+            let decl = proof::operations::Declaration::read(&self.proofs.join(&path))?;
+            include(&path, decl.text())?;
+            Some(decl)
+        } else {
+            None
+        };
         let (project, source) = if matches!(case.suite, Suite::Project(_)) {
             let input = Project::load(&input)?;
             for m in &input.modules {
@@ -533,6 +541,9 @@ impl Run<'_> {
             if let Some(input) = &project {
                 input.check_with(self.work, binary)
             } else if let Suite::Operation(feature, _) = case.suite {
+                if let Some(decl) = &declaration {
+                    decl.check(binary, self.work)?;
+                }
                 crate::typecheck_for(binary, &snapshot, feature.target())
             } else {
                 typecheck(binary, &snapshot)
@@ -564,8 +575,16 @@ impl Run<'_> {
                 obs.project(self, project.as_ref().ok_or("missing project")?, goal)
             }
             Suite::Operation(f, expected) => {
-                let (name, js) = f.emit(self.work, &source)?;
-                let report = f.verify(self.work, &source, &js, name, self.model)?;
+                let (selected, name, js) = f.emit(self.work, &source)?;
+                if selected != f {
+                    return Err("fixture selected a different operational model".into());
+                }
+                let texts = proof::operations::Texts {
+                    source: &source,
+                    js: &js,
+                    declaration: declaration.as_ref(),
+                };
+                let report = f.verify(self.work, texts, name, self.model)?;
                 if !report
                     .certificate
                     .contains(&format!("#print axioms {}_program\n", f.label()))

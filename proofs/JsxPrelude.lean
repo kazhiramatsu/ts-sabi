@@ -132,7 +132,7 @@ private def policy (typed : Bool) (raw : List Token) : Option (Factory × List T
   | [w, missing] => return (.nullable w missing dispatch, rest)
   | _ => none
 
-private def componentParam (typed generic : Bool) : List Item → Option Ident
+def componentParam (typed generic : Bool) : List Item → Option Ident
   | [.word p] => if typed then none else some p
   | [.word p, .punct 58, .group 123 [.word key, .punct 58, .word kind]] => do
     _root_.guard (typed && key == letters "value" && kind == letters (if generic then "T" else "bigint"))
@@ -149,13 +149,19 @@ private def typeParameter (typed : Bool) : List Item → Option (Bool × List It
     return (true, rest)
   | items => some (false, items)
 
-private def declarations (typed : Bool) (factory : Factory) : Nat → List Item → Option Context
-  | _, [] => some ⟨factory,[],[],[]⟩
+-- The group checker consumes an exact postcondition immediately after
+-- each private component. The ordinary reader consumes no extra tokens.
+abbrev Following (α : Type) :=
+  Nat → Component → List Item → Option (α × List Item)
+
+private def declarations (typed : Bool) (factory : Factory) (next : Following α) :
+    Nat → List Item → Option (Context × List α)
+  | _, [] => some (⟨factory,[],[],[]⟩, [])
   | _, [.word kw, .word obj, .punct 61, .group 123 members, .punct 59] => do
     _root_.guard (kw == letters "const" && obj == letters "UI" && !members.isEmpty)
     let keys ← (members.splitOnP (Item.atCode 44)).mapM shorthand
     _root_.guard (keys.eraseDups.length == keys.length)
-    return ⟨factory,[],keys,[]⟩
+    return (⟨factory,[],keys,[]⟩, [])
   | fuel + 1, .word kw :: .word name :: params => do
     _root_.guard (kw == letters "function" && permitted name &&
       Effect.Reader.binding name && name.head?.any (fun c => 65 ≤ c && c ≤ 90))
@@ -166,35 +172,44 @@ private def declarations (typed : Bool) (factory : Factory) : Nat → List Item 
     _root_.guard (ret == letters "return")
     let (expr, [.punct 59]) ← Scalar.parse fuel 1 terms | none
     let body ← Objects.Locals.Reader.arithmetic {target := some p} expr
-    let more ← declarations typed factory fuel tail
+    let fn : Component := ⟨name, p, body⟩
+    let (o, rest) ← next fuel fn tail
+    let (more, posts) ← declarations typed factory next fuel rest
     _root_.guard (more.components.all (·.name != name) && (more.members.isEmpty || name != letters "UI"))
-    return { more with
-      components := ⟨name, p, body⟩ :: more.components
-      generic := if generic then name :: more.generic else more.generic }
+    return ({ more with
+      components := fn :: more.components
+      generic := if generic then name :: more.generic else more.generic }, o :: posts)
   | _, _ => none
 
-private def context (typed : Bool) (factory : Factory) (fuel : Nat)
-    (tail : List Token) : Option Context := do
+private def context (typed : Bool) (factory : Factory) (next : Following α) (fuel : Nat)
+    (tail : List Token) : Option (Context × List α) := do
   _root_.guard ((factory.dispatch || tail.isEmpty) && tail.all number)
-  let ctx ← declarations typed factory fuel (← group [] [] tail)
+  let (ctx, posts) ← declarations typed factory next fuel (← group [] [] tail)
   _root_.guard (ctx.members.all fun name => ctx.components.any (·.name == name))
-  return ctx
+  return (ctx, posts)
 
-def afterFactory (typed : Bool) (text : List Nat) : Option (Context × List Nat) := do
+def afterFactoryWith (typed : Bool) (after : Following α) (text : List Nat) :
+    Option (Context × List α × List Nat) := do
   let canonical := letters (if typed then sourceFactory else emittedFactory)
-  if let some next := skipPrefix canonical text then return (⟨.classic 2, [], [], []⟩, next)
+  if let some next := skipPrefix canonical text then return (⟨.classic 2, [], [], []⟩, [], next)
   if let some next := skipPrefix (letters (prelude typed true false "2n" "1n")) text then
-    return (⟨.nullable 2 1 false, [], [], []⟩, next)
+    return (⟨.nullable 2 1 false, [], [], []⟩, [], next)
   if let some next := skipPrefix (letters (prelude typed true true "2n" "1n")) text then
     let (bindings, rest) ← splitExport [] next
     _root_.guard (clean 0 false false bindings)
-    return (← context typed (.nullable 2 1 true) bindings.length (← lex bindings), rest)
+    let (ctx, posts) ← context typed (.nullable 2 1 true) after bindings.length (← lex bindings)
+    return (ctx, posts, rest)
   if let some next := skipPrefix (letters (prelude typed false false "2n" "0n" true)) text then
-    return (⟨.flag 2, [], [], []⟩, next)
+    return (⟨.flag 2, [], [], []⟩, [], next)
   let (header, rest) ← splitExport [] text
   _root_.guard (clean 0 false false header)
   let (factory, tail) ← policy typed (← lex header)
-  return (← context typed factory header.length tail, rest)
+  let (ctx, posts) ← context typed factory after header.length tail
+  return (ctx, posts, rest)
+
+def afterFactory (typed : Bool) (text : List Nat) : Option (Context × List Nat) := do
+  let (ctx, _, rest) ← afterFactoryWith typed (fun _ _ tail => some ((), tail)) text
+  return (ctx, rest)
 
 def entry (ctx : Context) (typed : Bool) (raw : List Nat) :
     Option (Objects.Locals.Reader.Entry × Ident) := do

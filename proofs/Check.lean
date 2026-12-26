@@ -812,6 +812,14 @@ import NamespaceAssignmentRead
 import NamespaceAssignmentCall
 import NamespaceAssignment
 import NamespaceAssignmentTests
+import JsxComponents
+import JsxContractRead
+import JsxContracts
+import JsxContractsTests
+import UMDModel
+import UMDRead
+import UMDProgram
+import UMDTests
 
 open Primitive
 
@@ -6828,6 +6836,60 @@ open Primitive
 #print axioms ECMA.Namespaces.Assignment.Corresponds.refutedProgram
 #print axioms ECMA.Namespaces.Assignment.Corresponds.satisfies
 #print axioms ECMA.Namespaces.Assignment.Corresponds.allProved
+#print axioms ECMA.JSX.Call.issued
+#print axioms ECMA.JSX.Contracts.independent_eval
+#print axioms ECMA.JSX.Contracts.readPair_iff
+#print axioms ECMA.JSX.Contracts.Corresponds.coverage
+#print axioms ECMA.JSX.Contracts.Corresponds.assertion
+#print axioms ECMA.JSX.Contracts.Corresponds.order
+#print axioms ECMA.JSX.Contracts.Executed.unique
+#print axioms ECMA.JSX.Contracts.Corresponds.executedAt
+#print axioms ECMA.JSX.Contracts.Task.answerAffine
+#print axioms ECMA.JSX.Contracts.Task.wantedAffine
+#print axioms ECMA.JSX.Contracts.Task.proves
+#print axioms ECMA.JSX.Contracts.Task.fails
+#print axioms ECMA.JSX.Contracts.Corresponds.correctAt
+#print axioms ECMA.JSX.Contracts.Corresponds.exposesAt
+#print axioms ECMA.JSX.Contracts.Corresponds.refutedAt
+#print axioms ECMA.JSX.Contracts.Corresponds.refutedProgram
+#print axioms ECMA.JSX.Contracts.Corresponds.allProved
+#print axioms ECMA.JSX.Contracts.program_iff
+#print axioms ECMA.JSX.Contracts.Corresponds.dispatch
+#print axioms ECMA.JSX.Contracts.Corresponds.dispatchJS
+#print axioms ECMA.JSX.Contracts.Corresponds.rendered
+#print axioms ECMA.UMD.Factory.hidden
+#print axioms ECMA.UMD.Factory.matches_iff
+#print axioms ECMA.UMD.Surface.check_iff
+#print axioms ECMA.UMD.Implements.private_name
+#print axioms ECMA.UMD.Implements.has_method
+#print axioms ECMA.UMD.Host.route_iff
+#print axioms ECMA.UMD.Program.common
+#print axioms ECMA.UMD.Program.defer
+#print axioms ECMA.UMD.Program.global_write
+#print axioms ECMA.UMD.Program.frame
+#print axioms ECMA.UMD.Program.receive
+#print axioms ECMA.UMD.Implements.available
+#print axioms ECMA.UMD.Factory.entry_checked
+#print axioms ECMA.UMD.Factory.Call.unique
+#print axioms ECMA.UMD.Factory.call_private
+#print axioms ECMA.UMD.Factory.call_correct
+#print axioms ECMA.UMD.Implements.available_correct
+#print axioms ECMA.UMD.build_iff
+#print axioms ECMA.UMD.readTriple_iff
+#print axioms ECMA.UMD.Corresponds.shapes
+#print axioms ECMA.UMD.Corresponds.published
+#print axioms ECMA.UMD.Corresponds.coverage
+#print axioms ECMA.UMD.Corresponds.distinct
+#print axioms ECMA.UMD.Corresponds.checked
+#print axioms ECMA.UMD.Corresponds.no_orphans
+#print axioms ECMA.UMD.Corresponds.verdictAt
+#print axioms ECMA.UMD.Corresponds.correctAt
+#print axioms ECMA.UMD.Corresponds.exposesAt
+#print axioms ECMA.UMD.Corresponds.refutedAt
+#print axioms ECMA.UMD.Corresponds.refutedProgram
+#print axioms ECMA.UMD.Corresponds.checkedAll
+#print axioms ECMA.UMD.Corresponds.allProved
+#print axioms ECMA.UMD.program_iff
 
 def atomName : Atom → String
   | .str => "string"

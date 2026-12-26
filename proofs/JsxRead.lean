@@ -236,8 +236,7 @@ private def render (ctx : Context) (e : Objects.Locals.Reader.Entry)
     some ⟨e.name, x, ctx.components, ctx.members, tag, empty, some arg, cs, e.post⟩
   | _ => none
 
-def source (text : List Nat) : Option File := do
-  let (ctx, body) ← afterFactory true text
+def sourceBody (ctx : Context) (body : List Nat) : Option File := do
   let (head, rest) := body.span (· != 60)
   -- A semicolon may terminate a character reference inside the JSX.
   -- Consume the element before checking the statement terminator.
@@ -295,10 +294,17 @@ mutual
       return .cons (← expression ctx x fuel a) (← arguments ctx x fuel rest)
 end
 
-def emission (text : List Nat) : Option Emitted := do
-  let (ctx, body) ← afterFactory false text
+def emissionBody (ctx : Context) (body : List Nat) : Option Emitted := do
   let (e, x) ← entry ctx false body
   render ctx e x none (← expression ctx x body.length (← returned e.code))
+
+def source (text : List Nat) : Option File := do
+  let (ctx, body) ← afterFactory true text
+  sourceBody ctx body
+
+def emission (text : List Nat) : Option Emitted := do
+  let (ctx, body) ← afterFactory false text
+  emissionBody ctx body
 
 end Reader
 

@@ -170,6 +170,60 @@ fn jsx_requires_a_tsx_implementation_and_an_explicit_contract() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn jsx_component_contracts_select_all_functions_in_order() -> Result<()> {
+    let source = Language::Tsx.read(&ROOT.join("proofs/jsx/contractsUnusedBroken.tsx"))?;
+    let (feature, names) = Feature::Jsx.resolve(&source)?;
+    assert_eq!(feature, Feature::JsxContracts);
+    assert_eq!(names, ["Score", "Shift", "render"]);
+    assert!(Feature::Jsx.inspect(&source).is_err());
+    assert!(Feature::JsxContracts
+        .inspect(&Language::Tsx.read(&ROOT.join("proofs/jsx/components.tsx"))?)
+        .is_err());
+    for bad in [
+        source.replace("Score_ensures", "Other_ensures"),
+        source.replace("function Shift(", "export function Shift("),
+        source.replace("export function render", "function render"),
+        source.replace("Shift_ensures(props:", "Shift_ensures(x: bigint, props:"),
+        format!("// @ts-nocheck\n{source}"),
+    ] {
+        assert!(Feature::Jsx.resolve(&bad).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn umd_contracts_cover_the_factory_and_require_a_separate_declaration() -> Result<()> {
+    use proof::operations::Declaration;
+    let file = ROOT.join("proofs/umd/toolkit.ts");
+    let source = read_ts(&file)?;
+    let decl = Declaration::read(&file.with_extension("d.ts"))?;
+    assert_eq!(Feature::Umd.inspect(&source)?, ["bump", "fee", "total"]);
+    assert!(Declaration::read(&file).is_err());
+    assert!(decl.text().starts_with("export as namespace Toolkit;"));
+    assert!(Feature::Umd
+        .inspect(&source.replace("bump_ensures", "extra_ensures"))
+        .is_err());
+    assert!(Feature::Umd
+        .inspect(&format!("{source}\nextra();"))
+        .is_err());
+    assert!(Feature::Umd
+        .inspect(&format!("// @ts-nocheck\n{source}"))
+        .is_err());
+    let dir = tempfile::tempdir()?;
+    let api = dir.path().join("api.d.ts");
+    for bad in [
+        decl.text().replace("export as namespace Toolkit;", ""),
+        format!("// @ts-nocheck\n{}", decl.text()),
+        format!("/// <reference path=\"path.ts\"/>\n{}", decl.text()),
+        format!("{}\nimport './other.js';", decl.text()),
+    ] {
+        fs::write(&api, bad)?;
+        assert!(Declaration::read(&api).is_err());
+    }
+    Ok(())
+}
+
 fn args(dest: &Path, source: &Path, cert: &Path, replay: bool) -> Vec<OsString> {
     vec![
         if replay { "--match-js" } else { "--emit-js" }.into(),

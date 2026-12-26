@@ -55,11 +55,23 @@ Lean の起動には `-j1` を指定し、ハーネスとバッチの既定の�
 
 ```sh
 target/debug/ts-verify --require-js proofs/rawTemplate.ts
-target/debug/ts-verify --jsx proofs/jsx/render.tsx --emit-js target/render.js --emit target/render.lean
-target/debug/ts-verify --jsx proofs/jsx/render.tsx --match-js target/render.js --replay target/render.lean
+target/debug/ts-verify --jsx-contracts proofs/jsx/contracts.tsx
+target/debug/ts-verify --jsx --emit-js target/render.js proofs/jsx/render.tsx --emit target/render.lean
+target/debug/ts-verify --jsx --match-js target/render.js proofs/jsx/render.tsx --replay target/render.lean
 ```
 
 [文字列の例](rawTemplate.ts) では `String.raw` がバックスラッシュとその後の文字を保持することを検証します。[TSX の例](jsx/render.tsx) は独自のファクトリ `h` を使います。Lean は属性の上書き、子の評価順、フラグメントを含めて、全ての `bigint` 入力で結果が `22n * x + 50n` になることを証明します。保存した JS と証明書の照合には最後のコマンドを使います。出力先には新しいファイル名を指定してください。[対応する TSX の範囲](Operations.ja.md) はファクトリと属性の形を限定しています。
+
+[各コンポーネントの仕様](jsx/contracts.tsx) も検証するには、各関数の直後に `_ensures` を書きます。`--jsx-contracts` は描画関数に加えて、使用されていないコンポーネントも全て検証します。`--jsx` と `--batch` はこの形式を自動判定します。
+
+## UMD ライブラリの公開 API を検証する
+
+```sh
+target/debug/ts-verify --umd proofs/umd/toolkit.ts proofs/umd/toolkit.d.ts
+target/debug/ts-verify --batch --jobs 1 proofs/umd/equals.ts proofs/jsx/contracts.tsx
+```
+
+[宣言ファイル](umd/toolkit.d.ts) と [実装スクリプト](umd/toolkit.ts) を個別に型検査します。Lean は宣言と実装、出力 JS の 3 ファイルを読み、公開名、引数の数、分岐ごとの公開先、非公開関数を含む全ての計算関数の仕様を検証します。バッチでは同じディレクトリの同名の `.d.ts` を読みます。[実行環境に置く仮定](Operations.ja.md) も確認してください。
 
 ## 生成した JavaScript も検証する
 

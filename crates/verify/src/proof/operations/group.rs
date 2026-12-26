@@ -69,6 +69,10 @@ pub(super) fn namespace_names(
     {
         return Err("expected a namespace".into());
     }
+    scoped_names(a, items)
+}
+
+pub(super) fn scoped_names(a: &NodeArena, items: &[NodeId]) -> Result<Vec<String>> {
     let mut todo: Vec<_> = items.iter().rev().map(|&id| (id, String::new())).collect();
     let mut functions = BTreeMap::new();
     let mut contracts = BTreeMap::new();
@@ -233,13 +237,14 @@ pub(super) fn verify(
     functions: &[String],
 ) -> Result<effects::Report> {
     let ns = feature.scope();
+    let (reader, inputs) = feature.reader();
     let prefix = feature.label();
     let (expression, observation) = match feature {
         Feature::Asserts => (
             "[toString o.inGuard, o.sample.label, toString o.actual, toString o.expected]",
             "Observation",
         ),
-        Feature::Namespace | Feature::CommonJs => (
+        Feature::Namespace | Feature::CommonJs | Feature::JsxContracts | Feature::Umd => (
             "[toString o.returned, toString o.wanted] ++ o.inputs.map toString",
             "Witness",
         ),
@@ -283,7 +288,7 @@ pub(super) fn verify(
 theorem {prefix}_result_{i} : {prefix}_file.verdicts[{i}]? = some none := by
   rw [{prefix}_results]
   rfl
-theorem {prefix}_proved_{i} : {ns}.CorrectAt sourceText emittedText {prefix}_file {i} :=
+theorem {prefix}_proved_{i} : {ns}.CorrectAt {inputs} {prefix}_file {i} :=
   {prefix}_pair.correctAt {prefix}_result_{i}"
             )?;
             audits.push(format!("{prefix}_result_{i}"));
@@ -292,7 +297,9 @@ theorem {prefix}_proved_{i} : {ns}.CorrectAt sourceText emittedText {prefix}_fil
         } else {
             let bad = match feature {
                 Feature::Asserts => assertion_witness(name, answer)?,
-                Feature::Namespace | Feature::CommonJs => namespace_witness(name, answer)?,
+                Feature::Namespace | Feature::CommonJs | Feature::JsxContracts | Feature::Umd => {
+                    namespace_witness(name, answer)?
+                }
                 _ => return Err("unexpected group verdict".into()),
             };
             writeln!(
@@ -305,9 +312,9 @@ theorem {prefix}_proved_{i} : {ns}.CorrectAt sourceText emittedText {prefix}_fil
 theorem {prefix}_witness_{i} : {prefix}_file.verdicts[{i}]? = some (some {prefix}_example_{i}) := by
   rw [{prefix}_results]
   rfl
-theorem {prefix}_output_{i} : {ns}.CounterexampleAt sourceText emittedText {prefix}_file {i} {prefix}_example_{i} :=
+theorem {prefix}_output_{i} : {ns}.CounterexampleAt {inputs} {prefix}_file {i} {prefix}_example_{i} :=
   {prefix}_pair.exposesAt {prefix}_witness_{i}
-theorem {prefix}_refuted_{i} : ¬ {ns}.CorrectAt sourceText emittedText {prefix}_file {i} :=
+theorem {prefix}_refuted_{i} : ¬ {ns}.CorrectAt {inputs} {prefix}_file {i} :=
   {prefix}_pair.refutedAt {prefix}_witness_{i}")?;
             audits.extend(["witness", "output", "refuted"].map(|s| format!("{prefix}_{s}_{i}")));
             messages.push(bad.detail);
@@ -323,13 +330,13 @@ set_option maxRecDepth 32000
 set_option maxHeartbeats 12000000
 
 def {prefix}_summary (f : {ns}.File) := (f.names, f.verdicts)
-theorem {prefix}_report : ({ns}.readPair sourceText emittedText).map {prefix}_summary =
+theorem {prefix}_report : ({ns}.{reader} {inputs}).map {prefix}_summary =
     some ({ids:?}, [{results}]) := by rfl'
-theorem {prefix}_read : ({ns}.readPair sourceText emittedText).isSome = true := by
+theorem {prefix}_read : ({ns}.{reader} {inputs}).isSome = true := by
   simpa using congrArg Option.isSome {prefix}_report
-def {prefix}_file := ({ns}.readPair sourceText emittedText).get {prefix}_read
-theorem {prefix}_pair : {ns}.Corresponds sourceText emittedText {prefix}_file :=
-  {ns}.readPair_iff.mp (Option.some_get {prefix}_read).symm
+def {prefix}_file := ({ns}.{reader} {inputs}).get {prefix}_read
+theorem {prefix}_pair : {ns}.Corresponds {inputs} {prefix}_file :=
+  {ns}.{reader}_iff.mp (Option.some_get {prefix}_read).symm
 theorem {prefix}_checked : {prefix}_summary {prefix}_file = ({ids:?}, [{results}]) := by
   have h := {prefix}_report
   rw [← Option.some_get {prefix}_read] at h
@@ -345,14 +352,14 @@ theorem {prefix}_results : {prefix}_file.verdicts = [{results}] :=
         writeln!(
             code,
             "
-theorem {prefix}_program : ¬ {ns}.ProgramCorrect sourceText emittedText :=
+theorem {prefix}_program : ¬ {ns}.ProgramCorrect {inputs} :=
   {prefix}_pair.refutedProgram {prefix}_witness_{i}"
         )?;
     } else {
         writeln!(
             code,
             "
-theorem {prefix}_program : {ns}.ProgramCorrect sourceText emittedText :=
+theorem {prefix}_program : {ns}.ProgramCorrect {inputs} :=
   {prefix}_pair.allProved (by rw [{prefix}_results]; rfl)"
         )?;
     }

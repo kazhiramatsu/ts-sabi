@@ -100,7 +100,8 @@ struct Case {
 
 impl Case {
     fn module(id: &str, suite: Suite) -> Self {
-        let ext = if matches!(suite, Suite::Operation(Feature::Jsx, _)) {
+        let ext = if matches!(suite, Suite::Operation(f, _) if f.language() == crate::Language::Tsx)
+        {
             "tsx"
         } else {
             "ts"
@@ -586,6 +587,13 @@ fn registry(stage: Stage) -> Vec<Case> {
         ("commonjs/classApi", Feature::CommonJs, Goal::Functions { count: 2, violations: &[] }),
         ("commonjs/hiddenFault", Feature::CommonJs, Goal::Functions { count: 3, violations: &[(0, "Ledger.hidden: counterexample (0n, 1n), returned -1n, expected 0n")] }),
         ("commonjs/tripleFault", Feature::CommonJs, Goal::Functions { count: 1, violations: &[(0, "triple: counterexample (1n), returned 2n, expected 3n")] }),
+        ("jsx/contracts", Feature::JsxContracts, Goal::Functions { count: 3, violations: &[] }),
+        ("jsx/contractsBroken", Feature::JsxContracts, Goal::Functions { count: 3, violations: &[(0, "Score: counterexample (1n), returned 5n, expected 6n")] }),
+        ("jsx/contractsMixed", Feature::JsxContracts, Goal::Functions { count: 3, violations: &[(0, "Score: counterexample (1n), returned 5n, expected 6n"), (2, "render: counterexample (0n), returned 13n, expected 14n")] }),
+        ("jsx/contractsUnusedBroken", Feature::JsxContracts, Goal::Functions { count: 3, violations: &[(1, "Shift: counterexample (0n), returned -5n, expected -1n")] }),
+        ("umd/toolkit", Feature::Umd, Goal::Functions { count: 3, violations: &[] }),
+        ("umd/equals", Feature::Umd, Goal::Functions { count: 2, violations: &[] }),
+        ("umd/fault", Feature::Umd, Goal::Functions { count: 2, violations: &[(0, "quote: counterexample (1n), returned 3n, expected 2n")] }),
         ("arrays/arrayRead", Feature::ArrayRead, Goal::Proved),
         ("arrays/arrayLast", Feature::ArrayRead, Goal::Proved),
         ("arrays/arrayLength", Feature::ArrayRead, Goal::Proved),

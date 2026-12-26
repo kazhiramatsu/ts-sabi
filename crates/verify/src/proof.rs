@@ -710,6 +710,12 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "NamespaceAssignmentRead",
     "NamespaceAssignmentCall",
     "NamespaceAssignment",
+    "JsxComponents",
+    "JsxContractRead",
+    "JsxContracts",
+    "UMDModel",
+    "UMDRead",
+    "UMDProgram",
 ];
 
 #[derive(Clone, Copy)]
