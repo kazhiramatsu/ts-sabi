@@ -154,7 +154,9 @@ fn jsx_requires_a_tsx_implementation_and_an_explicit_contract() -> Result<()> {
     assert_eq!(Feature::Jsx.inspect(&source)?, ["render"]);
     assert!(Language::Ts.read(&path).is_err());
     assert!(Language::Tsx.read(&ROOT.join("proofs/program.ts")).is_err());
-    for path in ["foo.d.tsx", "foo.d.ts", "foo.jsx", "foo.tsx.js"] {
+    assert_eq!(Language::from_path(Path::new("foo.tsx.js"))?, Language::Js);
+    assert!(Language::Tsx.read(Path::new("foo.tsx.js")).is_err());
+    for path in ["foo.d.tsx", "foo.d.ts", "foo.jsx", "foo.mjs"] {
         assert!(Language::from_path(Path::new(path)).is_err(), "{path}");
     }
     for bad in [
@@ -167,6 +169,27 @@ fn jsx_requires_a_tsx_implementation_and_an_explicit_contract() -> Result<()> {
     ] {
         assert!(Feature::Jsx.inspect(&bad).is_err(), "{bad}");
     }
+    Ok(())
+}
+
+#[test]
+fn classic_script_checks_the_js_snapshot_and_refuses_strict_or_extra_declarations() -> Result<()> {
+    let path = ROOT.join("proofs/scripts/blocked.js");
+    let source = Language::Js.read(&path)?;
+    assert_eq!(Feature::With.inspect(&source)?, ["blocked"]);
+    assert!(Language::Ts.read(&path).is_err());
+    for bad in [
+        format!("'use strict';\n{source}"),
+        format!("// @ts-nocheck\n{source}"),
+        source.replace("blocked_ensures", "another_ensures"),
+        source.replace("with (box)", "if (box)"),
+        source.replace("function blocked(", "export function blocked("),
+        format!("{source}\nfunction extra() {{}}"),
+    ] {
+        assert!(Feature::With.inspect(&bad).is_err());
+    }
+    let args = ["--emit-js".into(), "out.js".into(), path.into()];
+    assert!(verify_execution(&args, Execution::Operation(Feature::With)).is_err());
     Ok(())
 }
 

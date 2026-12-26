@@ -40,6 +40,7 @@ pub(super) struct Plan {
     project: bool,
     read: &'static str,
     functions: Vec<String>,
+    ambient: Option<(usize, &'static str)>,
 }
 
 fn projection(hint: &str) -> bool {
@@ -49,6 +50,7 @@ fn projection(hint: &str) -> bool {
 impl Plan {
     pub(super) fn parse(data: &str, input: Evidence<'_>, count: usize) -> Result<Self> {
         let mut functions = Vec::new();
+        let mut ambient = None;
         for line in data.lines() {
             let raw = line
                 .strip_prefix("ecma ")
@@ -56,7 +58,11 @@ impl Plan {
             if raw == "unsupported" {
                 return Err("emitted JavaScript is outside the ECMA direct-call fragment".into());
             }
-            functions.push(plan::parse(raw)?);
+            let (function, exposure) = plan::procedure(raw)?;
+            if let Some(op) = exposure {
+                ambient.get_or_insert((functions.len(), op));
+            }
+            functions.push(function);
         }
         if functions.len() != count || count == 0 {
             return Err("incomplete JavaScript procedure list".into());
@@ -65,7 +71,17 @@ impl Plan {
             project: matches!(input, Evidence::Project(..)),
             read: reader(input)?,
             functions,
+            ambient,
         })
+    }
+
+    pub(super) fn check_isolation(&self) -> Result<()> {
+        if let Some((index, op)) = self.ambient {
+            return Err(format!(
+                "--pure cannot establish isolation for JS declaration {} ({op}): ambient calls and property reads are outside the supported fragment", index + 1
+            ).into());
+        }
+        Ok(())
     }
 
     pub(super) fn correspondence(
@@ -541,4 +557,38 @@ fn contracts(
         }
     }
     Ok(())
+}
+
+pub(super) fn purity(code: &mut String, audits: &mut Vec<String>) {
+    code.push_str(
+        "theorem runtime_isolated : ECMA.Purity.Isolated jsProgram := by decide +kernel
+theorem runtime_pure : ECMA.Purity.Certified jsProgram :=
+  ⟨runtime_closed, runtime_scope, runtime_isolated, runtime_bound⟩
+theorem runtime_no_access {f : ECMA.Proc} {vs : List Value} {s : ECMA.State}
+    (member : f ∈ jsProgram) (visit : ECMA.Scope.Visited jsProgram f vs s) :
+    ECMA.Purity.external jsProgram s = false :=
+  ECMA.Purity.no_access runtime_closed runtime_scope runtime_isolated member visit
+theorem runtime_unchanged {σ : Type} {f : ECMA.Proc} (member : f ∈ jsProgram)
+    (vs : List Value) (host : ECMA.Purity.Host σ) (w : σ) (fuel : Nat) :
+    ECMA.Purity.execute jsProgram host fuel (ECMA.start f vs) w =
+      (ECMA.run jsProgram fuel (ECMA.start f vs), w, []) :=
+  ECMA.Purity.isolated runtime_closed runtime_scope runtime_isolated member vs host w fuel
+theorem runtime_always {i : Nat} {vs : List Value} {c : ECMA.Completion} :
+    ECMA.Purity.Always jsProgram i vs c ↔ ECMA.Applies jsProgram i vs c :=
+  runtime_pure.always\n",
+    );
+    audits.extend(
+        ["isolated", "pure", "no_access", "unchanged", "always"]
+            .map(|name| format!("runtime_{name}")),
+    );
+}
+
+pub(super) fn pure_results(code: &mut String, audits: &mut Vec<String>) {
+    code.push_str(
+        "theorem runtime_pure_results {task : Coverage.Task}
+    (member : task ∈ Source.tasks declarations) :
+    ECMA.Purity.Satisfies jsProgram sourceText declarations task :=
+  runtime_pure.satisfies runtime_typed member\n",
+    );
+    audits.push("runtime_pure_results".into());
 }

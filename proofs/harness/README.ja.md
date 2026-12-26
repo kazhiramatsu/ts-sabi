@@ -10,6 +10,7 @@
 cargo build --locked --release -j 2 -p tsc-rs-cli -p tsc-rs-verify
 export RUST_TEST_THREADS=1 LEAN_NUM_THREADS=1
 target/release/ts-verify --harness --syntax
+target/release/ts-verify --harness --pure --jobs 1 --json > target/verify-pure.json
 target/release/ts-verify --harness --types --json > target/verify-types.json
 target/release/ts-verify --harness --case valid --case invalid --case state/errors
 target/release/ts-verify --harness --jobs 1 --json > target/verify-run.json
@@ -20,13 +21,17 @@ target/release/ts-verify --harness --node --case for-await --strict --json > tar
 | コマンド | 使うもの | 合格の条件 |
 | --- | --- | --- |
 | `--harness --syntax` | Rust のパーサーとスキャナー | 登録した各ソースで構文・JSDoc の診断がない |
-| `--harness --types` | 上記と `target/release/tsc-rs`、`target/typescript7/bin/tsc` | 構文専用の例を除き両方で厳格な型検査が通る |
+| `--harness --types` | 上記と `target/release/tsc-rs`、`target/typescript7/bin/tsc` | TS の例は両方で厳格に型検査し、非厳格な JS は構文のみを検査する。構文専用の例は除く |
 | `--harness` | 上記と [指定版の Lean](../lean-toolchain) | 仕様数、証明、反例、未対応の診断が登録値に一致する |
 | `--harness --node` | Node、Lean、対象によって Rust コンパイラー | [差分テスト](../differential/) の件数が一致し、未登録の差がない |
 | `--harness --node --strict` | 同上 | 既知の差も 0 件。エンジンに差が残る環境では終了コード 1 |
 | `--check` | 型検査と証明の環境 | 同じファイル群に加え公理監査、型の予測行列、浮動小数点演算、実装間の比較に合格する |
 
 `--case` は複数回指定できます。名前は [登録表](../../crates/verify/src/harness/catalog.rs) と JSON の `cases[].case` で確認できます。利用者のファイル名や式は Node に渡しません。通常の証明では JavaScript を実行しません。差分テストはリポジトリにある固定のコードを実行するため、信頼できるチェックアウトでのみ実行してください。
+
+`--harness --pure` は外部状態に依存しないことを証明するケースを選びます。`coverage.evidence` の `pure-js` は、外部へのアクセスがないことを証明したケース数です。仕様に反例のある純粋関数も含むため、仕様の判定は `proved`、`refuted`、`unknown` を確認してください。
+
+非厳格な `with` の `.js` は `--types` で `script-parsed` と記録します。所要時間も `rust_script_parse` と `reference_script_parse` に分け、型検査の時間から除きます。
 
 通常の証明には [実行規則のガイド](../Operations.ja.md) の条件が適用されます。Node の版は `cohort.node` です。たとえば [for await...of](../differential/for-await.md) は Node v25.2.1 で 53 件中 49 件の完全一致と 4 件の差がありました。`cases[].node_differences` で両方の観測を確認できます。既知の差が修正されれば一致件数が増え、新たな差や異なる観測は通常モードでも失敗します。[スプレッドの getter の順序](../differential/spread-order.md) は同じ Node で 9 件中 5 件の一致と 4 件の差がありました。いずれも最終値のほかに呼び出しの順序や例外を照合します。
 

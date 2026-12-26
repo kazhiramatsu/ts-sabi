@@ -252,6 +252,7 @@ impl Feature {
 
     fn reader(self) -> (&'static str, &'static str) {
         match self {
+            Self::With => ("readScript", "sourceText"),
             Self::Umd => ("readTriple", "declarationText sourceText emittedText"),
             _ => ("readPair", "sourceText emittedText"),
         }
@@ -266,7 +267,9 @@ impl Feature {
     }
 
     pub(crate) fn language(self) -> crate::Language {
-        if matches!(self, Self::Jsx | Self::JsxContracts) {
+        if self == Self::With {
+            crate::Language::Js
+        } else if matches!(self, Self::Jsx | Self::JsxContracts) {
             crate::Language::Tsx
         } else {
             crate::Language::Ts
@@ -313,6 +316,12 @@ impl Feature {
             encode_text(&mut code, "declarationText", decl.text())?;
         }
         encode_text(&mut code, "sourceText", source)?;
+        if self == Self::With {
+            if source != js {
+                return Err("script bytes do not match the verified snapshot".into());
+            }
+            return group::verify(self, work, code, &exports);
+        }
         encode_text(&mut code, "emittedText", js)?;
         if matches!(
             self,

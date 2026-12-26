@@ -155,6 +155,37 @@ impl Feature {
         let items = arena
             .node_array(root.statements.ok_or("empty source file")?)
             .nodes;
+        if self == Self::With {
+            let [body, spec] = items else {
+                return Err("expected one script function and its contract".into());
+            };
+            let mut names = Vec::new();
+            for (id, count) in [(*body, 1), (*spec, 2)] {
+                let f = arena
+                    .node(id)
+                    .as_function_declaration()
+                    .ok_or("missing script function")?;
+                if f.modifiers.is_some()
+                    || f.asterisk_token.is_some()
+                    || f.type_parameters.is_some()
+                    || f.r#type.is_some()
+                    || f.body.is_none()
+                    || !f
+                        .parameters
+                        .is_some_and(|p| arena.node_array(p).nodes.len() == count)
+                {
+                    return Err("expected an ordinary JavaScript function".into());
+                }
+                names.push(program::ident(arena, f.name)?.to_owned());
+            }
+            if names[1] != format!("{}_ensures", names[0])
+                || !descendants(arena, *body).any(|id| arena.node(id).kind == K::WithStatement)
+            {
+                return Err("expected a with block and matching _ensures".into());
+            }
+            names.pop();
+            return Ok(names);
+        }
         if self == Self::Umd {
             return super::umd::names(arena, items);
         }

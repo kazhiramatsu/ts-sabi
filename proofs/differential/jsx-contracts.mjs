@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { compare, runLean } from "./runner.mjs";
-import { inputs, nested, withBodies, compile, instrument } from "./jsx-support.mjs";
+import { inputs, nested, childNumber, withReducer, withBodies, compile, instrument } from "./jsx-support.mjs";
 
 if (process.argv.length !== 2) throw Error("This check takes no arguments.");
 
@@ -20,7 +20,13 @@ const wrongScore = contracts.replace("3n * props.value", "4n * props.value");
 const wrongShift = contracts.replace("result === props.value - 5n", "result === props.value - 1n");
 const tree = "<Shift value={x}><Score value={x + 1n}/><Score value={2n}/></Shift>";
 const bodies = withBodies(contracts);
+const custom = "2n * a + 3n * " + childNumber + " + 1n";
+const reduced = withReducer(bodies, custom)
+  .replace("3n * props.value + 2n", "5n * props.value + 7n")
+  .replace("result === props.value - 5n", "result === 13n * props.value + 3n");
 const cases = [
+  [tree, "442n * x + 1641n", "reducerContracts", reduced],
+  [tree, "22n * x + 52n", undefined, withReducer(contracts, custom)],
   // The broken Shift body has a direct contract even when render only calls Score.
   ["<Score value={x}/>", "3n * x + 2n", undefined, bodies.replace("props.value - 1n", "props.value - 2n")],
   [tree, "10n * x + 13n", undefined, bodies.replace(

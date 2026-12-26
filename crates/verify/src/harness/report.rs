@@ -318,6 +318,8 @@ pub(super) fn build(
         "workers":opts.jobs.min(cohort.len()),
         "batch_cases_per_minute":if elapsed>0 {Some(rows.len() as f64*60_000_000.0/elapsed as f64)}else{None},
         "elapsed":timing(timed.iter().map(|r|r.elapsed_us).collect()),
+        "rust_script_parse":timing(timed.iter().filter_map(|r|r.result.script_us.map(|t|t.0)).collect()),
+        "reference_script_parse":timing(timed.iter().filter_map(|r|r.result.script_us.map(|t|t.1)).collect()),
         "rust_typecheck":timing(timed.iter().filter_map(|r|r.result.rust_us).collect()),
         "reference_typecheck":timing(timed.iter().filter_map(|r|r.result.reference_us).collect()),
         "verify":timing(timed.iter().filter_map(|r|r.result.verify_us).collect()),

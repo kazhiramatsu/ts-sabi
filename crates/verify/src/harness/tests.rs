@@ -334,3 +334,19 @@ fn syntax_groups_separate_positive_and_negative_cases() {
     assert_eq!(s["scanner_only"][0], "ReturnKeyword");
     assert_eq!(s["outside_positive_cases"][0], "BreakStatement");
 }
+
+#[test]
+fn pure_selection_is_explicit_and_closed() -> Result<()> {
+    let cases = options(&["--pure"])?.select()?;
+    assert!(cases.iter().any(|c| c.id == "project/main"));
+    assert!(cases.iter().any(|c| c.id == "runtime/pureFault"));
+    assert!(!cases.iter().any(|c| c.id == "unique"));
+    for args in [
+        &["--pure", "--case", "unique"][..],
+        &["--pure", "--node"],
+        &["--pure", "--pure"],
+    ] {
+        assert!(options(args).and_then(|o| o.select()).is_err());
+    }
+    Ok(())
+}

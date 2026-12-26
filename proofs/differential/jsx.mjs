@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { compare, runLean } from "./runner.mjs";
-import { inputs, factory, nullable, dispatch, nested, withBodies, compile, instrument } from "./jsx-support.mjs";
+import { inputs, factory, nullable, dispatch, nested, childNumber, withReducer, withBodies, compile, instrument } from "./jsx-support.mjs";
 
 if (process.argv.length !== 2) throw Error("This check takes no arguments.");
 
@@ -44,7 +44,17 @@ const weightedBodies = withBodies(nested).replace("a * 2n", "a * -3n").replace("
 const bodyText = nested
   .replace("return props.value * 3n + 2n;", "return <a value={props.value}>a&amp;b</a>;")
   .replace("return props.value - 5n;", "return <Score value={-props.value}/>;");
+const custom = "-2n * a + 3n * " + childNumber + " - 7n";
+const unicode = "<box value={x}>{x + 1n}🙂</box>";
 const cases = [
+  [unicode, "7n - 2n * x", "reducer", withReducer(factory, custom)],
+  [unicode, "x", undefined, withReducer(factory, "a")],
+  [unicode, "-4n", undefined, withReducer(factory, "-4n")],
+  [unicode, "4n * x", undefined, withReducer(factory, "2n * a + " + childNumber + " - " + childNumber)],
+  [unicode, "-5n", undefined, withReducer(factory, "a + a - " + childNumber + " * 2n + 1n")],
+  [unicode, "-1n", undefined, withReducer(factory, "a - a + " + childNumber + " - 3n")],
+  ["<box active value={x}>{x}</box>", "x - 9n", undefined, withReducer(flags, custom)],
+  ["<><box value={x}/><box {...{}}/></>", "11n - 6n * x", undefined, withReducer(nullable, custom)],
   [`<UI.Shift value={x}/>`, "x - 5n", undefined, privateMember],
   [`<Shift value={x}/>`, "x + 10n", undefined, weightedBodies],
   [`<Shift value={x}/>`, "-2n * x + 3n", undefined, bodyText],

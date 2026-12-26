@@ -30,6 +30,8 @@ use Expected::{Specifications, Violations};
 pub(super) const CONTRACTS: &[(&str, usize, Expected)] = &[
     ("unique", 5, Specifications(0, 0)),
     ("runtime/quality", 2, Specifications(1, 1)),
+    ("runtime/pure", 3, Specifications(0, 0)),
+    ("runtime/pureFault", 2, Violations(1)),
     ("uniqueData", 4, Specifications(0, 0)),
     ("uniqueArrays", 5, Specifications(0, 0)),
     ("ambiguousPartial", 2, Specifications(2, 2)),
@@ -236,26 +238,40 @@ pub(super) const PROJECTS: &[ProjectGoal] = &[
     },
 ];
 
-pub(super) fn runtime(name: &str) -> bool {
+pub(super) fn pure(name: &str) -> bool {
     matches!(
         name,
-        "runtime/quality"
-            | "direct"
-            | "program"
-            | "unique"
+        "runtime/pure"
+            | "runtime/pureFault"
+            | "runtime/quality"
+            | "division"
+            | "broken"
+            | "guards"
+            | "quoted"
             | "valid"
             | "invalid"
-            | "broken"
-            | "division"
-            | "callFault"
             | "nullish"
+            | "localWrites"
+    )
+}
+
+pub(super) fn runtime(name: &str) -> bool {
+    pure(name) || runtime_with_intrinsics(name)
+}
+
+fn runtime_with_intrinsics(name: &str) -> bool {
+    matches!(
+        name,
+        "direct"
+            | "program"
+            | "unique"
+            | "callFault"
             | "math"
             | "integral"
             | "arithmetic"
             | "signed"
             | "rounding"
             | "loss"
-            | "guards"
             | "calls"
             | "literals"
             | "ratios"
@@ -265,7 +281,6 @@ pub(super) fn runtime(name: &str) -> bool {
             | "stepValueFaults"
             | "localSteps"
             | "localStepFaults"
-            | "localWrites"
             | "localWriteFaults"
             | "sequence"
             | "sequenceFaults"
@@ -279,7 +294,6 @@ pub(super) fn runtime(name: &str) -> bool {
             | "flow"
             | "truth"
             | "presence"
-            | "quoted"
             | "rawTemplate"
             | "textTemplate"
             | "textUnit"
@@ -375,13 +389,14 @@ pub(super) const EXECUTABLE: &[(&str, &str, usize, usize)] = &[
     ("regexp-index", "RegExpIndexCases", 94080, 0),
     ("regexp", "RegExpCases", 116896, 0),
     ("raw-template", "RawTemplateCases", 160, 0),
-    ("jsx", "JsxCases", 432, 0),
-    ("jsx-contracts", "JsxContractCases", 216, 0),
+    ("jsx", "JsxCases", 496, 0),
+    ("jsx-contracts", "JsxContractCases", 264, 0),
     ("commonjs", "NamespaceAssignmentCases", 682, 0),
     ("commonjs-project", "NamespaceProjectCases", 131, 0),
     ("umd", "UmdCases", 835, 0),
     ("assertions", "AssertionCases", 1107, 0),
     ("overloads", "OverloadCases", 2514, 0),
+    ("with", "WithCases", 384, 0),
     ("namespace", "NamespaceCases", 1183, 0),
     ("const-enums", "ConstEnumCases", 330, 0),
     ("enums", "EnumCases", 429, 0),

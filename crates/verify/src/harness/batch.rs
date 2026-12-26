@@ -2,7 +2,7 @@
 //! the regression corpus there are no expected failures or trusted filenames.
 use super::{lean_time, micros, ordered, report, worker_count, worker_dirs, Feature, Groups};
 use crate::{
-    javascript,
+    javascript::{self, Runtime},
     program::{self, stateful, Program},
     project::Project,
     proof::{
@@ -27,7 +27,7 @@ struct Options {
     json: bool,
     project: bool,
     commonjs: bool,
-    runtime: bool,
+    runtime: Runtime,
     mode: Mode,
 }
 
@@ -36,7 +36,7 @@ impl Options {
         let mut jobs = None;
         let mut commonjs = false;
         let (mut json, mut project, mut runtime, mut unique, mut total) =
-            (false, false, false, false, false);
+            (false, false, Runtime::Off, false, false);
         let mut paths = Vec::new();
         while let Some((arg, rest)) = args.split_first() {
             args = rest;
@@ -44,7 +44,8 @@ impl Options {
                 Some("--json") if !json => json = true,
                 Some("--project") if !project => project = true,
                 Some("--commonjs") if !commonjs => commonjs = true,
-                Some("--require-ecma") if !runtime => runtime = true,
+                Some("--require-ecma") if !runtime.enabled() => runtime = Runtime::Ecma,
+                Some("--pure") if !runtime.enabled() => runtime = Runtime::Pure,
                 Some("--require-unique") if !unique => unique = true,
                 Some("--require-total-spec") if !total => total = true,
                 Some("--jobs") if jobs.is_none() => {
@@ -61,7 +62,7 @@ impl Options {
             }
         }
         if paths.is_empty() {
-            return Err("expected at least one TypeScript file after --batch".into());
+            return Err("expected at least one input file after --batch".into());
         }
         let mode = match (unique, total) {
             (true, true) => Mode::Exact,
@@ -69,7 +70,7 @@ impl Options {
             (false, true) => Mode::Total,
             _ => Mode::Source,
         };
-        if commonjs && (!project || mode != Mode::Source || runtime) {
+        if commonjs && (!project || mode != Mode::Source || runtime.enabled()) {
             return Err("use --batch --project --commonjs without direct-program options".into());
         }
         Ok(Self {
@@ -110,8 +111,15 @@ impl Input {
         }
         let language = crate::Language::from_path(path)?;
         let source = language.read(path)?;
+        if language == crate::Language::Js {
+            if opts.mode != Mode::Source || opts.runtime.enabled() {
+                return Err("direct TypeScript options do not apply to a script".into());
+            }
+            let names = Feature::With.inspect(&source)?;
+            return Ok(Self::Operation(source, Feature::With, names, None));
+        }
         if language == crate::Language::Tsx {
-            if opts.mode != Mode::Source || opts.runtime {
+            if opts.mode != Mode::Source || opts.runtime.enabled() {
                 return Err("requested proof requires a direct TypeScript program".into());
             }
             let (feature, exports) = Feature::Jsx.resolve(&source)?;
@@ -120,17 +128,19 @@ impl Input {
         let file = program::parse_checked(&source)?;
         let reason = match program::translate_file(&file, &source) {
             Ok(program) => {
-                let callback =
-                    if opts.mode == Mode::Source && !opts.runtime && program.claims.len() == 1 {
-                        Feature::array_callback(&file)
-                    } else {
-                        None
-                    };
+                let callback = if opts.mode == Mode::Source
+                    && !opts.runtime.enabled()
+                    && program.claims.len() == 1
+                {
+                    Feature::array_callback(&file)
+                } else {
+                    None
+                };
                 return Ok(Self::Direct(source, Box::new(program), callback));
             }
             Err(reason) => reason,
         };
-        if opts.mode != Mode::Source || opts.runtime {
+        if opts.mode != Mode::Source || opts.runtime.enabled() {
             return Err(format!("requested proof requires a direct program: {reason}").into());
         }
         if let Ok(name) = stateful::inspect_heap_file(&file) {
@@ -427,7 +437,7 @@ fn collect(opts: &Options) -> Result<(Value, ExitCode)> {
             let read = Instant::now();
             let input = Input::read(path, opts).map_err(|e| e.to_string());
             if let Ok(i) = &input {
-                i.include(&mut groups, opts.runtime);
+                i.include(&mut groups, opts.runtime.enabled());
             }
             Item {
                 path,
@@ -508,7 +518,7 @@ fn collect(opts: &Options) -> Result<(Value, ExitCode)> {
     Ok((
         json!({
             "schema":report::SCHEMA, "command":"batch", "ok":code == ExitCode::SUCCESS,
-            "requirements":{"emission":true, "project":opts.project, "ecma":opts.runtime,
+            "requirements":{"emission":true, "project":opts.project, "ecma":opts.runtime.enabled(), "pure": opts.runtime == Runtime::Pure,
                 "unique":opts.mode.unique(),"total_spec":opts.mode.total()},
             "files":files.json(), "unclassified_files":items.len()-accepted, "claims":claims.json(),
             "uniqueness":opts.mode.unique().then(|| unique.json()),
@@ -648,7 +658,12 @@ mod tests {
             let mut groups = Groups::default();
             input.include(&mut groups, false);
             assert!(groups.contracts && groups.readers.contains(feature.model()));
-            for flag in ["--require-ecma", "--require-unique", "--require-total-spec"] {
+            for flag in [
+                "--require-ecma",
+                "--pure",
+                "--require-unique",
+                "--require-total-spec",
+            ] {
                 let strict = Options::parse(&[flag.into(), "f.ts".into()])?;
                 assert!(matches!(
                     Input::read(&arbitrary, &strict)?,
@@ -667,7 +682,12 @@ mod tests {
 
     #[test]
     fn extra_requirements_never_fall_back_to_a_different_proof() -> Result<()> {
-        for flag in ["--require-ecma", "--require-unique", "--require-total-spec"] {
+        for flag in [
+            "--require-ecma",
+            "--pure",
+            "--require-unique",
+            "--require-total-spec",
+        ] {
             let opts = Options::parse(&[flag.into(), "f.ts".into()])?;
             assert!(Input::read(&ROOT.join("proofs/jsx/render.tsx"), &opts).is_err());
             for id in [

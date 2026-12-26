@@ -15,6 +15,9 @@ pub(super) fn check(
         )
         .into());
     }
+    if super::catalog::pure(name) {
+        pure(name, expected, report)?;
+    }
     if runtime {
         let needed = match expected {
             Specifications(0, 0) => "runtime_decision",
@@ -351,6 +354,28 @@ pub(super) fn check(
         .contains(&format!("#print axioms {required}\n"))
     {
         return Err(format!("missing {required} in {name}.ts").into());
+    }
+    Ok(())
+}
+
+pub(super) fn pure(name: &str, expected: Expected, report: &proof::Report) -> Result<()> {
+    for theorem in [
+        "pure",
+        "isolated",
+        "no_access",
+        "unchanged",
+        "always",
+        "pure_results",
+    ] {
+        if theorem == "pure_results" && matches!(expected, Violations(_)) {
+            continue;
+        }
+        if !report
+            .certificate
+            .contains(&format!("#print axioms runtime_{theorem}\n"))
+        {
+            return Err(format!("missing runtime_{theorem} in {name}.ts").into());
+        }
     }
     Ok(())
 }

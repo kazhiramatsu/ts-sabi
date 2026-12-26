@@ -57,6 +57,25 @@ Each Lean invocation uses `-j1`. The default harness and batch commands use
 one worker. Run Rust tests with `RUST_TEST_THREADS=1` to keep separate tests
 from starting several checks at once.
 
+## Start with pure functions
+
+`--pure` reads input domains and contracts from TypeScript and recovers the
+executable program from the emitted JS. It proves isolation for every
+procedure, including private helpers and postconditions.
+
+```sh
+target/debug/ts-verify --pure proofs/runtime/pure.ts --emit target/Pure.lean
+target/debug/ts-verify --pure proofs/runtime/pure.ts --replay target/Pure.lean
+target/debug/ts-verify --project --pure proofs/project/main.ts
+target/debug/ts-verify --harness --pure --jobs 1 --json
+```
+
+[The magnitude example](runtime/pure.ts) handles every value of
+`bigint | null | undefined`. [The division example](runtime/pureFault.ts)
+is also isolated, but at zero it throws while evaluating an argument
+that the callee ignores. This refutes the contract and gives exit code 1.
+See [independence from external state](Operations.md#independence-from-external-state).
+
 ## Templates and TSX
 
 ```sh
@@ -79,6 +98,8 @@ For [component contracts](jsx/contracts.tsx), place a matching `_ensures`
 function after each implementation. `--jsx-contracts` checks every component,
 including unused ones, and the renderer. Both `--jsx` and `--batch` recognize
 this form automatically.
+
+[reducerContracts.tsx](jsx/reducerContracts.tsx) combines a weighted reducer with nested component contracts. For an example of stateful name resolution in a classic JS script, run `--js-with proofs/scripts/inherited.js`.
 
 ## CommonJS projects and overloads
 

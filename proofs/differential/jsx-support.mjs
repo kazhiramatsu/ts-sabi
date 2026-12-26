@@ -36,6 +36,14 @@ function Shift(props: { value: bigint }): bigint {
 }
 `;
 
+export const childNumber = '(typeof b === "string" ? BigInt(b.length) : b)';
+
+export function withReducer(source, expression) {
+  const initial = "a * 2n + " + childNumber;
+  if (!source.includes(initial)) throw Error("Expected the stock reducer");
+  return source.replace(initial, expression);
+}
+
 export function withBodies(source) {
   return source
     .replace("return props.value * 3n + 2n;", "return <badge value={props.value}><small value={props.value + 2n}/></badge>;")

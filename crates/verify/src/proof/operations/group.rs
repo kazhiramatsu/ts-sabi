@@ -362,6 +362,7 @@ pub(super) fn verify(
         | Feature::CommonJs
         | Feature::CommonJsProject
         | Feature::JsxContracts
+        | Feature::With
         | Feature::Umd => (
             "[toString o.returned, toString o.wanted] ++ o.inputs.map toString",
             "Witness",
@@ -420,6 +421,7 @@ theorem {prefix}_proved_{i} : {ns}.CorrectAt {inputs} {prefix}_file {i} :=
                 | Feature::CommonJs
                 | Feature::CommonJsProject
                 | Feature::JsxContracts
+                | Feature::With
                 | Feature::Umd => namespace_witness(name, answer)?,
                 _ => return Err("unexpected group verdict".into()),
             };

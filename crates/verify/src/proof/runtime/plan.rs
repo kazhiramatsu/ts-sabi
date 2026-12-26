@@ -49,6 +49,7 @@ const INTRINSIC: [&str; 32] = [
 
 pub(in crate::proof) struct Reader<'a> {
     tokens: Split<'a, char>,
+    ambient: Option<&'static str>,
     pub(in crate::proof) out: String,
 }
 
@@ -56,6 +57,7 @@ impl<'a> Reader<'a> {
     pub(in crate::proof) fn record(raw: &'a str) -> Self {
         Self {
             tokens: raw.split(' '),
+            ambient: None,
             out: String::from("⟨"),
         }
     }
@@ -263,6 +265,9 @@ impl<'a> Reader<'a> {
                 if !valid {
                     return Err("invalid JavaScript intrinsic arity".into());
                 }
+                if op != "sequence" {
+                    self.ambient.get_or_insert(op);
+                }
                 self.out.push_str("(.prim .");
                 self.out.push_str(op);
                 self.out.push(' ');
@@ -275,7 +280,9 @@ impl<'a> Reader<'a> {
     }
 }
 
-pub(in crate::proof) fn parse(raw: &str) -> Result<String> {
+// This flag provides an early diagnostic only. Lean must prove
+// Isolated for the independently read program in every pure certificate.
+pub(super) fn procedure(raw: &str) -> Result<(String, Option<&'static str>)> {
     let mut r = Reader::record(raw);
     r.ident(true)?;
     r.out.push_str(", ");
@@ -297,12 +304,32 @@ pub(in crate::proof) fn parse(raw: &str) -> Result<String> {
     r.list(params, |r| r.ident(false))?;
     r.out.push_str(", ");
     r.expr(128)?;
-    r.finish()
+    let ambient = r.ambient;
+    Ok((r.finish()?, ambient))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse(raw: &str) -> Result<String> {
+        procedure(raw).map(|p| p.0)
+    }
+
+    #[test]
+    fn isolation_includes_nested_and_discarded_arguments() -> Result<()> {
+        let prefix = "0 0 1 1 102 0 7 31 2 ";
+        assert_eq!(procedure(&format!("{prefix}0 1 0 0"))?.1, None);
+        assert_eq!(
+            procedure(&format!("{prefix}7 15 1 0 7 0 0 0"))?.1,
+            Some("length")
+        );
+        assert_eq!(
+            procedure(&format!("{prefix}0 1 6 1 103 1 7 13 0"))?.1,
+            Some("number")
+        );
+        Ok(())
+    }
 
     #[test]
     fn nested_calls_reify_identifiers_as_data() -> Result<()> {

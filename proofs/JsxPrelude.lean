@@ -2,15 +2,15 @@ import Jsx
 import ObjectLocalSyntax
 
 /- The factory template fixes every operation, the parameter list,
-   reduce callback and dispatch. Only signed bigint coefficients are
-   variable within each template. Private function components may appear
+   child conversion and dispatch. The reduce callback is affine in its
+   accumulator and converted child. Private function components may appear
    after the fragment declaration in a dispatching module. An optional
    const UI shorthand object binds member references to these functions.
    A single type parameter constrained to bigint is erased in JS. -/
 namespace ECMA.JSX.Reader
 open Source
 
-def prelude (typed nullable dispatch : Bool) (weight absent : String) (flag := false) : String :=
+def withReducer (typed nullable dispatch : Bool) (callback absent : String) (flag := false) : String :=
   let extra := if flag then "; active?: boolean" else ""
   let global := if typed then "declare global {
     namespace JSX {
@@ -33,9 +33,13 @@ def prelude (typed nullable dispatch : Bool) (weight absent : String) (flag := f
   let call := if dispatch then
     "\n    return typeof tag === \"string\" ? total : tag({ value: total });" else ""
   global ++ signature ++ "\n    " ++ result ++ "children.reduce" ++ typeArg ++
-    "((a, b) => a * " ++ weight ++ " + (typeof b === \"string\" ? BigInt(b.length) : b)," ++
+    "((a, b) => " ++ callback ++ "," ++
     (if typed then "\n        " else " ") ++ seed ++ ");" ++ call ++ "\n}\n" ++
     (if typed then "\n" else "") ++ "const Fragment = \"fragment\";"
+
+def prelude (typed nullable dispatch : Bool) (weight absent : String) (flag := false) :=
+  withReducer typed nullable dispatch
+    ("a * " ++ weight ++ " + (typeof b === \"string\" ? BigInt(b.length) : b)") absent flag
 
 def sourceFactory := prelude true false false "2n" "0n"
 def emittedFactory := prelude false false false "2n" "0n"
@@ -111,7 +115,7 @@ private def coefficient (ts : List Token) : Option (Int × List Token) := do
 private def matchTokens : List Token → List Token → Option (List Int × List Token)
   | [], raw => some ([], raw)
   | t :: templ, raw => do
-    if t == .word (letters "coefficient") || t == .word (letters "absent") then
+    if t == .word (letters "absent") then
       let (k, rest) ← coefficient raw
       let (more, tail) ← matchTokens templ rest
       return (k :: more, tail)
@@ -119,18 +123,60 @@ private def matchTokens : List Token → List Token → Option (List Int × List
     _root_.guard (head == t)
     matchTokens templ rest
 
+-- The only permitted use of b chooses the bigint child or the UTF-16
+-- length of its string value. Its parentheses are part of the atom.
+private def converted : List Item → Bool
+  | [.word test, .word b, .equal true true, .quoted kind, .punct 63, .word conv,
+      .group 40 [.word obj, .punct 46, .word key], .punct 58, .word value] =>
+    test == letters "typeof" && b == letters "b" && kind == letters "string" &&
+    conv == letters "BigInt" && obj == b && key == letters "length" && value == b
+  | _ => false
+
+-- The internal result token is introduced only for a complete, checked
+-- conversion. Bare b, user-supplied result and all other names fail.
+private def operands : Nat → List Item → Option (List Item)
+  | _, [] => some []
+  | fuel+1, .group 40 inner :: tail => do
+    let arg ← if converted inner then some (.word (letters "result"))
+      else (operands fuel inner).map (Item.group 40)
+    return arg :: (← operands fuel tail)
+  | fuel+1, .word w :: tail => do
+    _root_.guard (w == letters "a" || numberHead w)
+    return .word w :: (← operands fuel tail)
+  | fuel+1, .punct op :: tail => do
+    _root_.guard ([42,43,45].contains op)
+    return .punct op :: (← operands fuel tail)
+  | _, _ => none
+
+private def readCallback (raw : List Token) : Option Formula := do
+  _root_.guard (raw.all number)
+  let fuel := raw.length + 1
+  let expr ← Objects.Locals.Reader.scalar fuel (← operands fuel (← group [] [] raw))
+  Objects.Locals.Reader.arithmetic {input := some (letters "a"),post := true} expr
+
+private def makeFactory (nullable dispatch flag : Bool) (expr : Formula) (absent : Int) : Factory :=
+  match expr with
+  | .add (.scale w .input) .value =>
+    if nullable then .nullable w absent dispatch else if flag then .flag w else .classic w
+  | _ => .affine expr absent dispatch flag
+
 private def policy (typed : Bool) (raw : List Token) : Option (Factory × List Token) := do
   let dispatch := raw.contains (.word (letters "total"))
   let nullable := raw.count (.word (letters "null")) > (if typed then 1 else 0)
   _root_.guard (!dispatch || nullable)
   let flag := !dispatch && raw.contains (.word (letters "active"))
   _root_.guard (!flag || !nullable)
-  let template ← lex (letters (prelude typed nullable dispatch "coefficient" "absent" flag))
-  let (numbers, rest) ← matchTokens template raw
-  match numbers with
-  | [w] => return (if flag then .flag w else .classic w, rest)
-  | [w, missing] => return (.nullable w missing dispatch, rest)
-  | _ => none
+  let template ← lex (letters (withReducer typed nullable dispatch "callback" "absent" flag))
+  let (start,_ :: finish) := template.span (· != .word (letters "callback")) | none
+  let ([],args) ← matchTokens start raw | none
+  let (body,tail) := args.span (· != .punct 44)
+  let expr ← readCallback body
+  let (numbers,rest) ← matchTokens finish tail
+  let absent ← match numbers with
+    | [] => some 0
+    | [n] => some n
+    | _ => none
+  return (makeFactory nullable dispatch flag expr absent,rest)
 
 -- Delimit the candidate prelude without lexing following TSX as JS.
 -- Accept it only if the complete template, including the fragment
@@ -143,9 +189,32 @@ private def beforeBodies (acc : List Nat) : List Nat → Option (List Nat × Lis
       return (acc.reverse ++ c :: endOfDecl ++ [59],tail)
     beforeBodies (c :: acc) cs
 
+-- Match every fixed character on either side of the reducer and null
+-- fallback. Only the two holes need tokenization. Keeping the large
+-- template out of the returned expression makes kernel comparisons of
+-- nested components inexpensive. Other layouts use the token reader.
+private def callbackPrelude (typed nullable dispatch flag : Bool) (text : List Nat) :
+    Option (Factory × List Nat) := do
+  let model := letters (withReducer typed nullable dispatch "@" "#" flag)
+  let (start,_ :: finish) := model.span (· != 64) | none
+  let rest ← skipPrefix start text
+  let (body,suffix) := rest.span (· != 44)
+  let (absent,tail) ← if nullable then do
+      let (middle,_ :: last) := finish.span (· != 35) | none
+      let raw ← skipPrefix middle suffix
+      let (literal,ending) := raw.span (· != 32)
+      _root_.guard (clean 0 false false literal)
+      let (n,[]) ← coefficient (← lex literal) | none
+      pure (n,← skipPrefix last ending)
+    else do pure (0,← skipPrefix finish suffix)
+  _root_.guard (clean 0 false false body)
+  let expr ← readCallback (← lex body)
+  return (makeFactory nullable dispatch flag expr absent,tail)
+
 def dispatchPrelude (typed : Bool) (text : List Nat) : Option (Factory × List Nat) := do
   if let some rest := skipPrefix (letters (prelude typed true true "2n" "1n")) text then
     return (.nullable 2 1 true,rest)
+  if let some found := callbackPrelude typed true true false text then return found
   let (head,rest) ← beforeBodies [] text
   _root_.guard (clean 0 false false head)
   let (factory,[]) ← policy typed (← lex head) | none
@@ -228,6 +297,14 @@ def afterFactoryWith (typed : Bool) (after : Following α) (text : List Nat) :
     return (ctx, posts, rest)
   if let some next := skipPrefix (letters (prelude typed false false "2n" "0n" true)) text then
     return (⟨.flag 2, [], [], []⟩, [], next)
+  if let some (factory,rest) := callbackPrelude typed true true false text then
+    let (bindings,tail) ← splitExport [] rest
+    _root_.guard (clean 0 false false bindings)
+    let (ctx,posts) ← context typed factory after bindings.length (← lex bindings)
+    return (ctx,posts,tail)
+  if let some (factory,rest) := callbackPrelude typed false false false text <|>
+      callbackPrelude typed true false false text <|> callbackPrelude typed false false true text then
+    return (⟨factory,[],[],[]⟩,[],rest)
   let (header, rest) ← splitExport [] text
   _root_.guard (clean 0 false false header)
   let (factory, tail) ← policy typed (← lex header)

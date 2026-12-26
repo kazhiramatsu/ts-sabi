@@ -10,28 +10,54 @@ pub(super) enum Target<'a> {
     Match(&'a Path),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Runtime {
+    Off,
+    Ecma,
+    Pure,
+}
+
+impl Runtime {
+    pub(crate) fn enabled(self) -> bool {
+        self != Self::Off
+    }
+
+    fn option(flag: &OsString) -> Option<Self> {
+        match flag.to_str()? {
+            "--require-ecma" => Some(Self::Ecma),
+            "--pure" => Some(Self::Pure),
+            _ => None,
+        }
+    }
+}
+
 /// Independent small-step evaluation additionally requires JavaScript emission.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Request<'a> {
     pub target: Target<'a>,
-    pub runtime: bool,
+    pub runtime: Runtime,
 }
 
 impl<'a> From<Target<'a>> for Request<'a> {
     fn from(target: Target<'a>) -> Self {
         Self {
             target,
-            runtime: false,
+            runtime: Runtime::Off,
         }
     }
 }
 
 impl<'a> Request<'a> {
     pub(super) fn parse(args: &'a [OsString]) -> Result<(bool, Self, &'a [OsString])> {
-        let (project, runtime, rest) = match args {
-            [a, b, tail @ ..] if a == "--project" && b == "--require-ecma" => (true, true, tail),
-            [flag, tail @ ..] if flag == "--require-ecma" => (false, true, tail),
-            other => (false, false, other),
+        let (project, rest) = match args {
+            [first, rest @ ..] if first == "--project" => (true, rest),
+            _ => (false, args),
+        };
+        let (runtime, rest) = match rest.split_first() {
+            Some((flag, tail)) => Runtime::option(flag)
+                .map(|runtime| (runtime, tail))
+                .unwrap_or((Runtime::Off, rest)),
+            None => (Runtime::Off, rest),
         };
         let (project, target, inputs) = if project {
             let (target, inputs) = Target::project(rest)?;
@@ -39,7 +65,7 @@ impl<'a> Request<'a> {
         } else {
             Target::options(rest)?
         };
-        let target = if runtime && target == Target::Off {
+        let target = if runtime.enabled() && target == Target::Off {
             Target::Verify
         } else {
             target
@@ -209,6 +235,45 @@ pub(super) fn emit_checked(work: &Path, source: &str) -> Result<String> {
     emit_language(work, source, crate::Language::Ts, crate::ModuleTarget::Es)
 }
 
+/// Classic scripts may contain a with statement. Strict TypeScript and
+/// modules reject it. Parse the captured .js bytes without transcription,
+/// type assertions or executing the script. Lean independently decodes
+/// the entire input, including its contract.
+pub(super) fn parse_script(binary: &Path, input: &Path, source: &str) -> Result<()> {
+    check_input(input, source)?;
+    let dir = input.parent().ok_or("missing script directory")?;
+    let types = tempfile::tempdir_in(dir)?;
+    let output = Command::new(binary)
+        .current_dir(dir)
+        .env("TSRS_FAST", "0")
+        .args([
+            "--ignoreConfig",
+            "--allowJs",
+            "--checkJs",
+            "false",
+            "--noEmit",
+            "--strict",
+            "false",
+            "--module",
+            "esnext",
+            "--moduleDetection",
+            "legacy",
+            "--target",
+            "esnext",
+            "--noResolve",
+            "--pretty",
+            "false",
+            "--typeRoots",
+        ])
+        .arg(types.path())
+        .arg(input.file_name().ok_or("missing script name")?)
+        .output()?;
+    if !output.status.success() || !output.stdout.is_empty() || !output.stderr.is_empty() {
+        return Err(format!("invalid JavaScript script\n{}", output_text(output)?).into());
+    }
+    check_input(input, source)
+}
+
 pub(super) fn emit_language(
     work: &Path,
     source: &str,
@@ -216,6 +281,10 @@ pub(super) fn emit_language(
     target: crate::ModuleTarget,
 ) -> Result<String> {
     let input = work.join(language.snapshot());
+    if language == crate::Language::Js {
+        parse_script(&compiler(), &input, source)?;
+        return Ok(source.to_owned());
+    }
     check_input(&input, source)?;
     let out = tempfile::tempdir_in(work)?;
     let types = tempfile::tempdir_in(work)?;

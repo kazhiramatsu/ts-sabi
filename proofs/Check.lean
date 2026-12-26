@@ -835,6 +835,14 @@ import JsxCore
 import JsxLayout
 import JsxBodyRead
 import JsxBodyTests
+import WithEnvironment
+import WithScript
+import WithRead
+import WithTests
+import JsxReducerTests
+import EcmaPurity
+import EcmaPureContract
+import EcmaPurityTests
 
 open Primitive
 
@@ -7041,6 +7049,45 @@ open Primitive
 #print axioms ECMA.JSX.Contracts.Corresponds.scoped
 #print axioms ECMA.JSX.Contracts.Corresponds.component
 #print axioms ECMA.JSX.Contracts.Corresponds.directDispatch
+#print axioms ECMA.Objects.WithEnv.State.preserves
+#print axioms ECMA.Objects.WithEnv.State.shadow
+#print axioms ECMA.Objects.WithEnv.State.outer
+#print axioms ECMA.Objects.WithEnv.State.frame
+#print axioms ECMA.Objects.WithEnv.resolved
+#print axioms ECMA.Objects.WithEnv.read_field
+#print axioms ECMA.Objects.WithEnv.write_field
+#print axioms ECMA.Objects.WithEnv.stepped
+#print axioms ECMA.Objects.WithEnv.executed
+#print axioms ECMA.Objects.WithEnv.Family.assign
+#print axioms ECMA.Objects.WithEnv.Family.run
+#print axioms ECMA.Objects.WithEnv.State.presence
+#print axioms ECMA.Objects.WithEnv.unused
+#print axioms ECMA.Objects.WithEnv.File.initial_family
+#print axioms ECMA.Objects.WithEnv.File.affine
+#print axioms ECMA.Objects.WithEnv.File.exact
+#print axioms ECMA.Objects.WithEnv.File.executed
+#print axioms ECMA.Objects.WithEnv.readScript_iff
+#print axioms ECMA.Objects.WithEnv.File.pass
+#print axioms ECMA.Objects.WithEnv.Corresponds.correctAt
+#print axioms ECMA.Objects.WithEnv.Corresponds.exposesAt
+#print axioms ECMA.Objects.WithEnv.Corresponds.refutedAt
+#print axioms ECMA.Objects.WithEnv.Corresponds.refutedProgram
+#print axioms ECMA.Objects.WithEnv.Corresponds.allProved
+#print axioms ECMA.JSX.Formula.expand
+#print axioms ECMA.JSX.Formula.compose_eval
+#print axioms ECMA.JSX.Factory.step_eq
+#print axioms ECMA.JSX.Factory.combine_eval
+#print axioms ECMA.JSX.Factory.fold
+#print axioms ECMA.JSX.Factory.child_order
+#print axioms ECMA.JSX.Forest.exactWith
+#print axioms ECMA.Purity.preserve
+#print axioms ECMA.Purity.internal
+#print axioms ECMA.Purity.no_access
+#print axioms ECMA.Purity.execute_eq
+#print axioms ECMA.Purity.isolated
+#print axioms ECMA.Purity.Certified.always
+#print axioms ECMA.Purity.Always.unique
+#print axioms ECMA.Purity.Certified.satisfies
 
 def atomName : Atom → String
   | .str => "string"

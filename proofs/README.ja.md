@@ -51,6 +51,19 @@ target/debug/ts-verify --require-source example.ts --replay target/example.lean
 
 Lean の起動には `-j1` を指定し、ハーネスとバッチの既定の同時実行数も 1 にしています。複数の Rust テストから同時に Lean を起動しないよう、テスト時は `RUST_TEST_THREADS=1` を指定してください。
 
+## 副作用のない関数から始める
+
+`--pure` は型と仕様を TypeScript から読み、計算をコンパイラが出力した JS から読み直します。全関数について、全ての実行経路で外部へのアクセスがないことを証明します。仕様の成否は別に判定します。
+
+```sh
+target/debug/ts-verify --pure proofs/runtime/pure.ts --emit target/Pure.lean
+target/debug/ts-verify --pure proofs/runtime/pure.ts --replay target/Pure.lean
+target/debug/ts-verify --project --pure proofs/project/main.ts
+target/debug/ts-verify --harness --pure --jobs 1 --json
+```
+
+[入力の絶対値を求める例](runtime/pure.ts) では、`bigint | null | undefined` の全入力を対象に、非公開の補助関数を含めて検証します。[検証に失敗する例](runtime/pureFault.ts) は外部状態を更新しませんが、ゼロを渡すと、呼び出し先が無視する引数の評価中に例外が起きます。`--pure` でも終了コードは 1 です。[純粋性の範囲](Operations.ja.md#外部状態からの独立性) を確認してください。
+
 ## テンプレート文字列と TSX を試す
 
 ```sh
@@ -64,6 +77,8 @@ target/debug/ts-verify --jsx --match-js target/render.js proofs/jsx/render.tsx -
 [文字列の例](rawTemplate.ts) では `String.raw` がバックスラッシュとその後の文字を保持することを検証します。[TSX の例](jsx/render.tsx) は独自のファクトリ `h` を使います。Lean は属性の上書き、子の評価順、フラグメントを含めて、全ての `bigint` 入力で結果が `22n * x + 50n` になることを証明します。保存した JS と証明書の照合には最後のコマンドを使います。出力先には新しいファイル名を指定してください。[対応する TSX の範囲](Operations.ja.md) はファクトリと属性の形を限定しています。
 
 [各コンポーネントの仕様](jsx/contracts.tsx) も検証するには、各関数の直後に `_ensures` を書きます。`--jsx-contracts` は描画関数に加えて、使用されていないコンポーネントも全て検証します。`--jsx` と `--batch` はこの形式を自動判定します。
+
+[reducerContracts.tsx](jsx/reducerContracts.tsx) には子の値を重み付きで集計するファクトリと、入れ子のコンポーネントの仕様があります。従来の非厳格な JS スクリプトの検証には `--js-with proofs/scripts/inherited.js` を使います。こちらは個別の状態遷移を扱います。
 
 ## CommonJS のモジュール群とオーバーロード
 

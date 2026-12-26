@@ -71,6 +71,7 @@ fn compiler() -> PathBuf {
 enum Language {
     Ts,
     Tsx,
+    Js,
 }
 
 impl Language {
@@ -78,7 +79,8 @@ impl Language {
         match path.extension().and_then(|ext| ext.to_str()) {
             Some("ts") if !path.to_string_lossy().ends_with(".d.ts") => Ok(Self::Ts),
             Some("tsx") if !path.to_string_lossy().ends_with(".d.tsx") => Ok(Self::Tsx),
-            _ => Err("expected a .ts or .tsx implementation file".into()),
+            Some("js") => Ok(Self::Js),
+            _ => Err("expected a .ts or .tsx implementation or a .js script".into()),
         }
     }
 
@@ -86,12 +88,13 @@ impl Language {
         match self {
             Self::Ts => "input.ts",
             Self::Tsx => "input.tsx",
+            Self::Js => "input.js",
         }
     }
 
     fn flags(self) -> &'static [&'static str] {
         match self {
-            Self::Ts => &[],
+            Self::Ts | Self::Js => &[],
             Self::Tsx => &[
                 "--jsx",
                 "react",
@@ -108,6 +111,7 @@ impl Language {
             return Err(match self {
                 Self::Ts => "expected a .ts implementation file",
                 Self::Tsx => "expected a .tsx implementation file",
+                Self::Js => "expected a .js script",
             }
             .into());
         }
@@ -262,15 +266,18 @@ fn verify_module<'a>(
             println!("Source.JavaScript.ProgramCorrect refuted");
         }
     }
-    if runtime {
-        runtime_verdict(correct);
+    if runtime.enabled() {
+        runtime_verdict(correct, runtime);
     }
     Ok(verdict)
 }
 
-fn runtime_verdict(correct: bool) {
-    println!("ECMA.Matches proved for every emitted JavaScript declaration");
+fn runtime_verdict(correct: bool, runtime: javascript::Runtime) {
+    if runtime == javascript::Runtime::Pure {
+        println!("Pure JavaScript proved for all procedures, with no host access or state change");
+    }
     if correct {
+        println!("ECMA.Matches proved for every emitted JavaScript declaration");
         println!("ECMA.TypedProgram proved under the small-step rules");
     } else {
         println!("ECMA.TypedProgram refuted under the small-step rules");
@@ -348,8 +355,8 @@ fn verify_project<'a>(
             println!("Source.Project.EmittedCorrect refuted");
         }
     }
-    if runtime {
-        runtime_verdict(correct);
+    if runtime.enabled() {
+        runtime_verdict(correct, runtime);
     }
     Ok(status)
 }
@@ -543,7 +550,11 @@ fn verdict(program: &program::Program, report: proof::Report) -> ExitCode {
 
 fn operation_result(scope: &str, report: &proof::effects::Report) -> ExitCode {
     if report.failures == 0 {
-        println!("{scope}.ProgramCorrect proved for this source and emission");
+        if scope == proof::operations::Feature::With.scope() {
+            println!("{scope}.ProgramCorrect proved for the JavaScript script");
+        } else {
+            println!("{scope}.ProgramCorrect proved for this source and emission");
+        }
     } else {
         println!("{scope}.Corresponds proved");
     }
@@ -578,6 +589,15 @@ fn verify_execution(args: &[std::ffi::OsString], execution: Execution) -> Result
     } else {
         javascript::Target::parse(args)?
     };
+    if matches!(
+        execution,
+        Execution::Operation(proof::operations::Feature::With)
+    ) && target != javascript::Target::Off
+    {
+        return Err(
+            "a classic JavaScript script is checked directly and has no compiler output".into(),
+        );
+    }
     let (declaration, rest) = if matches!(
         execution,
         Execution::Operation(proof::operations::Feature::Umd)
@@ -698,7 +718,7 @@ fn verify_execution(args: &[std::ffi::OsString], execution: Execution) -> Result
     }
 }
 
-const USAGE: &str = "Usage: ts-verify [--require-ecma] [--require-js | --emit-js NEW.js | --match-js FILE.js] [--require-source | --allow-translation | [--require-unique] [--require-total-spec]] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --project [--require-ecma] [--require-js | --emit-js-dir NEW_DIR | --match-js-dir DIR] [--require-unique] [--require-total-spec] ENTRY.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify [--project] [--require-js] (--equivalent | --refines) BEFORE.ts AFTER.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify (--stateful | --heap | --async | --async-spec | --resources | --async-chain | --generator | --yields | --returns | --delegate | --async-generator | --async-yields | --async-returns | --async-queue | --for-await | --async-iteration | --async-array-fold | --async-array-find | --async-using | --disposable-stack | --consume | --for-of | --regexp | --regexp-index | --regexp-position | --array-read | --array-methods | --array-search | --array-indexed | --array-sort | --array-stack | --array-splice | --array-range | --array-sparse | --array-foreach | --for-in | --object-assign | --object-script | --object-graph | --fluent | --enum | --namespace | --commonjs | --overload | --asserts | --assign-spec | --define | --delete | --collections | --collection-spec | --class | --class-spec | --static-spec | --local | --constructor | --computed | --factory | --receiver | --setter | --visibility | --decorators | --construct | --blocks | --closure | --proxy | --proxy-spec | --prototype | --prototype-spec | --promise | --thenable | --deferred | --adoption | --combinator | --destructure | --loop) [--emit-js NEW.js | --match-js FILE.js] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify (--commonjs --project | --commonjs-project) [--emit-js-dir NEW_DIR | --match-js-dir DIR] ENTRY.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --umd [--emit-js NEW.js | --match-js FILE.js] IMPLEMENTATION.ts API.d.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify (--jsx | --jsx-contracts) [--emit-js NEW.js | --match-js FILE.js] FILE.tsx [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --proof-only | --check\n       ts-verify --batch [--json] [--jobs N] [--project [--commonjs]] [--require-ecma] [--require-unique] [--require-total-spec] FILE...\n       ts-verify --harness [--syntax | --types | --node [--strict]] [--case NAME]... [--repeat N] [--jobs N] [--json] [--baseline REPORT.json]";
+const USAGE: &str = "Usage: ts-verify [--require-ecma | --pure] [--require-js | --emit-js NEW.js | --match-js FILE.js] [--require-source | --allow-translation | [--require-unique] [--require-total-spec]] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --project [--require-ecma | --pure] [--require-js | --emit-js-dir NEW_DIR | --match-js-dir DIR] [--require-unique] [--require-total-spec] ENTRY.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify [--project] [--require-js] (--equivalent | --refines) BEFORE.ts AFTER.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify (--stateful | --heap | --async | --async-spec | --resources | --async-chain | --generator | --yields | --returns | --delegate | --async-generator | --async-yields | --async-returns | --async-queue | --for-await | --async-iteration | --async-array-fold | --async-array-find | --async-using | --disposable-stack | --consume | --for-of | --regexp | --regexp-index | --regexp-position | --array-read | --array-methods | --array-search | --array-indexed | --array-sort | --array-stack | --array-splice | --array-range | --array-sparse | --array-foreach | --for-in | --object-assign | --object-script | --object-graph | --fluent | --enum | --namespace | --commonjs | --overload | --asserts | --assign-spec | --define | --delete | --collections | --collection-spec | --class | --class-spec | --static-spec | --local | --constructor | --computed | --factory | --receiver | --setter | --visibility | --decorators | --construct | --blocks | --closure | --proxy | --proxy-spec | --prototype | --prototype-spec | --promise | --thenable | --deferred | --adoption | --combinator | --destructure | --loop) [--emit-js NEW.js | --match-js FILE.js] FILE.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify (--commonjs --project | --commonjs-project) [--emit-js-dir NEW_DIR | --match-js-dir DIR] ENTRY.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --js-with FILE.js [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --umd [--emit-js NEW.js | --match-js FILE.js] IMPLEMENTATION.ts API.d.ts [--emit NEW.lean | --replay FILE.lean]\n       ts-verify (--jsx | --jsx-contracts) [--emit-js NEW.js | --match-js FILE.js] FILE.tsx [--emit NEW.lean | --replay FILE.lean]\n       ts-verify --proof-only | --check\n       ts-verify --batch [--json] [--jobs N] [--project [--commonjs]] [--require-ecma | --pure] [--require-unique] [--require-total-spec] FILE...\n       ts-verify --harness [--pure] [--syntax | --types | --node [--strict]] [--case NAME]... [--repeat N] [--jobs N] [--json] [--baseline REPORT.json]";
 fn run() -> Result<ExitCode> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let [flag, input @ ..] = args.as_slice() {
@@ -745,8 +765,8 @@ fn run() -> Result<ExitCode> {
                 [key, file] if key == "--replay" => (None, Some(Path::new(file))),
                 _ => return Err(USAGE.into()),
             };
-            if request.runtime {
-                return Err("--require-ecma verifies one program at a time".into());
+            if request.runtime.enabled() {
+                return Err("--require-ecma and --pure verify one program at a time".into());
             }
             let with_js = match request.target {
                 javascript::Target::Verify => true,

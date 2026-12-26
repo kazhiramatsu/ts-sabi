@@ -5,7 +5,7 @@ use std::ffi::OsString;
 fn request(target: Target<'_>) -> Request<'_> {
     Request {
         target,
-        runtime: true,
+        runtime: javascript::Runtime::Ecma,
     }
 }
 
@@ -158,5 +158,23 @@ fn emitted_runtime_witnesses_are_proofs_and_unsupported_is_not_a_witness() -> Re
     )
     .is_err());
     assert!(!js.exists() && !cert.exists());
+    Ok(())
+}
+
+#[test]
+fn pure_requests_always_use_both_readers() -> Result<()> {
+    for args in [
+        vec!["--pure", "f.ts"],
+        vec!["--pure", "--project", "f.ts"],
+        vec!["--project", "--pure", "f.ts"],
+        vec!["--pure", "--emit-js", "f.mjs", "f.ts"],
+    ] {
+        let args = args.into_iter().map(OsString::from).collect::<Vec<_>>();
+        let (project, request, inputs) = Request::parse(&args)?;
+        assert_eq!(project, args.iter().any(|s| s == "--project"));
+        assert_eq!(request.runtime, javascript::Runtime::Pure);
+        assert_ne!(request.target, Target::Off);
+        assert_eq!(inputs, ["f.ts"]);
+    }
     Ok(())
 }

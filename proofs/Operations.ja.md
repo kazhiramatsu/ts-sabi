@@ -39,6 +39,16 @@ v=target/release/ts-verify
 
 `--jobs N` の範囲は 1 から 64、既定は 1 です。呼び出しごとに共通の Lean モジュールを空の作業ディレクトリに構築し、ワーカーごとに入力と出力を分けます。`--json` の `results` は引数の順です。正常終了は 0、反例があれば 1、入力エラーまたは未判定が 1 件でもあれば 2 です。証明書や JS を保存するときは個別のコマンドを使います。[一括検証の集計方法](harness/README.ja.md) も参照してください。
 
+## 外部状態からの独立性
+
+`--pure` では `--require-ecma` の全検査に加え、[純粋性の検査](EcmaPurity.lean) を出力 JS に適用します。単一ファイル、`--project`、`--batch` で使えます。`--pure` を指定した場合、専用の別の検証モードへの切り替えは行いません。
+
+- `runtime_no_access` は、到達した全状態で外部の名前解決、プロパティ参照、外部呼び出しが発生しないことを示します。引数、ローカル変数、静的に解決できる直接呼び出し、プリミティブ演算、条件分岐を許します。ローカルな `let` への再代入は関数内に閉じます。
+- `runtime_unchanged` は、外部処理に任意の結果や状態変更を許しても、任意の初期状態と実行ステップ数に対して、計算結果が閉じた実行と一致し、外部状態は保存され、アクセス履歴は空になることを示します。例外やステップ上限での中断でも成立します。
+- 仕様を満たす場合は `runtime_pure_results` が [各関数の戻り値と型述語](EcmaPureContract.lean) を保証します。仕様のある関数とその `_ensures` を別々に呼び出し、双方が外部にアクセスせず正常に戻ることを、TS の入力型に属する全引数について示します。
+
+対象はモデル内のプリミティブ値と、循環のない厳格な ES モジュールです。現在は `Math.abs`、`Object.is`、文字列の `.length` など、プロパティ参照や差し替え可能な組み込みを含む宣言が 1 件でもあれば未判定です。実行エンジンの資源制限や外部コードの呼び出し元はモデルの範囲外です。
+
 ## 独立した実行規則を通す
 
 `--require-ecma` は通常の `--require-js` の検査に加え、出力 JS から [EcmaRead.lean](EcmaRead.lean) が引数や戻り値の型に依存しない実行プログラムを作ります。対象はプリミティブ値に対する、静的な直接呼び出しが循環しない関数群です。配列引数や再帰を扱える純粋関数用の証明にも、このモードでは未対応のものがあります。
@@ -98,6 +108,7 @@ v=target/release/ts-verify
 | `--loop` [for.ts](control/for.ts)、[while.ts](control/while.ts)、[doWhile.ts](control/doWhile.ts) | `bigint` の全入力で、繰り返しが停止し、戻り値が仕様を満たすことを検証します。ラベル付きの `break`、`continue`、[switch のフォールスルー](control/switch.ts)、[例外処理](control/catchFinally.ts) も扱います。 |
 | `--jsx` [render.tsx](jsx/render.tsx)、[unicode.tsx](jsx/unicode.tsx)、[broken.tsx](jsx/broken.tsx) | `.tsx` を `--jsx react --jsxFactory h --jsxFragmentFactory Fragment` で変換します。固定の純粋な `h`、新しいオブジェクトのデータ属性、子の値、フラグメントを扱い、[評価順](JsxOrder.lean) と戻り値を検証します。[JSX のテキスト](JsxText.lean) は文字参照を解釈してから UTF-16 コード単位で数えます。[属性の有無](jsx/presence.tsx) と空オブジェクトの展開の違いや、[ローカルの関数コンポーネント](jsx/nested.tsx) が集計結果を変換する場合も検証します。[メンバー式と型引数](jsx/member.tsx)、[省略属性](jsx/flags.tsx)、[JSX 式を属性に指定した例](jsx/attribute.tsx) もあります。外部の React ランタイムや DOM は対象外です。 |
 | `--jsx-contracts` [contracts.tsx](jsx/contracts.tsx)、[contractsMixed.tsx](jsx/contractsMixed.tsx)、[contractsUnusedBroken.tsx](jsx/contractsUnusedBroken.tsx) | 各コンポーネントと描画関数の直後に `_ensures` を置きます。引数はファクトリが作る新しい `{ value: bigint }` で、反例にはその `value` を表示します。[アフィン式の証明](JsxContracts.lean) で全入力についての等式を確認し、実際の全呼び出しも仕様を満たすことを示します。 |
+| `--js-with` [inherited.js](scripts/inherited.js)、[blocked.js](scripts/blocked.js)、[wrongOuter.js](scripts/wrongOuter.js) | 非厳格なスクリプトで `with` 内の `value` の代入先と、全 `bigint` 入力での戻り値を検査します。 |
 | `--umd` [toolkit.ts](umd/toolkit.ts) [toolkit.d.ts](umd/toolkit.d.ts)、[equals.d.ts](umd/equals.d.ts)、[fault.ts](umd/fault.ts) | `export as namespace` と関数宣言または `export =` に対応します。[UMD モデル](UMDModel.lean) は固定の即時実行関数を読み、CommonJS、AMD、グローバルの順に分岐を調べます。ローダーの判定値が安定し、公開先に書き込めて、AMD の登録と取得にフックがないと仮定します。 |
 | `--commonjs --project` [app.ts](commonjs/project/app.ts)、[bill.ts](commonjs/project/bill.ts) | 入口からたどれる同一ディレクトリの閉じた非循環グラフを調べます。各モジュールの最終文は `export =`。出力の `require` と公開パスを照合し、[直接実行](NamespaceProjectDirect.lean) でも元の本体と仕様を確認します。 |
 | `--overload` [route.ts](overloads/route.ts)、[overlap.ts](overloads/overlap.ts)、[fault.ts](overloads/fault.ts) | 単項の公開関数で、1 個以上のシグネチャと最後の実装全てに引数型と結果型を書きます。プリミティブとオブジェクトの和・交差、`typeof`、真偽値、null 判定を扱います。[全入力への拡張](Overload.lean) を証明し、違反時は両方の実行で同じ反例を確認します。 |
@@ -144,6 +155,12 @@ v=target/release/ts-verify
 `--heap` の仕様は、同一参照を表す真偽値、金額、左右の旧値、左右の新値の順です。[Heap.lean](examples/Heap.lean) は左右が異なる場合と同じ場合、2 回の書き込みの順序、他の場所の保存を証明します。[aliasBug.ts](objects/aliasBug.ts) は同一参照で破れる仕様です。
 
 `--loop`、`--async`、`--async-chain`、`--promise`、`--destructure` では公開関数 1 個と非公開の `f_ensures(x: bigint, result: bigint): boolean` を受け付けます。入力はすべての整数です。反例の探索には小さい値とリテラル付近の候補を使います。探索が外れても全称証明が完成しなければ成功しません。反例では `_witness` と `_output` で入力と実際の完了を検査します。[finallyBroken.ts](async/finallyBroken.ts) では入力 `1n` で後処理が `0n` を返しても、元の履行値 `1n` が保存されます。[thenReject.ts](async/thenReject.ts) では `2^128 + 1` での拒否を確認できます。
+
+### 非厳格なスクリプトと JSX ファクトリ
+
+`--js-with` は [with 文](https://tc39.es/ecma262/multipage/ecmascript-language-statements-and-declarations.html#sec-with-statement) が使える古典的な JS スクリプトを直接読みます。型検査と JS の再出力は行いません。[環境レコードの規則](https://tc39.es/ecma262/multipage/executable-code-and-execution-contexts.html#sec-object-environment-records-hasbinding-n) に従い、[モデル](WithEnvironment.lean) は新しいオブジェクトの書き込み可能なデータプロパティ、1 段の継承、`Symbol.unscopables` による遮蔽、外側の束縛を区別します。任意の getter、Proxy、動的なスコープ変更は対象外です。
+
+[JSX の集計例](jsx/reducerContracts.tsx) では、初期値に続き、子を左から右に処理します。[係数を求める証明](JsxFactory.lean) により、集計の各ステップで累積値と子の値の両方に別々の整数係数を指定できます。`--jsx-contracts` では各コンポーネントの結果と描画全体の仕様を検証します。
 
 ### 列挙、配列、クラス、ジェネレーター
 

@@ -76,6 +76,8 @@ features! {
         "return types of all matching overloads and the implementation on their declared domains"),
     Asserts("--asserts", "ECMA.Assertions", "AssertionsRead", "assertions",
         "assertion signatures on normal return and both directions of any private type predicate"),
+    With("--js-with", "ECMA.Objects.WithEnv", "WithRead", "with_script",
+        "dynamic binding, prototype writes, Symbol.unscopables and a classic script contract"),
     Umd("--umd", "ECMA.UMD", "UMDProgram", "umd",
         "declaration, UMD loader branches, factory contracts and emitted script"),
     CommonJsProject("--commonjs-project", "ECMA.Namespaces.Project", "NamespaceProjectDirect", "commonjs_project",

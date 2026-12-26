@@ -1,5 +1,6 @@
 //! Use executable Lean only to find witnesses. The final, self-contained
 //! certificate is checked again without the search code or external imports.
+use crate::javascript::Runtime;
 use crate::program::{tag_terms, Obligation, Program, Sort};
 use crate::{lean, Mode, Result, ROOT};
 use specification::{Check, Goal};
@@ -241,6 +242,8 @@ pub(crate) const ECMA_MODELS: &[&str] = &[
     "EcmaExpressionLaws",
     "EcmaOptionalLaws",
     "EcmaProjection",
+    "EcmaPurity",
+    "EcmaPureContract",
 ];
 
 pub(crate) const EFFECT_MODELS: &[&str] = &[
@@ -727,6 +730,9 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "NamespaceProjectDirect",
     "Overload",
     "OverloadRead",
+    "WithEnvironment",
+    "WithScript",
+    "WithRead",
 ];
 
 #[derive(Clone, Copy)]
@@ -1012,7 +1018,7 @@ pub fn verify(work: &Path, program: &Program, source: &str, mode: Mode) -> Resul
         Model::Standalone,
         mode,
         Evidence::Source,
-        false,
+        Runtime::Off,
     )
 }
 
@@ -1022,7 +1028,7 @@ pub fn verify_emission(
     source: &str,
     mode: Mode,
     js: &str,
-    runtime: bool,
+    runtime: Runtime,
 ) -> Result<Report> {
     prove_with(
         work,
@@ -1042,7 +1048,7 @@ pub fn check_fixture(
     program: &Program,
     source: &str,
     mode: Mode,
-    runtime: bool,
+    runtime: Runtime,
     format: Model,
 ) -> Result<Report> {
     let js = crate::javascript::emit(work, source)?;
@@ -1056,7 +1062,7 @@ pub(crate) fn check_emitted(
     program: &Program,
     source: &str,
     mode: Mode,
-    runtime: bool,
+    runtime: Runtime,
     format: Model,
     js: &str,
 ) -> Result<Report> {
@@ -1121,7 +1127,7 @@ pub fn verify_project(
     input: &crate::project::Project,
     mode: Mode,
     outputs: Option<&[crate::project::output::Output]>,
-    runtime: bool,
+    runtime: Runtime,
 ) -> Result<Report> {
     prove_with(
         work,
@@ -1139,7 +1145,7 @@ pub fn check_project(
     program: &Program,
     input: &crate::project::Project,
     mode: Mode,
-    runtime: bool,
+    runtime: Runtime,
     format: Model,
 ) -> Result<Report> {
     let outputs = crate::project::output::emit(input, work)?;
@@ -1161,9 +1167,9 @@ fn prove_with(
     format: Model,
     mode: Mode,
     evidence: Evidence<'_>,
-    runtime: bool,
+    runtime: Runtime,
 ) -> Result<Report> {
-    let input = runtime.then_some(evidence);
+    let input = runtime.enabled().then_some(evidence);
     let (
         search::Suggestions {
             hints,
@@ -1173,7 +1179,13 @@ fn prove_with(
         },
         machine,
     ) = search::run(work, program, source, format, mode, input)?;
-    let mut code = model(format, runtime)?;
+    if runtime == Runtime::Pure {
+        machine
+            .as_ref()
+            .ok_or("missing JavaScript execution plan")?
+            .check_isolation()?;
+    }
+    let mut code = model(format, runtime.enabled())?;
     code.push_str(&definitions(program, source)?);
     let mut messages = Vec::new();
     let mut audits = initial_audits(program);
@@ -1234,6 +1246,9 @@ fn prove_with(
     if let Some(plan) = &machine {
         guard_tactic(&mut code, format)?;
         plan.correspondence(&mut code, &mut audits, program, &hints)?;
+        if runtime == Runtime::Pure {
+            runtime::purity(&mut code, &mut audits);
+        }
     }
     let start = code.len();
     let fixed_audits = audits.len();
@@ -1283,6 +1298,9 @@ fn prove_with(
                 uniqueness.as_ref(),
                 totality.as_ref(),
             )?;
+            if runtime == Runtime::Pure && failures == 0 {
+                runtime::pure_results(&mut code, &mut audits);
+            }
         }
         for name in &audits {
             writeln!(code, "#print axioms {name}")?;

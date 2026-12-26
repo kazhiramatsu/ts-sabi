@@ -93,6 +93,7 @@ pub(super) struct Observed {
     pub rejected_js: usize,
     pub node_differences: Vec<Value>,
     pub node_version: Option<String>,
+    pub script_us: Option<(u64, u64)>,
     pub rust_us: Option<u64>,
     pub reference_us: Option<u64>,
     pub verify_us: Option<u64>,
@@ -108,6 +109,8 @@ impl Observed {
             "node_differences":self.node_differences,
             "notes":self.detail, "node_syntax_rejections":self.rejected_js, "node_matches":self.matched_js, "node_unsupported":self.unsupported_js,
             "rust_typecheck_us":self.rust_us, "reference_typecheck_us":self.reference_us,
+            "rust_script_parse_us":self.script_us.map(|t|t.0),
+            "reference_script_parse_us":self.script_us.map(|t|t.1),
             "verify_us":self.verify_us
         })
     }
@@ -189,12 +192,20 @@ impl Observed {
             &program,
             source,
             expected.mode(),
-            runtime,
+            if catalog::pure(name) {
+                javascript::Runtime::Pure
+            } else if runtime {
+                javascript::Runtime::Ecma
+            } else {
+                javascript::Runtime::Off
+            },
             run.model,
         )?;
         self.audit(name, expected, size, program.claims.len(), &report)?;
         witnesses::check(name, expected, runtime, &report)?;
-        self.evidence = Some(if runtime {
+        self.evidence = Some(if catalog::pure(name) {
+            "pure-js"
+        } else if runtime {
             "independent-js"
         } else {
             "source-and-emission"
@@ -257,8 +268,18 @@ impl Observed {
         } else {
             Expected::Violations(1)
         };
-        let report =
-            proof::check_project(run.work, &program, input, expected.mode(), true, run.model)?;
+        let report = proof::check_project(
+            run.work,
+            &program,
+            input,
+            expected.mode(),
+            if input.entry == "main" {
+                javascript::Runtime::Pure
+            } else {
+                javascript::Runtime::Ecma
+            },
+            run.model,
+        )?;
         self.audit(
             &input.entry,
             expected,
@@ -286,7 +307,12 @@ impl Observed {
                 return Err(format!("missing project counterexample for {}", goal.name).into());
             }
         }
-        self.evidence = Some("project-independent-js");
+        self.evidence = Some(if input.entry == "main" {
+            witnesses::pure(&input.entry, expected, &report)?;
+            "pure-js"
+        } else {
+            "project-independent-js"
+        });
         if run.verbose && verdict(&program, report) != expected.exit_code() {
             return Err("unexpected project verdict".into());
         }
@@ -552,7 +578,9 @@ impl Run<'_> {
             fs::write(&snapshot, &source)?;
         }
         let check = |binary: &Path| -> Result<()> {
-            if let Some(input) = &commonjs {
+            if language == crate::Language::Js {
+                javascript::parse_script(binary, &snapshot, &source)
+            } else if let Some(input) = &commonjs {
                 input.check_with(self.work, binary)
             } else if let Some(input) = &project {
                 input.check_with(self.work, binary)
@@ -567,17 +595,24 @@ impl Run<'_> {
         };
         let started = Instant::now();
         let rust = check(&compiler());
-        obs.rust_us = Some(micros(started));
+        let rust_us = micros(started);
         let started = Instant::now();
         let reference = check(self.reference);
-        obs.reference_us = Some(micros(started));
+        let reference_us = micros(started);
+        let script = language == crate::Language::Js;
+        if script {
+            obs.script_us = Some((rust_us, reference_us));
+        } else {
+            obs.rust_us = Some(rust_us);
+            obs.reference_us = Some(reference_us);
+        }
         if rust.is_err() || reference.is_err() {
             return Err(format!(
-                "type checking failed. tsc-rs: {rust:?}, reference: {reference:?}"
+                "compiler validation failed. tsc-rs: {rust:?}, reference: {reference:?}"
             )
             .into());
         }
-        obs.status = "typed";
+        obs.status = if script { "script-parsed" } else { "typed" };
         if self.stage == Stage::Types {
             return Ok(());
         }

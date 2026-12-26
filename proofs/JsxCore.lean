@@ -102,11 +102,23 @@ structure Call where
 
 def Call.reduce (weight a : Int) (b : Child) : Int := a * weight + b.number
 
+def Factory.reduce (factory : Factory) (a : Int) (b : Child) : Int := factory.step a b.number
+
+def Factory.adjust (factory : Factory) (b : Child) : Child :=
+  .big (b.number * factory.gain + factory.bias)
+
+theorem Factory.fold (f : Factory) (children : List Child) (start : Int) :
+    children.foldl f.reduce start = (children.map f.adjust).foldl (Call.reduce f.weight) start := by
+  induction children generalizing start with
+  | nil => rfl
+  | cons c cs ih =>
+    simp only [List.foldl_cons, List.map_cons, ih, reduce, step_eq, adjust, Child.number, Call.reduce]
+
 def Factory.seed (factory : Factory) (ws : Writes) : Int :=
   if ws.isNone then factory.absent else (Props.collect ws).start factory.hasFlag
 
 def Call.total (c : Call) : Int :=
-  c.children.foldl (reduce c.tag.factory.weight) (c.tag.factory.seed c.props)
+  c.children.foldl c.tag.factory.reduce (c.tag.factory.seed c.props)
 
 def Call.result (c : Call) : Int := c.tag.finish c.total
 
@@ -118,6 +130,17 @@ theorem Call.order (a b : Child) (start weight : Int) :
     rw [Int.mul_eq_zero, Int.sub_eq_zero, Int.sub_eq_zero, or_comm]
   rw [← diff, Int.mul_sub, Int.mul_one, Int.sub_mul]
   simp only [List.foldl_cons, List.foldl_nil, Call.reduce, Int.add_mul]
+  omega
+
+theorem Factory.child_order (f : Factory) (a b : Child) (start : Int) :
+    [a,b].foldl f.reduce start = [b,a].foldl f.reduce start ↔
+      f.weight = 1 ∨ f.gain = 0 ∨ a.number = b.number := by
+  have eq : a.number * f.gain = b.number * f.gain ↔ f.gain = 0 ∨ a.number = b.number := by
+    rw [← Int.sub_eq_zero, ← Int.sub_mul, Int.mul_eq_zero, Int.sub_eq_zero, or_comm]
+  rw [f.fold, f.fold]
+  simp only [List.map_cons, List.map_nil, Call.order]
+  change f.weight = 1 ∨ a.number * f.gain + f.bias = b.number * f.gain + f.bias ↔ _
+  rw [← eq]
   omega
 
 theorem Call.seed_delta (children : List Child) (weight a b : Int) :
@@ -135,9 +158,8 @@ theorem Call.missing_delta (name : Ident) (factory : Factory) (cs : List Child) 
     (Call.mk ⟨factory,.intrinsic name⟩ none cs).result -
       (Call.mk ⟨factory,.intrinsic name⟩ (some []) cs).result =
         factory.absent * factory.weight ^ cs.length := by
-  change cs.foldl (Call.reduce factory.weight) factory.absent -
-      cs.foldl (Call.reduce factory.weight) 0 = _
-  rw [seed_delta, Int.sub_zero]
+  change cs.foldl factory.reduce factory.absent - cs.foldl factory.reduce 0 = _
+  rw [factory.fold, factory.fold, seed_delta, List.length_map, Int.sub_zero]
 
 theorem Call.active (w : Int) (name : Ident) (cs : List Child) :
     (Call.mk ⟨.flag w,.intrinsic name⟩ (some [.active true]) cs).result -
@@ -268,12 +290,12 @@ mutual
   def Tree.formula : Tree Argument → Formula
     | .expr e => e
     | .text s => .lit (Int.ofNat s.length)
-    | .node tag p cs => tag.summary (cs.fold tag.factory.weight (tag.factory.formula p))
-    | .nested tag attr cs => tag.summary (cs.fold tag.factory.weight attr.formula)
-  def Forest.fold (weight : Int) (acc : Formula) : Forest Argument → Formula
+    | .node tag p cs => tag.summary (cs.foldWith tag.factory (tag.factory.formula p))
+    | .nested tag attr cs => tag.summary (cs.foldWith tag.factory attr.formula)
+  def Forest.foldWith (factory : Factory) (acc : Formula) : Forest Argument → Formula
     | .nil => acc
-    | .cons c cs => cs.fold weight (.add (.scale weight acc) c.formula)
-    | .spread ds cs => cs.fold weight (ds.fold weight acc)
+    | .cons c cs => cs.foldWith factory (factory.combine acc c.formula)
+    | .spread ds cs => cs.foldWith factory (ds.foldWith factory acc)
 end
 
 mutual
@@ -283,23 +305,31 @@ mutual
     | expr | text => rfl
     | node tag p cs =>
       simp only [Tree.formula, Tree.run, Arguments.invoke, Child.number, Call.result, Call.total,
-        Tag.exact, Forest.exact x cs, Factory.exact]
+        Tag.exact, Forest.exactWith x cs, Factory.exact]
     | nested tag attr cs =>
       have same (v : Int) : tag.factory.seed (some [.value v]) = v := by
         simp [Factory.seed, Props.collect, Props.start, Props.offset, Props.write]
       simp only [Tree.formula, Tree.run, Evaluation.asProp, Arguments.invoke, Child.number,
-        Call.result, Call.total, Tag.exact, Forest.exact x cs, Tree.exact x attr, same]
-  theorem Forest.exact (x : Int) (ts : Forest Argument) (weight : Int) (a : Formula) :
-      (ts.fold weight a).eval x 0 =
-        (ts.run properties x).values.foldl (Call.reduce weight) (a.eval x 0) := by
+        Call.result, Call.total, Tag.exact, Forest.exactWith x cs, Tree.exact x attr, same]
+  theorem Forest.exactWith (x : Int) (ts : Forest Argument) (factory : Factory) (a : Formula) :
+      (ts.foldWith factory a).eval x 0 =
+        (ts.run properties x).values.foldl factory.reduce (a.eval x 0) := by
     cases ts with
     | nil => rfl
     | spread ds cs =>
-      simp only [Forest.fold, Forest.run, Arguments.append, Forest.exact x cs, Forest.exact x ds,
+      simp only [Forest.foldWith, Forest.run, Arguments.append, Forest.exactWith x cs, Forest.exactWith x ds,
         List.foldl_append]
     | cons c cs =>
-      simp only [Forest.fold, Forest.run, Forest.exact x cs, List.foldl_cons, Call.reduce,
-        Objects.Locals.Expr.eval, Tree.exact x c, Int.mul_comm weight]
+      simp only [Forest.foldWith, Forest.run, Forest.exactWith x cs, List.foldl_cons,
+        Factory.combine_eval, Factory.reduce, Tree.exact x c]
 end
+
+def Forest.fold (weight : Int) (a : Formula) (ts : Forest Argument) :=
+  ts.foldWith (.classic weight) a
+
+theorem Forest.exact (x : Int) (ts : Forest Argument) (weight : Int) (a : Formula) :
+    (ts.fold weight a).eval x 0 =
+      (ts.run properties x).values.foldl (Call.reduce weight) (a.eval x 0) :=
+  ts.exactWith x (.classic weight) a
 
 end ECMA.JSX

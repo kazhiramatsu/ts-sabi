@@ -100,11 +100,13 @@ struct Case {
 
 impl Case {
     fn module(id: &str, suite: Suite) -> Self {
-        let ext = if matches!(suite, Suite::Operation(f, _) if f.language() == crate::Language::Tsx)
-        {
-            "tsx"
-        } else {
-            "ts"
+        let ext = match suite {
+            Suite::Operation(f, _) => match f.language() {
+                crate::Language::Tsx => "tsx",
+                crate::Language::Js => "js",
+                crate::Language::Ts => "ts",
+            },
+            _ => "ts",
         };
         Self {
             id: id.to_owned(),
@@ -602,6 +604,12 @@ fn registry(stage: Stage) -> Vec<Case> {
         ("jsx/componentBody", Feature::Jsx, Goal::Proved),
         ("jsx/bodyContracts", Feature::JsxContracts, Goal::Functions { count: 3, violations: &[] }),
         ("jsx/bodyContractsBroken", Feature::JsxContracts, Goal::Functions { count: 3, violations: &[(1, "Shift: counterexample (0n), returned -8n, expected -5n"), (2, "render: counterexample (0n), returned 10n, expected 13n")] }),
+        ("scripts/inherited", Feature::With, Goal::Functions { count: 1, violations: &[] }),
+        ("scripts/blocked", Feature::With, Goal::Functions { count: 1, violations: &[] }),
+        ("scripts/absent", Feature::With, Goal::Functions { count: 1, violations: &[] }),
+        ("scripts/wrongOuter", Feature::With, Goal::Functions { count: 1, violations: &[(0, "wrongOuter: counterexample (1n), returned 2n, expected 1n")] }),
+        ("jsx/reducer", Feature::Jsx, Goal::Proved),
+        ("jsx/reducerContracts", Feature::JsxContracts, Goal::Functions { count: 3, violations: &[] }),
         ("arrays/arrayRead", Feature::ArrayRead, Goal::Proved),
         ("arrays/arrayLast", Feature::ArrayRead, Goal::Proved),
         ("arrays/arrayLength", Feature::ArrayRead, Goal::Proved),
@@ -669,8 +677,26 @@ fn registry(stage: Stage) -> Vec<Case> {
     cases
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Filter {
+    Pure,
+}
+
+impl Filter {
+    fn includes(self, case: &Case) -> bool {
+        match self {
+            Self::Pure => match case.suite {
+                Suite::Contract(..) => catalog::pure(&case.id),
+                Suite::Project(goal) => goal.name == "main",
+                _ => false,
+            },
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Options {
+    filter: Option<Filter>,
     stage: Stage,
     ids: BTreeSet<String>,
     repeat: usize,
@@ -694,6 +720,7 @@ fn worker_count(count: &std::ffi::OsStr) -> Result<usize> {
 impl Options {
     fn parse(mut args: &[OsString]) -> Result<Self> {
         let mut stage = Stage::Verify;
+        let mut filter = None;
         let mut ids = BTreeSet::new();
         let mut repeat = None;
         let mut jobs = None;
@@ -702,6 +729,10 @@ impl Options {
         let mut baseline = None;
         while !args.is_empty() {
             match args {
+                [flag, rest @ ..] if flag == "--pure" && filter.is_none() => {
+                    filter = Some(Filter::Pure);
+                    args = rest;
+                }
                 [flag, rest @ ..] if flag == "--strict" && !strict => {
                     strict = true;
                     args = rest;
@@ -751,6 +782,7 @@ impl Options {
             return Err("--strict requires --node".into());
         }
         Ok(Self {
+            filter,
             stage,
             strict,
             ids,
@@ -762,6 +794,9 @@ impl Options {
     }
     fn select(&self) -> Result<Vec<Case>> {
         let mut cases = registry(self.stage);
+        if let Some(filter) = self.filter {
+            cases.retain(|case| filter.includes(case));
+        }
         let mut seen = BTreeSet::new();
         for case in &cases {
             if !seen.insert(case.id.clone()) {
