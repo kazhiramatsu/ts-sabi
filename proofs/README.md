@@ -1,6 +1,6 @@
 # Verifying a TypeScript file with Lean
 
-[日本語の手引き](README.ja.md) · [JavaScript execution, effects and asynchronous code](Operations.md) · [Harness and KPIs](harness/README.ja.md)
+[日本語の手引き](README.ja.md) · [JavaScript execution, effects and asynchronous code](Operations.md) · [Harness and KPIs](harness/README.ja.md) · [Optional javascript-lean integration](interop/README.md)
 
 `ts-verify` verifies every implementation in a closed, pure TypeScript file or a
 project of local modules against explicit contracts. The verifier uses Rust and Lean 4. It runs

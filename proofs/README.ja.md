@@ -2,7 +2,7 @@
 
 `ts-verify` は、対応する構文で書かれた TypeScript ファイルやローカルのモジュール群を対象に、公開・非公開の全関数が明示した仕様を全入力で満たすかを検証します。型検査と構文解析にはこのリポジトリの Rust 実装を使い、証明は Lean 4 のカーネルで検査します。検証に Python、Node.js、Mathlib は不要です。
 
-[出力 JS、状態、副作用、非同期処理の証明](Operations.ja.md) に実行規則、モードごとの前提、証明書の例があります。[検証ハーネスと KPI](harness/README.ja.md) は回帰検査と性能比較の手順です。Node.js を使うのは任意の差分テストだけです。
+[出力 JS、状態、副作用、非同期処理の証明](Operations.ja.md) に実行規則、モードごとの前提、証明書の例があります。[検証ハーネスと KPI](harness/README.ja.md) は回帰検査と性能比較の手順です。任意の差分テストと、別プロジェクトで出力 JS を再検証する [javascript-lean 連携](interop/README.md#日本語) には Node.js を使います。
 
 ## 試す
 

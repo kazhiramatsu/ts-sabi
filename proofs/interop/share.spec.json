@@ -1,0 +1,21 @@
+{
+  "schema": "js-lean.contract/1",
+  "module": "share.mjs",
+  "mode": "strict-module",
+  "functions": [
+    {
+      "name": "unit",
+      "args": { "groups": "bigint" },
+      "pre": ["ne", "$groups", "0n"],
+      "post": { "return": ["truncDiv", "84n", "$groups"] }
+    },
+    {
+      "name": "share",
+      "args": { "groups": "bigint" },
+      "pre": true,
+      "post": {
+        "return": ["if", ["ne", "$groups", "0n"], ["truncDiv", "84n", "$groups"], "0n"]
+      }
+    }
+  ]
+}
