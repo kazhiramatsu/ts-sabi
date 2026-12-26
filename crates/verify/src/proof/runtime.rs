@@ -436,6 +436,10 @@ fn union_text_cases(cases: &mut String, j: usize, proc: &str, number: Option<usi
     if proc.contains(".textIndex") {
         if let Some(k) = number {
             write!(cases, "; cases hit{j} : x{k}.inBounds s{j}.length")?;
+        } else {
+            // For a literal index, optional access may guard the projection
+            // by testing for an empty string before inspecting its length.
+            write!(cases, "; by_cases empty{j} : s{j} = []")?;
         }
     } else if let Some(k) = number.filter(|_| proc.contains(".textAt")) {
         write!(cases, "; cases atKey{j} : Offset.at? s{j} x{k}.offset")?;

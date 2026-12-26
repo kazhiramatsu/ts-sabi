@@ -1263,10 +1263,17 @@ theorem {prefix}_refuted_{i} : ¬ {ns}.{correct} {inputs} {prefix}_file {i} :=
     } else {
         (String::new(), String::new(), "Prod.snd")
     };
+    // Normalizing a complete type-level report traverses nested conditional
+    // types and every inferred tuple or object in one kernel equality.
+    let depth = if feature == Feature::TypeLevel {
+        96000
+    } else {
+        32000
+    };
     writeln!(
         code,
         "
-set_option maxRecDepth 32000
+set_option maxRecDepth {depth}
 set_option maxHeartbeats 12000000
 
 def {prefix}_summary (f : {ns}.File) := (f.names, f.verdicts{more})

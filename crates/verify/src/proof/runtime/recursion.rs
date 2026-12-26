@@ -19,6 +19,9 @@ theorem runtime_evaluator {f : ECMA.Proc} {vs : List Value} {c : ECMA.Completion
   ECMA.Eval.eval_iff\n",
     );
     audits.extend(["runtime_eventually".into(), "runtime_evaluator".into()]);
+    // Both countdown branches evaluate the same symbolic terms as an
+    // ordinary procedure. Keep the unfold rules in sync with that path.
+    let rules = format!("{SIMPLIFY}{}", super::ORDINARY.extra);
     // Establish every self-edge before checking callers, even when the
     // caller occurs first in the source. No recursive result is assumed.
     for id in &program.recursive {
@@ -31,19 +34,19 @@ theorem runtime_evaluator {f : ECMA.Proc} {vs : List Value} {c : ECMA.Completion
   refine ECMA.Recursion.countdown jsProgram _ base{id} recur{id} ?_ ?_ n
   · intro x0 le
     constructor
-    · simp [{SIMPLIFY}] <;> grind
+    · simp [{rules}] <;> grind
     intro h
-    simp [*, {SIMPLIFY}] <;> grind
+    simp [*, {rules}] <;> grind
   · intro x0 pos previous safe
     cases previous with
     | mk value ok fault =>
       cases ok <;> simp [ECMA.Allowed, Outcome.observe] at safe
       all_goals
         constructor
-        · simp [*, {SIMPLIFY}] <;> grind
+        · simp [*, {rules}] <;> grind
         intro h self
         simp [jsProgram, ECMA.observe, Outcome.observe] at self
-        simp [*, {SIMPLIFY}] <;> grind"
+        simp [*, {rules}] <;> grind"
         )?;
         audits.push(format!("runtime_countdown{id}"));
     }
