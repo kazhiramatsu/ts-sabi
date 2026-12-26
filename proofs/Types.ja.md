@@ -36,6 +36,8 @@ export type DropNull_ensures<T extends 1 | 2 | null> =
 
 [型の代入規則](TypeLevelTypes.lean)で、モデル内の任意の型要素について受け入れ集合の一致を定義しています。[型評価](TypeLevelSemantics.lean)と[ソースの読取り](TypeLevel.lean)を通じて、証明書の `type_level_coverage` は各対象と検査数を、`type_level_program` は全仕様の成否を結び付けます。[反例](types/conditionalFault.ts)では、`Joined<"x" | "y">` が `2` になり、期待型 `1 | 2` のうち `1` が代入できません。
 
+配列の `[]` や添字の `[K]` は直前の型と同じ行に置きます。`type A = [1, 2]` の次の行に `[0];` を書くと、TypeScript は独立した式文として読みます。[ソースの読取り](TypeLevel.lean)はコメント内の改行も確認し、別の文を添字として取り込むことを防ぎます。
+
 ### オブジェクトのプロパティを読み、型を変換する
 
 ```ts
@@ -76,6 +78,34 @@ export type Select_ensures<K extends keyof Profile> = Omit<Profile, Exclude<keyo
 
 [モデル](TypeLevel.lean)は 9 種類の型エイリアスについて TypeScript 7.1 の標準定義を仮定します。[同名の宣言](types/utilitiesShadow.ts)があればモジュール全体でそちらを優先します。宣言より前の参照は拒否します。Lean の証明対象はモデル内の定義です。[差分テスト](differential/type-level.mjs)では各コンパイラの標準ライブラリと有限個の適用例を照合します。
 
+### 配列と固定長タプルを変換する
+
+[配列とタプルの例](types/sequenceUtilities.ts)では、`Readonly`、`Required`、`Partial` と型引数を直接コピーするマップ型を使います。`ReadonlyArray<T>` と `readonly T[]` のどちらでも書けます。`strictNullChecks` が有効で `exactOptionalPropertyTypes` が無効の場合、`Required` は配列の要素型から `undefined` を取り除きます。固定長タプルの必須要素に明示した `undefined` は残ります。
+
+```ts
+type Mutable<T> = { -readonly [P in keyof T]: T[P] };
+export type check_array = [Required<ReadonlyArray<1 | undefined>>, readonly 1[]];
+export type check_tuple = [Required<readonly [1 | undefined]>, readonly [1 | undefined]];
+export type check_flip = [Mutable<readonly [false, 2]>, [false, 2]];
+```
+
+`Partial` は配列の要素型に `undefined` を加えます。[反例](types/sequenceUtilitiesFault.ts)の `Partial<never[]>` では要素型が `undefined` になります。`Partial<unknown[]>` の要素型は `unknown` のままです。空でないタプルへの `Partial` は省略可能な要素ができるため拒否します。`Required` と `-?` を使う型エイリアスには、ここでも未確定の型変数を含まない引数だけを渡せます。
+
+直接コピーは union の枝ごとに作用します。配列やタプルでは `P in keyof T` と値の式 `T[P]` の組み合わせに対応します。`as P` と書くだけでも `-readonly` 適用後に利用できるメソッドが変わるため、配列とタプルのキー再マップは拒否します。[同名の宣言](types/sequenceUtilitiesShadow.ts)は上記 3 種類のユーティリティ型より優先します。`Array` と `ReadonlyArray` の再定義は受け付けません。
+
+### 添字から型を取り出す
+
+```ts
+type Row = readonly ["start", 42 | undefined, true];
+export type check_slot = [Row[1], 42 | undefined];
+export type check_length = [Row["length"], 3];
+export type check_implicit = [Row[never], Row[number]];
+```
+
+[添字の例](types/sequenceIndex.ts)では `K extends 0 | 1 | 2` の部分集合 8 通りについて `Row[K]` を検証します。特に `K = never` でも、このタプルには数値の添字シグネチャがあるため、要素型全体の union が得られます。文字列キーだけを持つ `{ x: 1 }[never]` の結果は `never` です。[反例](types/sequenceIndexFault.ts)は、タプルでも同じ結果を期待すると `"left"` を取りこぼすことを示します。
+
+[添字の規則](TypeLevelIndex.lean)は `number`、非負の安全な整数、先頭に余分なゼロのない十進文字列、`"length"` とそれらの union を扱います。タプルでは既知の位置だけを読めます。配列の長さは `number` で、文字列リテラルでも長さは `number`、要素は `string` です。ここでは型を計算します。実行時の範囲と副作用については [`--pure-text`](Operations.ja.md) を参照してください。
+
 ## 型引数の向きを検査する
 
 `--variance` でも指定できます。[変性注釈](https://www.typescriptlang.org/docs/handbook/2/generics.html#variance-annotations)を含む型エイリアスとインターフェースが対象です。モデルは各構造内の引数、戻り値、プロパティを追跡します。同じ宣言の 2 つのインスタンスについて、注釈の方向を満たすすべての置換で構造上の代入関係を証明します。無注釈のパラメーターは固定します。型推論の結果と注釈の一致は要求しません。
@@ -112,6 +142,22 @@ export function changed<T extends bigint>(x: T): T {
 [単項関数の呼び出し](generics/calls.ts)では `return wrap(x)` のように引数をそのまま渡せます。呼び出しに循環がなく、ファイル内の全関数が単項である場合に限ります。[誤った例](generics/callsFault.ts)の `through(0n)` は `wrap` を経て `forged` に到達し、`1n` を返します。型引数が `0n` の場合にこの 3 関数を反証し、戻り値を `bigint` と宣言した `broad` は証明できます。反例には[呼び出し経路](GenericCallTrace.lean)が付きます。プリミティブ入力の JS 検査では[実行時の経路](GenericCallTraceMachine.lean)も確認します。
 
 [実行の証明](GenericFunctionMachine.lean)ではプリミティブ入力について、出力の読取り、関数の呼び出し、外部状態不変、空のアクセス履歴を結び付けます。オブジェクトや関数の参照は型検証用のモデルだけで扱い、プロパティや呼び出しを許しません。通常の関数に値の仕様を付ける場合は [`--pure`](README.ja.md#副作用のない関数から始める) を使います。
+
+### ジェネリック関数で `object` を使うときの注意
+
+[型モデル](Assertions.lean)の `object` が許す値は、オブジェクトと関数の参照です。TypeScript が呼び出しを受理しても、渡した値がこの範囲に入るとは限りません。
+
+```ts
+function both<T extends object, U extends object>(x: T, y: U): U {
+    return x && y;
+}
+const expected = { ok: true };
+const actual: typeof expected = both<Number, typeof expected>(-0, expected);
+```
+
+型アサーションを使わずに両コンパイラでこの呼び出しが通ります。実行すると `actual` は `-0` で、`actual.ok` は `undefined` です。[境界の証明](GenericPairBoundary.lean)は、モデルで許された全入力で `both` が第 2 引数を返すことと、第 1 引数が `-0`、空文字列、`false` の場合は許容範囲を外れて第 1 引数を返すことを示します。[呼び出し側](generics/boxedClient.ts)の型検査と実行は `node proofs/differential/generic-boxed.mjs` で再現できます。これらの 3 例は証明の件数に含めません。
+
+`T extends never` のように入力が存在しない場合、全入力についての仕様は空虚に成立します。入力が存在するという主張には別の証明が必要です。
 
 ## 保証の境界
 

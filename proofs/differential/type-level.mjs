@@ -31,6 +31,12 @@ function fixture(stem, names, failures = []) {
   sources.push({ stem, text, names, failures });
 }
 
+fixture("sequenceIndex", ["check_slot", "check_named", "check_all", "check_length",
+  "check_empty", "check_implicit", "check_text", "check_size", "check_object", "check_bottom", "check_array", "check_arrayKey", "check_arity",
+  "check_join", "check_lengths", "check_mixed", "check_keys", ["At", ["0", "1", "2"]]]);
+fixture("sequenceIndexFault", ["check_slot", "check_bounds", "check_array", "check_never", "check_named",
+  ["Column", ["0", "1"]]], ["check_slot", "check_bounds", "check_array", "check_never", "Column"]);
+
 fixture("conditional", ["check_elements", "check_shadow", "check_empty", "check_no_candidate",
   "check_whole", "check_dist", "check_kept", ["Keep", ['"red"', "3", "false", "null", "undefined"]]]);
 fixture("conditionalFault", ["check_elements", "check_fallback", ["Joined", ['"x"', '"y"']], "check_widening"],
@@ -78,6 +84,14 @@ fixture("utilitiesFault", ["check_union", "check_restored", "check_absent", "che
   ["Present", ['"a"', "null", "undefined"]]], ["check_union", "check_restored", "check_broad", "Present"]);
 fixture("utilitiesShadow", ["check_pick", "check_exclude", "check_bound", "check_library"]);
 
+fixture("sequenceUtilities", ["check_frozen", "check_array", "check_tuple", "check_partial",
+  "check_never", "check_empty", "check_scalar", "check_top", "check_unknown", "check_union", "check_flip", "check_strip",
+  ["Values", ["1", '"a"', "null", "undefined"]]]);
+fixture("sequenceUtilitiesFault", ["check_frozen", "check_required", "check_tuple", "check_never",
+  ["Values", ['"a"', "undefined"]]], ["check_frozen", "check_required", "check_tuple", "Values"]);
+
+fixture("sequenceUtilitiesShadow", ["check_array", "check_tuple", "check_required", "check_param"]);
+
 // Broad primitive types, literal absorption, readonly variance, tuple
 // positions and blocked versus distributive conditionals are all tested
 // in the checker itself. Neither backend receives an emitted program.
@@ -117,6 +131,9 @@ const optional = [
   "{ id: unknown }", "{ id?: unknown }", "{ id?: boolean }", "{ id: boolean | undefined }",
 ];
 const helpers = [
+  "type Mutable<T> = { -readonly [P in keyof T]: T[P] };",
+  "type Optional<T> = { [P in keyof T]+?: T[P] };",
+  "type RequiredOnly<T> = { [P in keyof T]-?: T[P] };",
   "type Prefix<T> = { [K in keyof T as `key_${K & string}`]: T[K] };",
   "type ToName<T extends string> = `key_${T}`;",
   "type DropId<T> = T extends 'id' ? never : T;",
@@ -268,6 +285,63 @@ for (const t of scalar) {
     pairs.push([includes + " | " + excludes, t]);
   }
 }
+// Copies across scalar, array and tuple alternatives preserve the shape
+// of each branch. Required removes undefined from array indices, while
+// explicitly required tuple slots retain it.
+for (const t of scalar) {
+  for (const helper of ["Copy", "Partial", "Required", "Readonly"]) {
+    pairs.push([helper + "<" + t + ">", t === "unknown" ? "{}" : t]);
+  }
+  const array = "readonly (" + t + ")[]";
+  const tuple = "readonly [" + t + "]";
+  pairs.push(["Readonly<(" + t + ")[]>", array]);
+  pairs.push(["ReadonlyArray<" + t + ">", array]);
+  pairs.push(["Optional<ReadonlyArray<" + t + ">>", "Partial<" + array + ">"]);
+  pairs.push(["RequiredOnly<ReadonlyArray<" + t + ">>", "Required<" + array + ">"]);
+  pairs.push(["Mutable<" + array + ">", "(" + t + ")[]"]);
+  pairs.push(["Required<" + tuple + ">", tuple]);
+  pairs.push(["Readonly<[" + t + "]>", tuple]);
+  pairs.push(["ElementOf<Partial<" + array + ">>", t + " | undefined"]);
+  pairs.push(["ElementOf<Required<" + array + ">>", "Exclude<" + t + ", undefined>"]);
+  pairs.push(["ElementOf<Required<Partial<" + array + ">>>", "ElementOf<" + tuple + ">"]);
+}
+for (const row of [...containers, "readonly (1 | undefined)[]", "undefined[]", "[undefined]",
+  "readonly [unknown, 1 | undefined]", "readonly [1, true] | boolean[] | null",
+  "readonly [2] | 3[] | { id: 1 } | undefined"]) {
+  pairs.push(["Copy<" + row + ">", row]);
+  pairs.push(["Freeze<" + row + ">", "Readonly<" + row + ">"]);
+  pairs.push(["RequiredOnly<" + row + ">", "Required<" + row + ">"]);
+  pairs.push(["Mutable<Readonly<" + row + ">>", "Mutable<" + row + ">"]);
+}
+for (const row of ["1[]", "readonly []", "readonly never[]", "string[] | number", "readonly unknown[]"]) {
+  pairs.push(["Optional<" + row + ">", "Partial<" + row + ">"]);
+  pairs.push(["Loose<" + row + ">", "Mutable<Partial<" + row + ">>"]);
+}
+// Type-level indexing projects a declared element type even if a
+// runtime array might be shorter. Array and tuple lengths differ.
+for (const t of scalar) {
+  const array = "ReadonlyArray<" + t + ">";
+  const tuple = "(readonly [" + t + ", 7])";
+  for (const key of ["0", "52", "number", "'0'", "'9007199254740991'"]) {
+    pairs.push([array + "[" + key + "]", t]);
+  }
+  pairs.push([array + "['length']", "number"]);
+  pairs.push([array + "[0 | 'length']", t + " | number"]);
+  pairs.push([tuple + "['length']", "2"]);
+  for (const key of ["0", "'0'", "-0"]) pairs.push([tuple + "[" + key + "]", t]);
+  for (const key of ["number", "0 | 1", "'0' | 1"]) {
+    pairs.push([tuple + "[" + key + "]", t + " | 7"]);
+  }
+  pairs.push(["(" + array + " | " + tuple + ")[1]", t + " | 7"]);
+  pairs.push(["(" + array + " | " + tuple + ")['length']", "number"]);
+  pairs.push([array + "[never]", t], [tuple + "[never]", t + " | 7"]);
+}
+for (const key of ["0", "'1'", "number", "never", "'length'"]) {
+  const want = key === "'length'" ? "number" : "string";
+  pairs.push(["string[" + key + "]", want], ["'abc'[" + key + "]", want]);
+}
+pairs.push(["(1[] | 'x')[never]", "1 | string"], ["(1[] | [2])[never]", "1 | 2"]);
+pairs.push(["-0", "0"], ["never[number]", "never"], ["(readonly [])[number]", "never"]);
 for (let i = 0; i < pairs.length; i += 64) {
   const page = pairs.slice(i, i + 64);
   const names = page.map((_, index) => "check_pair" + index);
@@ -286,6 +360,31 @@ sources.push({
 const objectMembers = ["constructor", "toString", "toLocaleString", "valueOf", "hasOwnProperty",
   "isPrototypeOf", "propertyIsEnumerable"];
 const excluded = [
+  // A new statement starts where a type alias cannot take a postfix
+  // bracket across a line terminator. The compiler accepts each file.
+  ["asiTuple", "type A = [1,2]\n[0]; export type check_bad = [A, 1];",
+    "No<check_bad[0], check_bad[1]>"],
+  ["asiArray", "type A = string\n[]; export type check_bad = [A, string[]];",
+    "No<check_bad[0], check_bad[1]>"],
+  ["asiAlias", "type A = Readonly<[1,2]>\n[\"length\"]; export type check_bad = [A, 2];",
+    "No<check_bad[0], check_bad[1]>"],
+  ["asiBlock", "type A = Partial<ReadonlyArray<1>> /*marker\n*/ [0]; export type check_bad = [A, 1 | undefined];",
+    "No<check_bad[0], check_bad[1]>"],
+  ["asiLine", "type A = \"abc\" //break\n[\"length\"]; export type check_bad = [A, number];",
+    "No<check_bad[0], check_bad[1]>"],
+  ["asiTemplate", "type A = `abc`\n[0]; export type check_bad = [A, string];",
+    "No<check_bad[1], check_bad[0]>"],
+  ["asiCarriage", "type A = ([1,2])\r[0]; export type check_bad = [A, 1];",
+    "No<check_bad[0], check_bad[1]>"],
+  ["asiObject", "type A = { x: 1 }\u2028[\"x\"]; export type check_bad = [A, 1];",
+    "No<check_bad[0], check_bad[1]>"],
+  ["asiParagraph", "type A = 'abc' /*a*/ \u2029 /*b*/ [0]; export type check_bad = [A, string];",
+    "No<check_bad[1], check_bad[0]>"],
+  ["arrayNegative", "type check_index = [number[][-1], number];", "Both<check_index[0], number>"],
+  ["arrayFraction", "type check_index = [number[]['1.5'], number];", "Both<check_index[0], number>"],
+  ["mixedIndex", "type check_index = [(string[] | {id: 1})[never], never];", "Both<check_index[0], never>"],
+  ["sequenceMethods", "type check_index = [string[]['push'], unknown];", "No<unknown, check_index[0]>"],
+  ["sequenceKeyof", "type check_index = [keyof readonly [1], 'length'];", "Yes<'length', check_index[0]>"],
   // When a projection is evaluated before instantiation, T can supply
   // undefined again even after a '-?' operation. Both compilers check
   // the actual result in every case, including delayed projections.
@@ -309,6 +408,30 @@ const excluded = [
     "Both<check_order[0], undefined>"],
   ["openKey", "type R<T> = { [P in keyof T]-?: T[P] }; type G = { [K in 'x']: R<{x?: K}>['x'] }; type check_order = [G['x'], 'x'];",
     "Both<check_order[0], 'x'>"],
+  // The index transformation of Required is not safely commutative
+  // with substitution. An open argument can later supply undefined.
+  ["orderArray", "type G<T> = Required<Partial<T[]>>; type check_x = [G<undefined>, never[]];",
+    "Both<check_x[0], undefined[]>"],
+  ["orderArrayCopy", "type R<T> = { [P in keyof T]-?: T[P] }; type G<T> = R<ReadonlyArray<T>>; type check_x = [G<1 | undefined>, readonly 1[]];",
+    "Both<check_x[0], ReadonlyArray<1 | undefined>>"],
+  ["orderArrayElement", "type E<T> = T extends ReadonlyArray<infer V> ? V : never; type G<T> = E<Required<T[]>>; type check_x = [G<undefined>, never];",
+    "Both<check_x[0], undefined>"],
+  ["orderArrayWrapper", "type R<T> = { [P in keyof T]-?: T[P] }; type A<T> = (T | undefined)[]; type G<T> = R<A<T>>; type check_x = [G<1 | undefined>, 1[]];",
+    "Both<check_x[0], (1 | undefined)[]>"],
+  ["orderTuple", "type G<T> = Required<[T | undefined]>; type check_x = [G<1>, [1]];",
+    "Both<check_x[0], [1 | undefined]>"],
+  // A key-renamed map can lose tuple and array behavior even when its
+  // label expression is the identity. It does not add mutable methods.
+  ["identityRemap", "type M<T> = { -readonly [P in keyof T as P]: T[P] }; type check_x = [M<readonly number[]>, number[]];",
+    "No<check_x[0], check_x[1]>"],
+  ["tupleRemap", "type M<T> = { -readonly [P in keyof T as P]: T[P] }; type check_x = [M<readonly [1]>, [1]];",
+    "No<check_x[0], check_x[1]>"],
+  ["clearArray", "type M<T> = { [P in keyof T as never]: T[P] }; type check_x = [M<number[]>, {}];",
+    "Both<check_x[0], check_x[1]>"],
+  ["shadowArray", "type ReadonlyArray<T> = T; type check_x = [ReadonlyArray<1>, 1];",
+    "Both<check_x[0], check_x[1]>"],
+  ["shadowReadonly", "type check_x = [Readonly<1[]>, 1[]]; type Readonly<T> = T;",
+    "Both<check_x[0], check_x[1]>"],
   ...["{ id?: true } | { id?: false }", "{ id: 1 } | { id?: 2 }"].map((t, i) => ["utilitySplit" + i,
     "type A = " + t + "; type check_split = [Required<Partial<A>>, A];",
     "No<check_split[1], check_split[0]>"]),
@@ -316,10 +439,13 @@ const excluded = [
     "Both<check_forward[0], check_forward[1]>"],
   ["orphanLibrary", "type Partial_ensures<T extends never> = never;",
     "Both<Partial_ensures<never>, never>"],
-  ["libraryPrimitive", "type check_string = [Readonly<string>, string];", "Both<check_string[0], string>"],
-  ["libraryArray", "type check_array = [Readonly<number[]>, readonly number[]];",
-    "Both<check_array[0], check_array[1]>"],
-  ["libraryTuple", "type check_tuple = [Required<[1]>, [1]];", "Both<check_tuple[0], [1]>"],
+  ["optionalTuple", "type check_tuple = [Partial<[1]>, [1]];", "No<check_tuple[0], check_tuple[1]>"],
+  ["optionalUnion", "type check_tuple = [Partial<readonly [1] | number[]>, readonly [1] | (number | undefined)[]];",
+    "No<check_tuple[0], check_tuple[1]>"],
+  ["derivedElement", "type Widen<T> = { [P in keyof T]: T[P] | undefined }; type check_x = [Widen<number[]>, (number | undefined)[]];",
+    "Both<check_x[0], check_x[1]>"],
+  ["copiedIndex", "type Labels<T> = { [P in keyof T]: P }; type check_x = [Labels<[1]>, ['0']];",
+    "Both<check_x[0], check_x[1]>"],
   ["utilityMixed", "type check_mix = [Pick<{id:1} | {id?:2}, 'id'>, {id?:1|2}];",
     "Both<check_mix[0], check_mix[1]>"],
   ["utilityReadonly", "type check_mix = [Omit<{readonly id:1} | {id:2}, never>, {id:1|2}];",
@@ -350,8 +476,6 @@ const excluded = [
     "Both<check_hidden[0], check_hidden[1]>"],
   ["concrete", "type A = { id?: 1 } | { id: 2 }; type check_keys = [{ [K in keyof A]: A[K] }, { id?: 1 | 2 }];",
     "Both<check_keys[0], check_keys[1]>"],
-  ["mappedScalar", "type Copy<T> = { [K in keyof T]: T[K] }; type check_scalar = [Copy<string>, string];",
-    "Both<check_scalar[0], check_scalar[1]>"],
   ["keys", "type Outer = { id: 1 }; type check_dep<Outer extends 'x', K extends keyof Outer> = [K | 'id', 'id'];",
     "No<check_dep<'x','length'>[0], check_dep<'x','length'>[1]>"],
   ["builtin", "type check_length = [string, { length: number }];",

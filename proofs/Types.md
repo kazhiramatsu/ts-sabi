@@ -36,6 +36,8 @@ For `DropNull`, the checker covers all eight subsets of the bound, including `ne
 
 [Assignability](TypeLevelTypes.lean) is defined by inclusion of the sets of admitted type components. [Evaluation](TypeLevelSemantics.lean) and the [source reader](TypeLevel.lean) connect that relation to the claims. In the [negative example](types/conditionalFault.ts), `Joined<"x" | "y">` yields `2`. The expected union `1 | 2` contains `1`, which cannot be assigned to `2`.
 
+Keep `[]` and `[K]` on the same line as the preceding type. After `type A = [1, 2]`, a new line starting with `[0];` is a separate expression statement. The [source reader](TypeLevel.lean) checks line terminators even in comments so that this cannot silently become an indexed type.
+
 ### Read properties and transform object types
 
 ```ts
@@ -76,6 +78,34 @@ Removing optionality can depend on when a type is instantiated. In `type G<T> = 
 
 The [model](TypeLevel.lean) assumes the standard TypeScript 7.1 definitions of these nine aliases. A [local declaration](types/utilitiesShadow.ts) takes precedence throughout the module. Forward references are rejected. The proof concerns the modeled definitions. The [differential suite](differential/type-level.mjs) checks a finite collection of calls against each compiler's library.
 
+### Map arrays and fixed tuples
+
+The [array and tuple examples](types/sequenceUtilities.ts) cover `Readonly`, `Required`, `Partial` and direct copies over a type parameter. The reader accepts `ReadonlyArray<T>` and `readonly T[]`. With strict null checks and the default optional-property setting, `Required` removes `undefined` from an array index. A fixed tuple position is already required, so an explicit `undefined` remains in its value type.
+
+```ts
+type Mutable<T> = { -readonly [P in keyof T]: T[P] };
+export type check_array = [Required<ReadonlyArray<1 | undefined>>, readonly 1[]];
+export type check_tuple = [Required<readonly [1 | undefined]>, readonly [1 | undefined]];
+export type check_flip = [Mutable<readonly [false, 2]>, [false, 2]];
+```
+
+`Partial` adds `undefined` to array elements. The [counterexamples](types/sequenceUtilitiesFault.ts) include `Partial<never[]>`, whose element type is `undefined`. For `Partial<unknown[]>`, the element type stays `unknown`. A nonempty tuple would gain optional positions, so the reader rejects that application. Closed arguments are still required for `Required` and `-?`.
+
+Direct copies operate separately on each union branch. For arrays and tuples, only the value expression `T[P]` with `P in keyof T` is supported. A remapping such as `as P` can change which methods exist after `-readonly`, so these sequence remappings are rejected. [Local aliases](types/sequenceUtilitiesShadow.ts) can replace the three utility names. The reader reserves `Array` and `ReadonlyArray`.
+
+### Read sequence types by index
+
+```ts
+type Row = readonly ["start", 42 | undefined, true];
+export type check_slot = [Row[1], 42 | undefined];
+export type check_length = [Row["length"], 3];
+export type check_implicit = [Row[never], Row[number]];
+```
+
+The [index examples](types/sequenceIndex.ts) check `Row[K]` on all eight subsets of `0 | 1 | 2`. In particular, when `K = never`, the tuple's numeric index signature yields the union of its element types. A record with only named properties gives `never` for `{ x: 1 }[never]`. In the [counterexamples](types/sequenceIndexFault.ts), expecting the same answer for a tuple misses `"left"`.
+
+The [index rules](TypeLevelIndex.lean) accept `number`, nonnegative safe integers, decimal strings in canonical form, `"length"` and unions of those keys. A specific tuple index must name an existing position. An array's length has type `number`. Even a string literal has length type `number` and element type `string`. For runtime bounds and side effects, see [`--pure-text`](Operations.md).
+
 ## Verify variance annotations
 
 Use `--variance` to select this check explicitly. For interfaces and type aliases with [variance annotations](https://www.typescriptlang.org/docs/handbook/2/generics.html#variance-annotations), the model follows parameter occurrences through function arguments, results and fields. It proves structural assignability between two instances for all substitutions respecting the declared directions. Unannotated parameters stay fixed. This permits a stricter annotation than the inferred variance.
@@ -112,6 +142,22 @@ The [two-argument proof](GenericPair.lean) checks [coalesce](generics/choose.ts)
 [Unary functions](generics/calls.ts) can forward their argument unchanged with `return wrap(x)`. This requires an acyclic call graph and one argument per function throughout the file. In [callsFault.ts](generics/callsFault.ts), `through(0n)` reaches `forged` via `wrap` and returns `1n`. This violates all three contracts for the singleton type `0n`. The same result satisfies the broader return type `bigint` in `broad`. Counterexamples include a [source call path](GenericCallTrace.lean). For primitive inputs, the JavaScript check also certifies the [execution path](GenericCallTraceMachine.lean).
 
 For primitive arguments, the [execution theorem](GenericFunctionMachine.lean) also establishes the named export's result, unchanged external state and an empty access trace. The generic model treats object and callable references as opaque identities. These inputs have no scalar machine replay. Property access and calls on the argument are excluded. For value postconditions on ordinary functions, see [pure contracts](README.md#start-with-pure-functions).
+
+### Calls through primitive wrapper types
+
+The [modeled domain](Assertions.lean) of `object` contains object and function references. A TypeScript caller can pass a value outside that domain through a wrapper type.
+
+```ts
+function both<T extends object, U extends object>(x: T, y: U): U {
+    return x && y;
+}
+const expected = { ok: true };
+const actual: typeof expected = both<Number, typeof expected>(-0, expected);
+```
+
+Both type checkers accept this call without a cast. At runtime `actual` is `-0` and `actual.ok` is `undefined`. The [boundary proof](GenericPairBoundary.lean) shows that `both` returns its second argument on every admitted input. With `-0`, the empty string or `false` in the first position, the call falls outside the domain and returns the first argument. Run `node proofs/differential/generic-boxed.mjs` to type-check and execute the [client](generics/boxedClient.ts). These three observations contribute no successful proofs.
+
+When a parameter admits no inputs, as in `x: T` with `T extends never`, the universal guarantee holds vacuously. Existence of an input is a separate claim.
 
 ## Scope
 

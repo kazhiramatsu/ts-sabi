@@ -387,10 +387,9 @@ example : rejects "type A = { readonly id: 1 } | { id: 2 };
 type check_alias = [{[P in keyof A]: A[P]}, {id: 1|2}];" = true := by decide +kernel
 example : rejects "type A = { id?: 1 } | { id: 2 };
 type check_alias = [{[P in keyof A]: A[P]}, {id?: 1|2}];" = true := by decide +kernel
-example : rejects "type Copy<T> = { [P in keyof T]: T[P] };
-type check_scalar = [Copy<string>, string];" = true := by decide +kernel
-example : rejects "type Copy<T> = { [P in keyof T]: T[P] };
-type check_tuple = [Copy<[1]>, [1]];" = true := by decide +kernel
+example : ProgramCorrect (letters "type Copy<T> = { [P in keyof T]: T[P] };
+type check_scalar = [Copy<string>, string];
+type check_tuple = [Copy<[1]>, [1]];") := decide_iff.mp (by decide +kernel)
 example : ProgramCorrect (letters "type A = { a: 1 } | { b: 2 };
 type check_empty = [{ [P in keyof A]: P }, {}];") := decide_iff.mp (by decide +kernel)
 example : ProgramCorrect (letters "type check_remap = [{ [P in 'x' as 'y']: P }, {y: 'x'}];") :=
@@ -613,8 +612,8 @@ example : rejects "type check_forward = [Partial<{id:1}>, 2]; type Partial<T> = 
   by decide +kernel
 example : rejects "type Partial_ensures<T extends never> = never;" = true := by decide +kernel
 example : rejects "type check_wide = [Record<string, 1>, {id: 1}];" = true := by decide +kernel
-example : rejects "type check_array = [Readonly<number[]>, readonly number[]];" = true :=
-  by decide +kernel
+example : ProgramCorrect (letters "type check_array = [Readonly<number[]>, readonly number[]];") :=
+  decide_iff.mp (by decide +kernel)
 example : rejects "type check_tuple = [Partial<[1,2]>, {}];" = true := by decide +kernel
 example : rejects "type check_unknown = [1, NonNullable<unknown>];" = true := by decide +kernel
 example : rejects "type check_top = [Pick<never, 'x'>, {x:never}];" = true := by decide +kernel
@@ -653,6 +652,236 @@ type check_read<K extends 'x' | 'y'> = [Required<B>[K], R<B>[K]];") :=
   decide_iff.mp (by decide +kernel)
 example : ProgramCorrect (letters "type Required<T> = T;
 type A<T> = Required<{ x?: T }>['x']; type check_shadow = [A<undefined>, undefined];") :=
+  decide_iff.mp (by decide +kernel)
+
+private def sequenceUtilitiesTS := letters "type Mutable<T> = { -readonly [P in keyof T]: T[P] };
+type Copy<T> = { [P in keyof T]: T[P] };
+type Strip<T> = { [P in keyof T]-?: T[P] };
+type ElementOf<T> = T extends ReadonlyArray<infer V> ? V : never;
+type Choice = [1, false] | string[] | { id: 3 } | null;
+
+export type check_frozen = [Readonly<number[]>, readonly number[]];
+export type check_array = [Required<ReadonlyArray<1 | undefined>>, readonly 1[]];
+export type check_tuple = [Required<readonly [1 | undefined]>, readonly [1 | undefined]];
+export type check_partial = [Partial<readonly 2[]>, readonly (2 | undefined)[]];
+export type check_never = [Partial<never[]>, undefined[]];
+export type check_empty = [Partial<readonly []>, readonly []];
+export type check_scalar = [Copy<\"hello\" | null | undefined>, \"hello\" | null | undefined];
+export type check_top = [Readonly<unknown>, {}];
+export type check_unknown = [Required<Partial<ReadonlyArray<unknown>>>, readonly unknown[]];
+export type check_union = [Mutable<Readonly<Choice>>, Choice];
+export type check_flip = [Mutable<readonly [false, 2]>, [false, 2]];
+export type check_strip = [Strip<readonly (null | undefined)[]>, readonly null[]];
+
+type Values<T> = ElementOf<Partial<ReadonlyArray<T>>>;
+export type Values_ensures<T extends 1 | \"a\" | null | undefined> = T | undefined;
+"
+
+private def sequenceUtilitiesFaultTS := letters "type ElementOf<T> = T extends readonly (infer V)[] ? V : never;
+
+export type check_frozen = [Readonly<1[]>, 1[]];
+export type check_required = [ElementOf<Required<(1 | undefined)[]>>, 1 | undefined];
+export type check_tuple = [ElementOf<Required<[1 | undefined]>>, 1];
+export type check_never = [ElementOf<Required<undefined[]>>, never];
+
+type Values<T> = ElementOf<Partial<ReadonlyArray<T>>>;
+export type Values_ensures<T extends \"a\" | undefined> = T;
+"
+
+private def sequenceUtilitiesShadowTS := letters "type Readonly<T> = T;
+type Partial<T> = \"custom\";
+type Required<T> = T;
+type Input<T> = Required<ReadonlyArray<T>>;
+type Local<Readonly> = Readonly;
+
+export type check_array = [Readonly<number[]>, number[]];
+export type check_tuple = [Partial<[1, 2]>, \"custom\"];
+export type check_required = [Input<undefined>, readonly undefined[]];
+export type check_param = [Local<false>, false];
+"
+
+example : ProgramCorrect sequenceUtilitiesTS := decide_iff.mp (by decide +kernel)
+example : (read sequenceUtilitiesTS).map File.counts =
+    some [1,1,1,1,1,1,1,1,1,1,1,1,16] := by decide +kernel
+example : ProgramCorrect sequenceUtilitiesShadowTS := decide_iff.mp (by decide +kernel)
+
+private def frozenArray : Witness :=
+  ⟨letters "check_frozen",[],letters "readonly 1[]",letters "1[]",false,letters "readonly 1[]"⟩
+private def requiredIndex : Witness :=
+  ⟨letters "check_required",[],letters "1",letters "1 | undefined",true,letters "undefined"⟩
+private def requiredPosition : Witness :=
+  ⟨letters "check_tuple",[],letters "1 | undefined",letters "1",false,letters "undefined"⟩
+private def addedUndefined : Witness :=
+  ⟨letters "Values",[letters "never"],letters "undefined",letters "never",false,letters "undefined"⟩
+example : (read sequenceUtilitiesFaultTS).map File.verdicts =
+    some [some frozenArray,some requiredIndex,some requiredPosition,none,some addedUndefined] :=
+  by decide +kernel
+
+example : rejects "type check_t = [Partial<readonly [1] | number[]>, readonly [1] | (number | undefined)[]];" = true :=
+  by decide +kernel
+example : rejects "type Widen<T> = { [P in keyof T]: T[P] | undefined };
+type check_widen = [Widen<number[]>, (number | undefined)[]];" = true := by decide +kernel
+example : rejects "type Labels<T> = { [P in keyof T]: P };
+type check_ix = [Labels<[1]>, ['0']];" = true := by decide +kernel
+example : rejects "type M<T> = { -readonly [P in keyof T as P]: T[P] };
+type check_remap = [M<readonly number[]>, number[]];" = true := by decide +kernel
+example : rejects "type M<T> = { -readonly [P in keyof T as P]: T[P] };
+type check_remap = [M<readonly [1]>, [1]];" = true := by decide +kernel
+example : rejects "type ReadonlyArray<T> = T; type check_shadow = [ReadonlyArray<1>, 1];" = true :=
+  by decide +kernel
+
+-- Instantiation order still matters for arrays, even inside helpers.
+example : rejects "type G<T> = Required<Partial<T[]>>;
+type check_order = [G<undefined>, never[]];" = true := by decide +kernel
+example : rejects "type R<T> = { [P in keyof T]-?: T[P] };
+type G<T> = R<ReadonlyArray<T>>; type check_order = [G<1 | undefined>, readonly 1[]];" = true :=
+  by decide +kernel
+example : rejects "type E<T> = T extends ReadonlyArray<infer V> ? V : never;
+type G<T> = E<Required<T[]>>; type check_order = [G<undefined>, never];" = true :=
+  by decide +kernel
+
+private def sequenceIndexTS := letters r#"type Row = readonly ["start", 42 | undefined, true];
+type Other = [false, "end"];
+type Values = readonly (bigint | undefined)[];
+
+export type check_slot = [Row[1], 42 | undefined];
+export type check_named = [Row["0" | "2"], "start" | true];
+export type check_all = [Row[number], "start" | 42 | undefined | true];
+export type check_length = [Row["length"], 3];
+export type check_empty = [(readonly [])[number], never];
+export type check_implicit = [Row[never], Row[number]];
+export type check_text = ["ab"[never], string];
+export type check_size = ["ab"["length"], number];
+export type check_object = [{ x: 1 }[never], never];
+export type check_bottom = [never[number], never];
+export type check_array = [Values[120], bigint | undefined];
+export type check_arrayKey = [Values["4294967295"], bigint | undefined];
+export type check_arity = [Values["length"], number];
+export type check_join = [(Row | Other)[0], "start" | false];
+export type check_lengths = [(Row | Other)["length"], 2 | 3];
+export type check_mixed = [(Values | Other)[1], bigint | undefined | "end"];
+export type check_keys = [Other[1 | "length"], "end" | 2];
+
+type At<K extends 0 | 1 | 2> = Row[K];
+export type At_ensures<K extends 0 | 1 | 2> =
+    [K] extends [never] ? Row[number] :
+    K extends 0 ? "start" : K extends 1 ? 42 | undefined : true;
+"#
+private def sequenceIndexFaultTS := letters r#"type Row = readonly ["left", 2];
+
+export type check_slot = [Row[0], "right"];
+export type check_bounds = [Row["length"], number];
+export type check_array = [bigint[][number], bigint | undefined];
+export type check_never = [Row[never], never];
+export type check_named = [Row["1"], 2];
+
+type Column<K extends 0 | 1> = Row[K];
+export type Column_ensures<K extends 0 | 1> =
+    [K] extends [never] ? Row[number] : K extends 0 ? "left" : 1;
+"#
+
+example : ProgramCorrect sequenceIndexTS := decide_iff.mp (by decide +kernel)
+
+example : (read sequenceIndexTS).map File.counts =
+    some [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,8] := by decide +kernel
+
+example : (read sequenceIndexFaultTS).map File.verdicts =
+    some [some ⟨letters "check_slot",[],letters "\"left\"",letters "\"right\"",false,letters "\"left\""⟩,
+      some ⟨letters "check_bounds",[],letters "2",letters "number",true,letters "number"⟩,
+      some ⟨letters "check_array",[],letters "bigint",letters "bigint | undefined",true,letters "undefined"⟩,
+      some ⟨letters "check_never",[],letters "\"left\" | 2",letters "never",false,letters "\"left\""⟩,
+      none,some ⟨letters "Column",[letters "1"],letters "2",letters "1",false,letters "2"⟩] := by
+  decide +kernel
+
+-- The same key can select an index signature or leave a record empty.
+example : ProgramCorrect (letters "type check_indexed = [number[][never], number];
+    type check_tuple = [[1,2][never], 1 | 2];
+    type check_string = [string[never], string];
+    type check_record = [{ id: 1 }[never], never];
+    type check_bottom = [never[number], never];") := decide_iff.mp (by decide +kernel)
+
+-- No implicit truncation, dropping a branch, or ignoring an unknown key.
+example : (["type check_key = [[1,2]['01'], 2];",
+    "type check_key = [[1,2]['-0'], 1];",
+    "type check_key = [[1,2][0 | 2], 1];",
+    "type check_key = [([1,2] | [1])[1], 2];",
+    "type check_key = [number[][0 | 'push'], number];",
+    "type check_key = [number[]['9007199254740992'], number];",
+    "type check_key = [(string[] | { id: 1 })[never], never];",
+    "type check_key = [number[][-1], number];"].all rejects) = true := by decide +kernel
+
+-- A newline before an index or array suffix can end the type alias.
+-- TypeScript then reads the bracket as a separate expression statement.
+example : rejects "type A = [1,2]
+[0]; export type check_bad = [A, 1];" = true := by decide +kernel
+example : rejects "type A = string
+[]; export type check_bad = [A, string[]];" = true := by decide +kernel
+example : rejects "type A = Readonly<[1,2]>
+[\"length\"]; export type check_bad = [A, 2];" = true := by decide +kernel
+example : rejects "type A = Partial<ReadonlyArray<1>> /*marker
+*/ [0]; export type check_bad = [A, 1 | undefined];" = true := by decide +kernel
+example : rejects "type A = \"abc\" //break
+[\"length\"]; export type check_bad = [A, number];" = true := by decide +kernel
+example : rejects "type A = `abc`
+[0]; export type check_bad = [A, string];" = true := by decide +kernel
+example : rejects "type A = ([1,2])\r[0]; export type check_bad = [A, 1];" = true := by decide +kernel
+example : rejects "type A = { x: 1 }\u2028[\"x\"]; export type check_bad = [A, 1];" = true := by decide +kernel
+example : rejects "type A = 'abc' /*a*/ \u2029 /*b*/ [0]; export type check_bad = [A, string];" = true := by decide +kernel
+example : rejects "type A = [1, 2]/*\r
+*/ [\"length\"]; export type check_bad = [A, 2];" = true := by decide +kernel
+example : rejects "type A = [1]/* X */
+// Y
+/* Z */ [0]; export type check_bad = [A, 1];" = true := by decide +kernel
+example : rejects "type A = 1[]
+[0]; export type check_bad = [A, 1];" = true := by decide +kernel
+
+-- The bracket remains legal where a new tuple, member or branch starts.
+-- Newlines after '[' or in literal text do not detach a postfix index.
+example : ProgramCorrect (letters "type A =
+ [1,2]; export type check_good = [A[0], 1];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type A = readonly
+ [1,2]; export type check_good = [A[1], 2];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type A = Readonly<
+ [1, 2]>; export type check_good = [A[\"length\"], 2];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type A = [1,
+ 2][
+0]; export type check_good = [A, 1];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type A = [1,2] /*no line break*/ [0]; export type check_good = [A, 1];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type A = string |
+ [1,2]; export type check_good = [A[0], string | 1];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type A<T> = T extends
+ [infer V] ? V : never; export type check_good = [A<[1]>, 1];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type A<T> = {
+ [K in keyof T]: T[K] }; export type check_good = [A<[1]>[0], 1];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type A = {
+ x:
+ 1 }; export type check_good =
+ [A[\"x\"], 1];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type A<T> = T extends \"ok\" ?
+ [1] :
+ [2]; export type check_good = [A<\"ok\">[0], 1];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type A = `a
+[0]`['length']; export type check_good = [A, number];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type A = `${
+[1][0]}`; export type check_good = [A, '1'];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type A = [1,2] // trailing comment
+; type check_good = [A[0],1];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "#!/usr/bin/env tsx
+type A =
+[1]; export type check_good = [A[0], 1];") :=
   decide_iff.mp (by decide +kernel)
 
 end Tests

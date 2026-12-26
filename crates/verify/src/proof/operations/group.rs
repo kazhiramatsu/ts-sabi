@@ -127,6 +127,64 @@ pub(super) fn namespace_names(
 }
 
 pub(super) fn scoped_names(a: &NodeArena, items: &[NodeId]) -> Result<Vec<String>> {
+    contracts(a, items, false)
+}
+
+// Aliases precede the functions. Only the sibling may supply types. Lean
+// resolves qualified names and proves the exact tag of each annotation.
+pub(super) fn import_names(a: &NodeArena, items: &[NodeId]) -> Result<Vec<String>> {
+    let mut functions = items;
+    while let Some((&id, rest)) = functions.split_first() {
+        let Some(alias) = a.node(id).as_type_alias_declaration() else {
+            break;
+        };
+        if alias.modifiers.is_some()
+            || alias.type_parameters.is_some()
+            || !alias
+                .r#type
+                .is_some_and(|ty| a.node(ty).kind == K::ImportType)
+        {
+            return Err("expected a private import type alias".into());
+        }
+        functions = rest;
+    }
+    if !functions
+        .iter()
+        .all(|&id| a.node(id).kind == K::FunctionDeclaration)
+    {
+        return Err("expected functions after import type aliases".into());
+    }
+    let mut imported = false;
+    for id in items
+        .iter()
+        .flat_map(|&id| super::inspect::descendants(a, id))
+    {
+        let node = a.node(id);
+        if node.kind == K::ImportKeyword {
+            return Err("runtime imports are unsupported".into());
+        }
+        if let Some(ty) = node.as_import_type() {
+            let specifier = ty
+                .argument
+                .and_then(|arg| a.node(arg).as_literal_type()?.literal)
+                .and_then(|lit| a.node(lit).as_string_literal());
+            if ty.is_type_of
+                || ty.qualifier.is_none()
+                || ty.type_arguments.is_some()
+                || !specifier.is_some_and(|s| a.text(s.text) == b"./types.js")
+            {
+                return Err("expected a qualified import type from ./types.js".into());
+            }
+            imported = true;
+        }
+    }
+    if !imported {
+        return Err("missing import type".into());
+    }
+    contracts(a, functions, true)
+}
+
+fn contracts(a: &NodeArena, items: &[NodeId], imported: bool) -> Result<Vec<String>> {
     let mut todo: Vec<_> = items.iter().rev().map(|&id| (id, String::new())).collect();
     let mut functions = BTreeMap::new();
     let mut contracts = BTreeMap::new();
@@ -188,13 +246,13 @@ pub(super) fn scoped_names(a: &NodeArena, items: &[NodeId]) -> Result<Vec<String
             a.node(p)
                 .as_parameter()
                 .and_then(|p| p.r#type)
-                .is_some_and(|ty| a.node(ty).kind == K::BigIntKeyword)
+                .is_some_and(|ty| imported || a.node(ty).kind == K::BigIntKeyword)
         }) {
             return Err(format!("unsupported namespace signature {scope}{name}").into());
         }
         if let Some(owner) = name.strip_suffix("_ensures") {
             if exported
-                || result != K::BooleanKeyword
+                || (!imported && result != K::BooleanKeyword)
                 || params.is_empty()
                 || contracts
                     .insert(format!("{scope}{owner}"), params.len() - 1)
@@ -204,7 +262,7 @@ pub(super) fn scoped_names(a: &NodeArena, items: &[NodeId]) -> Result<Vec<String
             }
         } else {
             let qualified = format!("{scope}{name}");
-            if result != K::BigIntKeyword
+            if (!imported && result != K::BigIntKeyword)
                 || functions.insert(qualified.clone(), params.len()).is_some()
             {
                 return Err(format!("invalid namespace implementation {qualified}").into());
@@ -818,6 +876,7 @@ pub(super) fn verify(
         | Feature::CommonJsProject
         | Feature::JsxContracts
         | Feature::With
+        | Feature::ImportTypes
         | Feature::Umd => (
             "[toString o.returned, toString o.wanted] ++ o.inputs.map toString",
             "Witness",
@@ -902,7 +961,12 @@ theorem {prefix}_proved_{i} : {ns}.{correct} {inputs} {prefix}_file {i} :=
             )?;
             audits.push(format!("{prefix}_result_{i}"));
             audits.push(format!("{prefix}_proved_{i}"));
-            messages.push(format!("{name}: proved for all inputs"));
+            let inputs = if feature.generic() {
+                "all inputs in the modeled domains"
+            } else {
+                "all inputs"
+            };
+            messages.push(format!("{name}: proved for {inputs}"));
         } else {
             let bad = match feature {
                 Feature::Variance => variance_witness(name, answer)?,
@@ -921,6 +985,7 @@ theorem {prefix}_proved_{i} : {ns}.{correct} {inputs} {prefix}_file {i} :=
                 | Feature::CommonJsProject
                 | Feature::JsxContracts
                 | Feature::With
+                | Feature::ImportTypes
                 | Feature::Umd => namespace_witness(name, answer)?,
                 _ => return Err("unexpected group verdict".into()),
             };
@@ -1024,6 +1089,27 @@ theorem {prefix}_coverage :
     }
     if runtime {
         generic_execution(&mut code, &mut audits, feature, &machine, first_bad)?;
+    }
+    if feature == Feature::ImportTypes {
+        writeln!(
+            code,
+            "open {ns} in
+theorem {prefix}_linked : Linked {prefix}_file.declaration {prefix}_file.source :=
+  {prefix}_pair.linked
+open {ns} in
+theorem {prefix}_origin :
+    ∃ d ∈ {prefix}_file.source.functions, ∃ r ty, r.Binds {prefix}_file.declaration ty ∧
+      ((d.result.Mentions {prefix}_file.source.aliases r ∧ Exact d.output ty) ∨
+        ∃ p ∈ d.params, p.annotation.Mentions {prefix}_file.source.aliases r ∧ Exact .big ty) :=
+  {prefix}_linked.imported
+open {ns} in
+theorem {prefix}_erased :
+    (Reader.source sourceText).map SourceFile.table = Reader.emitted emittedText ∧
+    ∀ e ∈ {prefix}_file.table, ∃ d ∈ {prefix}_file.source.functions, d.entry = e ∧
+      d.Typed {prefix}_file.declaration {prefix}_file.source.aliases :=
+  {prefix}_pair.erased"
+        )?;
+        audits.extend(["linked", "origin", "erased"].map(|s| format!("{prefix}_{s}")));
     }
     if feature == Feature::JsxContracts {
         writeln!(

@@ -220,9 +220,9 @@ fn umd_contracts_cover_the_factory_and_require_a_separate_declaration() -> Resul
     use proof::operations::Declaration;
     let file = ROOT.join("proofs/umd/toolkit.ts");
     let source = read_ts(&file)?;
-    let decl = Declaration::read(&file.with_extension("d.ts"))?;
+    let decl = Declaration::read(Feature::Umd, &file.with_extension("d.ts"))?;
     assert_eq!(Feature::Umd.inspect(&source)?, ["bump", "fee", "total"]);
-    assert!(Declaration::read(&file).is_err());
+    assert!(Declaration::read(Feature::Umd, &file).is_err());
     assert!(decl.text().starts_with("export as namespace Toolkit;"));
     assert!(Feature::Umd
         .inspect(&source.replace("bump_ensures", "extra_ensures"))
@@ -242,8 +242,84 @@ fn umd_contracts_cover_the_factory_and_require_a_separate_declaration() -> Resul
         format!("{}\nimport './other.js';", decl.text()),
     ] {
         fs::write(&api, bad)?;
-        assert!(Declaration::read(&api).is_err());
+        assert!(Declaration::read(Feature::Umd, &api).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn import_types_bind_the_sibling_and_every_function_in_order() -> Result<()> {
+    use proof::operations::Declaration;
+    let mode = Feature::ImportTypes;
+    let dir = ROOT.join("proofs/imports");
+    let path = dir.join("invoice.ts");
+    let source = read_ts(&path)?;
+    let decl = mode.declaration_path(&path).unwrap();
+    assert_eq!(decl, dir.join("types.d.ts"));
+    assert!(Declaration::read(mode, &decl).is_ok());
+    assert!(Declaration::read(mode, &path).is_err());
+    assert_eq!(mode.inspect(&source)?, ["addFee", "invoice"]);
+    assert_eq!(mode.inspect(&read_ts(&dir.join("fault.ts"))?)?, ["price"]);
+    assert_eq!(
+        Feature::contract(&program::parse_checked(&source)?)
+            .unwrap()
+            .0,
+        mode
+    );
+    for bad in [
+        source.replace("./types.js", "../types.js"),
+        source.replace("addFee_ensures", "other_ensures"),
+        source.replace("return x +", "import('./other.js'); return x +"),
+        format!("import './other.js';\n{source}"),
+        format!("// @ts-nocheck\n{source}"),
+        format!("{source}\nexport function extra(): bigint {{ return 1n; }}"),
+    ] {
+        assert!(mode.inspect(&bad).is_err(), "{bad}");
+    }
+    let tmp = tempfile::tempdir()?;
+    let api = tmp.path().join("types.d.ts");
+    for bad in [
+        "export type Money = import('./other.js').Price;",
+        "/// <reference path='other.ts' />\nexport type Money = bigint;",
+        "// @ts-nocheck\nexport type Money = bigint;",
+    ] {
+        fs::write(&api, bad)?;
+        assert!(Declaration::read(mode, &api).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires the release compiler"]
+fn import_types_emit_only_from_the_two_captured_files() -> Result<()> {
+    use proof::operations::Declaration;
+    let feature = Feature::ImportTypes;
+    let base = ROOT.join("proofs/imports");
+    let source = read_ts(&base.join("invoice.ts"))?;
+    let dir = tempfile::tempdir()?;
+    let work = dir.path().canonicalize()?;
+    let sibling = work.join("types.d.ts");
+    fs::copy(base.join("types.d.ts"), &sibling)?;
+    let decl = Declaration::read(feature, &sibling)?;
+    fs::write(
+        &sibling,
+        decl.text().replace("Money = bigint", "Money = string"),
+    )?;
+    fs::write(work.join("types.ts"), "export type Count = never;")?;
+    let input = work.join(Language::Ts.snapshot());
+    fs::write(&input, &source)?;
+    decl.check(&compiler(), &work, &source)?;
+    let (_, names, js) = feature.emit(&work, &source, Some(&decl))?;
+    assert_eq!(names, ["addFee", "invoice"]);
+    assert!(!js.contains("types.js") && !js.contains("import"));
+    let bad = Declaration::read(feature, &sibling)?;
+    assert!(bad.check(&compiler(), &work, &source).is_err());
+    assert!(bad.emit(&work, &source).is_err());
+    fs::write(&input, format!("{source} "))?;
+    assert!(decl.emit(&work, &source).is_err());
+    let output = work.join("module.js");
+    fs::write(&output, format!("{js} "))?;
+    assert!(javascript::Target::Match(&output).check(&js).is_err());
     Ok(())
 }
 

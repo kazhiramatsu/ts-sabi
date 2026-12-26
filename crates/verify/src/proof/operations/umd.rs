@@ -1,17 +1,39 @@
-//! Bind the ambient API to a legacy-mode UMD implementation. Compile
-//! each snapshot in isolation so that the declaration cannot supply
-//! missing bindings to the implementation, or vice versa.
-use super::{group, program, Result, K};
-use std::{fs, path::Path};
+//! UMD checks its ambient API separately. Type imports use exactly two
+//! adjacent snapshots, with no other module pulled into the program.
+use super::{group, inspect::descendants, javascript, program, Feature, Result, K};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 use tsc_syntax::{NodeArena, NodeId};
 
 #[derive(Debug)]
-pub(crate) struct Declaration(String);
+pub(crate) struct Declaration {
+    pub(super) feature: Feature,
+    text: String,
+}
+
+impl Feature {
+    pub(crate) fn needs_declaration(self) -> bool {
+        matches!(self, Self::Umd | Self::ImportTypes)
+    }
+
+    pub(crate) fn declaration_path(self, source: &Path) -> Option<PathBuf> {
+        match self {
+            Self::Umd => Some(source.with_extension("d.ts")),
+            Self::ImportTypes => Some(source.with_file_name("types.d.ts")),
+            _ => None,
+        }
+    }
+}
 
 impl Declaration {
-    pub(crate) fn read(path: &Path) -> Result<Self> {
-        if !path.to_string_lossy().ends_with(".d.ts") {
-            return Err("expected a UMD declaration file (.d.ts)".into());
+    pub(crate) fn read(feature: Feature, path: &Path) -> Result<Self> {
+        if !feature.needs_declaration() || !path.to_string_lossy().ends_with(".d.ts") {
+            return Err("expected a declaration file (.d.ts)".into());
+        }
+        if feature == Feature::ImportTypes && !path.file_name().is_some_and(|p| p == "types.d.ts") {
+            return Err("expected types.d.ts for ./types.js".into());
         }
         let text = fs::read_to_string(path)?;
         let file = program::parse_declaration(&text)?;
@@ -20,10 +42,27 @@ impl Declaration {
             .node(file.root)
             .as_source_file()
             .and_then(|f| f.statements)
-            .ok_or("missing UMD declarations")?;
+            .ok_or("missing declarations")?;
         let [first, rest @ ..] = a.node_array(body).nodes else {
-            return Err("empty UMD declaration".into());
+            return Err("empty declaration".into());
         };
+        if feature == Feature::ImportTypes {
+            // No declaration in this primitive-only grammar needs a
+            // quoted literal, including a module specifier.
+            let allowed = |&id| {
+                matches!(
+                    a.node(id).kind,
+                    K::TypeAliasDeclaration | K::ModuleDeclaration
+                )
+            };
+            if !a.node_array(body).nodes.iter().all(allowed)
+                || descendants(a, file.root)
+                    .any(|id| matches!(a.node(id).kind, K::ImportType | K::StringLiteral))
+            {
+                return Err("expected closed type and namespace declarations".into());
+            }
+            return Ok(Self { feature, text });
+        }
         if a.node(*first).kind != K::NamespaceExportDeclaration
             || rest.is_empty()
             || !rest.iter().all(|&id| {
@@ -35,18 +74,53 @@ impl Declaration {
         {
             return Err("expected export as namespace followed by the UMD API".into());
         }
-        Ok(Self(text))
+        Ok(Self { feature, text })
     }
 
     pub(crate) fn text(&self) -> &str {
-        &self.0
+        &self.text
     }
 
-    pub(crate) fn check(&self, binary: &Path, work: &Path) -> Result<()> {
+    fn with_inputs<T>(
+        &self,
+        binary: &Path,
+        work: &Path,
+        source: &str,
+        run: impl FnOnce(&Path) -> Result<T>,
+    ) -> Result<T> {
         let dir = tempfile::tempdir_in(work)?;
+        if self.feature == Feature::ImportTypes {
+            let input = crate::Language::Ts.snapshot();
+            javascript::check_input(&work.join(input), source)?;
+            let implementation = dir.path().join(input);
+            let sibling = dir.path().join("types.d.ts");
+            fs::write(&implementation, source)?;
+            fs::write(&sibling, self.text())?;
+            let result = run(dir.path())?;
+            javascript::check_input(&implementation, source)?;
+            javascript::check_input(&sibling, self.text())?;
+            return Ok(result);
+        }
         let file = dir.path().join("api.d.ts");
         fs::write(&file, self.text())?;
-        crate::typecheck_for(binary, &file, crate::ModuleTarget::Script)
+        crate::typecheck_for(binary, &file, crate::ModuleTarget::Script)?;
+        run(work)
+    }
+
+    pub(crate) fn check(&self, binary: &Path, work: &Path, source: &str) -> Result<()> {
+        self.with_inputs(binary, work, source, |dir| {
+            crate::typecheck_for(
+                binary,
+                &dir.join(crate::Language::Ts.snapshot()),
+                self.feature.target(),
+            )
+        })
+    }
+
+    pub(crate) fn emit(&self, work: &Path, source: &str) -> Result<String> {
+        self.with_inputs(&crate::compiler(), work, source, |dir| {
+            javascript::emit_language(dir, source, crate::Language::Ts, self.feature.target())
+        })
     }
 }
 

@@ -1,5 +1,4 @@
-import TypeLevelSemantics
-
+import TypeLevelIndex
 
 namespace Source.TypeLevel
 
@@ -107,6 +106,135 @@ theorem rewrite_exact {src out : Ty} {rules : Mapping.Rules} (ok : rewrite rules
       (copy rules).members [(source,[.record fields])] (fields.map Mapping.label) = some mapped ∧
         q.fits (.record mapped) = true := Mapping.Mapper.distributes ok q
 
+-- A direct copy { [P in keyof T]: T[P] } in the standard library or
+-- the source can map index signatures of arrays and fixed tuple slots.
+-- Required treats the array index as optional. Fixed tuple positions
+-- are required even when their explicit value type contains undefined.
+-- The type algebra has no optional tuples and so excludes adding ? to
+-- a nonempty tuple. Empty tuples have no positions to update.
+def addUndefined (s : Slot) : Slot :=
+  if s.contains .unknown || s.contains .undef then s else s ++ [.undef]
+
+theorem addUndefined_iff {s : Slot} {a : Atom} :
+    a ∈ addUndefined s ↔ a ∈ s ∨ a = .undef ∧ .unknown ∉ s := by
+  by_cases known : Atom.unknown ∈ s
+  · simp [addUndefined,known]
+  by_cases present : Atom.undef ∈ s
+  · simp [addUndefined,known,present]
+    rintro rfl
+    exact present
+  simp [addUndefined,known,present]
+
+def indexValues (change : Mapping.Change) (s : Slot) : Slot :=
+  match change with
+  | .keep => s
+  | .add => addUndefined s
+  | .remove => s.filter (· != .undef)
+
+theorem index_required {s : Slot} {a : Atom} :
+    a ∈ indexValues .remove s ↔ a ∈ s ∧ a ≠ .undef := by
+  simp [indexValues]
+
+theorem index_roundtrip (s : Slot) :
+    indexValues .remove (indexValues .add s) = indexValues .remove s := by
+  simp only [indexValues,addUndefined]
+  split <;> simp
+
+def transform (m : Mapping.Mapper) (env : Env) (x : Name) : Part → Option Part
+  | .scalar .unknown => some (.record [])
+  | .scalar a => some (.scalar a)
+  | .array r s => some (.array (m.rules.readonly.apply r) (indexValues m.rules.optional s))
+  | .tuple r ss =>
+    if m.rules.optional == .add && !ss.isEmpty then none
+    else some (.tuple (m.rules.readonly.apply r) ss)
+  | .record fields => m.branch env x (.record fields)
+
+def mapCopy (m : Mapping.Mapper) (env : Env) (x : Name) (src : Ty) : Option Ty :=
+  (src.mapM (transform m env x)).map normalize
+
+theorem mapCopy_exact {m : Mapping.Mapper} {env : Env} {x : Name} {src out : Ty}
+    (ok : mapCopy m env x src = some out) (q : Part) :
+    Admits out q ↔ ∃ p ∈ src, ∃ mapped, transform m env x p = some mapped ∧ q.fits mapped = true := by
+  obtain ⟨parts,done,rfl⟩ := Option.map_eq_some_iff.mp ok
+  rw [normalize_exact _ q]
+  constructor
+  · rintro ⟨part,listed,fit⟩
+    obtain ⟨p,inside,hit⟩ := (mapM_values done _).mp listed
+    exact ⟨p,inside,part,hit,fit⟩
+  · rintro ⟨p,inside,part,hit,fit⟩
+    exact ⟨part,(mapM_values done _).mpr ⟨p,inside,hit⟩,fit⟩
+
+theorem mapCopy_records {src : Ty} (only : ∀ p ∈ src, p.isRecord = true)
+    (m : Mapping.Mapper) (env : Env) (x : Name) :
+    mapCopy m env x src = m.homomorphic env x src := by
+  suffices equal : src.mapM (transform m env x) = src.mapM (m.branch env x) from
+    congrArg (Option.map normalize) equal
+  induction src with
+  | nil => rfl
+  | cons p ps ih =>
+    have record := only p List.mem_cons_self
+    have tail := ih fun q mem => only q (List.mem_cons_of_mem _ mem)
+    cases p <;> try contradiction
+    simp only [List.mapM_cons,tail,transform]
+
+theorem excludes_optional_tuple {m : Mapping.Mapper} {env : Env} {x : Name}
+    {src out : Ty} {r : Bool} {s : Slot} {ss : List Slot}
+    (ok : mapCopy m env x src = some out) (add : m.rules.optional = .add) :
+    .tuple r (s :: ss) ∉ src := by
+  intro listed
+  obtain ⟨parts,done,_⟩ := Option.map_eq_some_iff.mp ok
+  obtain ⟨part,inside,hit⟩ := mapM_inputs done listed
+  simp [transform,add] at hit
+
+def sequenceOrObject (rules : Mapping.Rules) (src : Ty) :=
+  mapCopy (copy rules) [] source src
+
+theorem sequenceOrObject_records {src : Ty} (only : ∀ p ∈ src, p.isRecord = true)
+    (rules : Mapping.Rules) :
+    sequenceOrObject rules src = rewrite rules src :=
+  mapCopy_records only _ _ _
+
+theorem readonly_array (r : Bool) (s : Slot) :
+    sequenceOrObject ⟨.add,.keep⟩ [.array r s] = some [.array true s] := rfl
+
+theorem required_array (r : Bool) (s : Slot) :
+    sequenceOrObject ⟨.keep,.remove⟩ [.array r s] = some [.array r (s.filter (· != .undef))] := rfl
+
+theorem partial_array (r : Bool) (s : Slot) :
+    sequenceOrObject ⟨.keep,.add⟩ [.array r s] = some [.array r (addUndefined s)] := rfl
+
+theorem required_tuple (r : Bool) (ss : List Slot) :
+    sequenceOrObject ⟨.keep,.remove⟩ [.tuple r ss] = some [.tuple r ss] := rfl
+
+theorem readonly_tuple (r : Bool) (ss : List Slot) :
+    sequenceOrObject ⟨.add,.keep⟩ [.tuple r ss] = some [.tuple true ss] := rfl
+
+theorem mutable_array (r : Bool) (s : Slot) :
+    sequenceOrObject ⟨.remove,.keep⟩ [.array r s] = some [.array false s] := rfl
+
+theorem mutable_tuple (r : Bool) (ss : List Slot) :
+    sequenceOrObject ⟨.remove,.keep⟩ [.tuple r ss] = some [.tuple false ss] := rfl
+
+theorem readonly_refutes_array (s : Slot) :
+    assignable [.array true s] [.array false s] = false := rfl
+
+theorem readonly_refutes_tuple (ss : List Slot) :
+    assignable [.tuple true ss] [.tuple false ss] = false := rfl
+
+theorem required_after_partial (r : Bool) (s : Slot) :
+    (sequenceOrObject ⟨.keep,.add⟩ [.array r s]).bind (sequenceOrObject ⟨.keep,.remove⟩) =
+      sequenceOrObject ⟨.keep,.remove⟩ [.array r s] := by
+  rw [partial_array, Option.bind_some, required_array, required_array]
+  have roundtrip : (addUndefined s).filter (· != Atom.undef) = s.filter (· != Atom.undef) :=
+    index_roundtrip s
+  rw [roundtrip]
+
+theorem copy_unknown (rules : Mapping.Rules) :
+    sequenceOrObject rules [.scalar .unknown] = some [.record []] := rfl
+
+def direct (m : Mapping.Mapper) (x : Name) : Code where
+  eval env := do mapCopy m env x (← env.lookup x)
+
 def selectNames (pick : Bool) (rows : List Fields) (names : List Text) :=
   (commonKeys rows).filter fun key => names.contains key == pick
 
@@ -162,9 +290,9 @@ def Op.unary : Op → Bool
   | _ => false
 
 def Op.run : Op → Ty → Ty → Option Ty
-  | .partialObject, t, _ => rewrite ⟨.keep,.add⟩ t
-  | .requiredObject, t, _ => rewrite ⟨.keep,.remove⟩ t
-  | .readonlyObject, t, _ => rewrite ⟨.add,.keep⟩ t
+  | .partialObject, t, _ => sequenceOrObject ⟨.keep,.add⟩ t
+  | .requiredObject, t, _ => sequenceOrObject ⟨.keep,.remove⟩ t
+  | .readonlyObject, t, _ => sequenceOrObject ⟨.add,.keep⟩ t
   | .pick, t, k => project true t k
   | .omit, t, k => project false t k
   | .recordOf, k, t => record k t
@@ -229,31 +357,52 @@ private inductive LexState where
   | line
   | block (star : Bool)
 
-private def chunk (inHole : Bool) (state : LexState) (acc : List Nat) :
-    List Nat → Option (List Token × Option (List Nat))
+-- A postfix [] or [K] cannot start on a new line. In a file such
+-- as "type A = [1, 2]\n[0];" the bracket begins a separate expression
+-- statement. At a line break, admit '[' only where a fresh tuple or
+-- mapped property can begin. The tokens here are in reverse order.
+private def canBeginBracket (inHole : Bool) : List Token → Bool
+  | [] => inHole
+  | .gap :: tail => canBeginBracket inHole tail
+  | .word w :: _ => w == letters "readonly" || w == letters "extends" || w == letters "keyof"
+  | .punct c :: _ => [40,44,58,60,61,63,91,123,124].contains c
+  | .quoted _ :: _ => false
+
+-- Source.scan drops most line terminators. Split only at opening
+-- brackets after a line terminator, so the check sees the actual
+-- preceding token even across comments. Each prefix is scanned once.
+private def chunk (inHole : Bool) (state : LexState) (line : Bool)
+    (out : List Token) (acc : List Nat) : List Nat → Option (List Token × Option (List Nat))
   | [] => do
     _root_.guard (!inHole)
-    return (← Source.scan .code [] [] acc.reverse,none)
+    return (out.reverse ++ (← Source.scan .code [] [] acc.reverse),none)
   | n :: rest => do
     match state with
     | .quote q escaped =>
       let next := if !escaped && n == q then LexState.code else .quote q (!escaped && n == 92)
-      chunk inHole next (n::acc) rest
-    | .line => chunk inHole (if lineEnd n then .code else .line) (n::acc) rest
+      chunk inHole next false out (n::acc) rest
+    | .line =>
+      chunk inHole (if lineEnd n then .code else .line) (line || lineEnd n) out (n::acc) rest
     | .block star =>
-      chunk inHole (if star && n == 47 then .code else .block (n == 42)) (n::acc) rest
+      let next := if star && n == 47 then LexState.code else .block (n == 42)
+      chunk inHole next (line || lineEnd n) out (n::acc) rest
     | .code =>
       if n == 96 || (inHole && n == 125) then
         _root_.guard ((inHole && n == 125) || (!inHole && n == 96))
-        return (← Source.scan .code [] [] acc.reverse,some rest)
+        return (out.reverse ++ (← Source.scan .code [] [] acc.reverse),some rest)
       _root_.guard (!inHole || n != 123)
-      if n == 34 || n == 39 then return ← chunk inHole (.quote n false) (n::acc) rest
+      if n == 34 || n == 39 then return ← chunk inHole (.quote n false) false out (n::acc) rest
       if n == 47 then
         match rest with
-        | 47 :: tail => return ← chunk inHole .line (47::n::acc) tail
-        | 42 :: tail => return ← chunk inHole (.block false) (42::n::acc) tail
+        | 47 :: tail => return ← chunk inHole .line line out (47::n::acc) tail
+        | 42 :: tail => return ← chunk inHole (.block false) line out (42::n::acc) tail
         | _ => none
-      chunk inHole .code (n::acc) rest
+      if line && n == 91 then
+        let prior := (← Source.scan .code [] [] acc.reverse).reverse ++ out
+        _root_.guard (canBeginBracket inHole prior)
+        return ← chunk inHole .code false prior [n] rest
+      let nextLine := lineEnd n || (line && space n)
+      chunk inHole .code nextLine out (n::acc) rest
 
 -- A backslash and the following character form one lexical unit.
 -- Newlines in unescaped literal text normalize to a single cooked LF.
@@ -273,7 +422,7 @@ private def segment (acc : List Nat) : List Nat → Option (Token × Bool × Lis
 private def holes : Nat → List Nat → Option (List Token × List Nat)
   | 0,_ => none
   | fuel+1,raw => do
-    let (inner,some tail) ← chunk true .code [] raw | none
+    let (inner,some tail) ← chunk true .code false [] [] raw | none
     let grouped ← group [] [] (inner.filter fun t => t != .gap)
     _root_.guard (!grouped.isEmpty)
     let (piece,more,rest) ← segment [] tail
@@ -285,7 +434,7 @@ private def holes : Nat → List Nat → Option (List Token × List Nat)
 private def expand (out : List Token) : Nat → List Nat → Option (List Token)
   | 0,_ => none
   | fuel+1,raw => do
-    let (ts,body) ← chunk false .code [] raw
+    let (ts,body) ← chunk false .code false [] [] raw
     let prior := ts.reverse ++ out
     let some input := body | return prior.reverse
     let (initial,more,tail) ← segment [] input
@@ -296,9 +445,12 @@ private def expand (out : List Token) : Nat → List Nat → Option (List Token)
 
 def tokenize (text : List Nat) : Option (List Token) := do
   _root_.guard (text.all (· < marker))
-  if let some tokens := Source.lex text then return tokens
-  _root_.guard (text.contains 96)
-  expand [] (text.length+1) text
+  if !text.contains 96 && (!text.contains 91 || !text.any lineEnd) then
+    return ← Source.lex text
+  let body := match text with
+    | 35 :: 33 :: rest => rest.dropWhile (fun n => !lineEnd n)
+    | _ => text
+  expand [] (body.length+1) body
 
 end Reader
 
@@ -607,7 +759,13 @@ def mapped (locals : List Name) (parse : List Name → Items → Option Code) (t
   let nested := parse (binder :: locals)
   let m := Mapping.Mapper.mk ⟨readonly,optional⟩ binder (← nested value)
   match rename with
-  | none => return m.code domain
+  | none =>
+    -- Only a direct copy on a bare parameter preserves the sequence
+    -- shape here. Even an identity "as P" uses object remapping.
+    if let .parameter source := domain then
+      if let [.word obj,.group 91 [.word key]] := value then
+        if obj == source && key == binder then return Utility.direct m source
+    return m.code domain
   | some name => return (Mapping.Remapper.mk m (← nested name)).builder.code domain
 
 def ordinary (table : Table) (sensitive locals : List Name) (sub : Items → Option Code)
@@ -621,7 +779,7 @@ def ordinary (table : Table) (sensitive locals : List Name) (sub : Items → Opt
     if !rev.isEmpty then
       if inner.isEmpty then return .array readonly (← sub rev.reverse)
       _root_.guard (!readonly)
-      return .access (← sub rev.reverse) (← sub inner)
+      return .property (← sub rev.reverse) (← sub inner)
   if let [.group 91 fields] := core then
     if fields.isEmpty then return .tuple readonly []
     return .tuple readonly (← (← parts 44 fields).mapM sub)

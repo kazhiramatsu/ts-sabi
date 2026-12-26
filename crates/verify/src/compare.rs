@@ -436,6 +436,7 @@ fn modules() -> impl DoubleEndedIterator<Item = &'static str> {
             "EcmaRecursiveClientTests",
             "GenericPairMachineTests",
             "GenericPairTests",
+            "GenericPairBoundary",
             "EcmaRecursionTests",
             "GenericFunctionMachineTests",
             "VarianceTests",

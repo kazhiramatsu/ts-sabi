@@ -111,6 +111,19 @@ target/debug/ts-verify --overload proofs/overloads/route.ts
 
 [オーバーロードの例](overloads/overlap.ts) では、公開した各シグネチャの引数型に属する全ての値について、実際の戻り値が対応する戻り値型に属することを検証します。実装シグネチャも別に数えます。複数の宣言に適合する入力は、その全ての仕様を満たす必要があります。
 
+## 宣言ファイルから取り込む型を検証する
+
+```sh
+v=target/debug/ts-verify
+"$v" --import-types --emit-js target/invoice.mjs proofs/imports/invoice.ts proofs/imports/types.d.ts --emit target/Invoice.lean
+"$v" --import-types --match-js target/invoice.mjs proofs/imports/invoice.ts proofs/imports/types.d.ts --replay target/Invoice.lean
+"$v" --batch --jobs 1 proofs/imports/invoice.ts proofs/imports/fault.ts
+```
+
+[`invoice.ts`](imports/invoice.ts) は `import("./types.js").Count` や `Types.Nested.Rate` を型注釈に使います。`--import-types` は指定した実装と [`types.d.ts`](imports/types.d.ts) だけを同じ一時ディレクトリに置き、型検査と出力を行います。`--batch` は実装と同じ場所の `types.d.ts` を選びます。
+
+[Lean の証明](ImportTypeProgram.lean)は宣言元、型消去後の関数一覧、全ての `bigint` 入力での仕様を結び付けます。非公開の `addFee` も対象です。[反例](imports/fault.ts)では `price(1n)` の期待値が `2n`、実際の値が `3n` です。この場合も反例の証明書を保存できます。検証済み JS は出力されません。
+
 ## UMD ライブラリの公開 API を検証する
 
 ```sh

@@ -164,11 +164,10 @@ impl Input {
         let state = stateful::inspect_file(&file).ok();
         if state.as_ref().is_none_or(|s| s.cells.is_empty()) {
             if let Some((feature, exports)) = Feature::contract(&file) {
-                let declaration = if feature == Feature::Umd {
-                    Some(Declaration::read(&path.with_extension("d.ts"))?)
-                } else {
-                    None
-                };
+                let declaration = feature
+                    .declaration_path(path)
+                    .map(|decl| Declaration::read(feature, &decl))
+                    .transpose()?;
                 return Ok(Self::Operation(source, feature, exports, declaration));
             }
         }
@@ -252,10 +251,11 @@ impl Input {
             Self::Operation(_, feature, ..) => feature.target(),
             _ => crate::ModuleTarget::Es,
         };
-        if let Self::Operation(_, _, _, Some(decl)) = self {
-            decl.check(&crate::compiler(), work)?;
-        }
-        let js = javascript::emit_language(work, source, language, target)?;
+        let js = if let Self::Operation(_, _, _, Some(decl)) = self {
+            decl.emit(work, source)?
+        } else {
+            javascript::emit_language(work, source, language, target)?
+        };
         if let Self::Direct(_, p, callback) = self {
             // The specialized path can prove equivalence via reachable
             // states or produce a shortest witness. Retain general contracts

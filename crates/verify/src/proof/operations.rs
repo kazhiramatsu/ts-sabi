@@ -259,13 +259,16 @@ impl Feature {
             Self::With => ("readScript", "sourceText"),
             Self::TypeLevel | Self::Variance => ("read", "sourceText"),
             _ if self.generic_type() => ("readTS", "sourceText"),
-            Self::Umd => ("readTriple", "declarationText sourceText emittedText"),
+            Self::Umd | Self::ImportTypes => {
+                ("readTriple", "declarationText sourceText emittedText")
+            }
             _ => ("readPair", "sourceText emittedText"),
         }
     }
 
     pub(crate) fn target(self) -> crate::ModuleTarget {
         match self {
+            Self::ImportTypes => crate::ModuleTarget::ImportTypes,
             Self::CommonJs | Self::CommonJsProject => crate::ModuleTarget::CommonJs,
             Self::Umd => crate::ModuleTarget::Script,
             _ => crate::ModuleTarget::Es,
@@ -296,16 +299,52 @@ impl Feature {
         Ok((self, self.inspect(source)?))
     }
 
-    pub(crate) fn emit(self, work: &Path, source: &str) -> Result<(Self, Vec<String>, String)> {
+    fn check_declaration(self, declaration: Option<&Declaration>) -> Result<()> {
+        if self.needs_declaration().then_some(self) != declaration.map(|d| d.feature) {
+            return Err("expected a matching declaration for --umd or --import-types".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn emit(
+        self,
+        work: &Path,
+        source: &str,
+        declaration: Option<&Declaration>,
+    ) -> Result<(Self, Vec<String>, String)> {
         if self.type_only() {
             return Err("a type-level proof does not emit JavaScript".into());
         }
         let (feature, name) = self.resolve(source)?;
-        Ok((
-            feature,
-            name,
-            javascript::emit_language(work, source, self.language(), self.target())?,
-        ))
+        feature.check_declaration(declaration)?;
+        let js = if let Some(decl) = declaration {
+            decl.emit(work, source)?
+        } else {
+            javascript::emit_language(work, source, self.language(), self.target())?
+        };
+        Ok((feature, name, js))
+    }
+
+    fn bind(self, texts: Texts<'_>, format: Model) -> Result<String> {
+        let Texts {
+            source,
+            js,
+            declaration,
+        } = texts;
+        self.check_declaration(declaration)?;
+        let mut code = library::operation(format, self.model())?;
+        if let Some(decl) = declaration {
+            encode_text(&mut code, "declarationText", decl.text())?;
+        }
+        encode_text(&mut code, "sourceText", source)?;
+        if self == Self::With {
+            if source != js {
+                return Err("script bytes do not match the verified snapshot".into());
+            }
+        } else {
+            encode_text(&mut code, "emittedText", js)?;
+        }
+        Ok(code)
     }
 
     pub(crate) fn verify(
@@ -318,29 +357,12 @@ impl Feature {
         if self.type_only() {
             return Err("a type-level proof requires only TypeScript input".into());
         }
-        let Texts {
-            source,
-            js,
-            declaration,
-        } = texts;
-        let mut code = library::operation(format, self.model())?;
-        if (self == Self::Umd) != declaration.is_some() {
-            return Err("expected a declaration exactly for UMD verification".into());
-        }
-        if let Some(decl) = declaration {
-            encode_text(&mut code, "declarationText", decl.text())?;
-        }
-        encode_text(&mut code, "sourceText", source)?;
-        if self == Self::With {
-            if source != js {
-                return Err("script bytes do not match the verified snapshot".into());
-            }
-            return group::verify(self, work, code, &exports, &[]);
-        }
-        encode_text(&mut code, "emittedText", js)?;
+        let source = texts.source;
+        let code = self.bind(texts, format)?;
         if matches!(
             self,
-            Self::Namespace
+            Self::With
+                | Self::Namespace
                 | Self::CommonJs
                 | Self::Generic
                 | Self::GenericPair
@@ -350,6 +372,7 @@ impl Feature {
                 | Self::Asserts
                 | Self::JsxContracts
                 | Self::Umd
+                | Self::ImportTypes
         ) {
             return group::verify(self, work, code, &exports, &[]);
         }
@@ -960,6 +983,38 @@ set_option maxHeartbeats 4000000
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn import_types_replay_is_sensitive_to_every_snapshot() -> Result<()> {
+        let feature = Feature::ImportTypes;
+        let tmp = tempfile::tempdir()?;
+        let sibling = tmp.path().join("types.d.ts");
+        let cert = tmp.path().join("proof.lean");
+        let bind = |ts: &str, decl: &str, js: &str| {
+            std::fs::write(&sibling, decl)?;
+            let declaration = Declaration::read(feature, &sibling)?;
+            feature.bind(
+                Texts {
+                    source: ts,
+                    js,
+                    declaration: Some(&declaration),
+                },
+                Model::FreshModules,
+            )
+        };
+        let decl = "export type Money = bigint;";
+        let original = bind("ts", decl, "js")?;
+        crate::certificate(&original, Some(&cert), None)?;
+        for changed in [
+            bind("ts ", decl, "js")?,
+            bind("ts", &format!("{decl}\n"), "js")?,
+            bind("ts", "export type Money = string;", "js")?,
+            bind("ts", decl, "js\r\n")?,
+        ] {
+            assert!(crate::certificate(&changed, None, Some(&cert)).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn deferred_diagnostics_preserve_order_and_validate_payloads() -> Result<()> {

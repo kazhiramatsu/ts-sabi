@@ -291,7 +291,7 @@ impl Feature {
         )
     }
 
-    pub(super) fn generic(self) -> bool {
+    pub(crate) fn generic(self) -> bool {
         self.generic_type()
             || matches!(
                 self,
@@ -423,6 +423,24 @@ fn alias_inventory_binds_specs_in_source_order() -> Result<()> {
         "/// <reference path=\"other.ts\" />\ntype check_x = [0,0];",
     ] {
         assert!(Feature::type_contract(bad).is_err(), "{bad}");
+    }
+    Ok(())
+}
+
+#[test]
+fn alias_inventory_rejects_an_expression_after_automatic_semicolon_insertion() -> Result<()> {
+    for separator in ["\n", "\r\n", "/*\n*/", "\u{2028}", "// gap\n"] {
+        let file = format!("type A = [1, 2]{separator}[0]; export type check_slot = [A, 1];");
+        assert!(Feature::type_contract(&file).is_err(), "{file:?}");
+    }
+    for source in [
+        "type A = [1, 2] /* ok */ [0]; export type check_slot = [A, 1];",
+        "type A =\n[1, 2]; export type check_slot = [A[0], 1];",
+        "type A = readonly\n[1, 2]; export type check_slot = [A[0], 1];",
+    ] {
+        let (feature, names) = Feature::type_contract(source)?;
+        assert_eq!(feature, Feature::TypeLevel);
+        assert_eq!(names, ["check_slot"]);
     }
     Ok(())
 }

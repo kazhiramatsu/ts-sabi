@@ -364,6 +364,8 @@ fn source_only_cases_exclude_execution_proofs() -> Result<()> {
         "types/template",
         "types/remap",
         "types/utilitiesShadow",
+        "types/sequenceIndex",
+        "types/sequenceUtilitiesFault",
         "variance/broken",
     ] {
         assert!(cases.iter().any(|c| c.id == id));

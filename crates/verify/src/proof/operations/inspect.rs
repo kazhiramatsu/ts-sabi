@@ -189,6 +189,9 @@ impl Feature {
         if self == Self::Umd {
             return super::umd::names(arena, items);
         }
+        if self == Self::ImportTypes {
+            return super::group::import_names(arena, items);
+        }
         if self == Self::Variance {
             return super::types::variance(arena, items);
         }

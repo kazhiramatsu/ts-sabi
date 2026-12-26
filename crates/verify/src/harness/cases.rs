@@ -548,13 +548,16 @@ impl Run<'_> {
             digest.update(text.as_bytes());
             Ok(())
         };
-        let declaration = if matches!(case.suite, Suite::Operation(super::Feature::Umd, _)) {
-            let path = format!("{}.d.ts", case.id);
-            let decl = proof::operations::Declaration::read(&self.proofs.join(&path))?;
-            include(&path, decl.text())?;
-            Some(decl)
-        } else {
-            None
+        let declaration = match case.suite {
+            Suite::Operation(f, _) => f
+                .declaration_path(Path::new(&case.path))
+                .map(|path| -> Result<_> {
+                    let decl = proof::operations::Declaration::read(f, &self.proofs.join(&path))?;
+                    include(&path.to_string_lossy(), decl.text())?;
+                    Ok(decl)
+                })
+                .transpose()?,
+            _ => None,
         };
         let commonjs = if matches!(
             case.suite,
@@ -603,9 +606,8 @@ impl Run<'_> {
                 input.check_with(self.work, binary)
             } else if let Suite::Operation(feature, _) = case.suite {
                 if let Some(decl) = &declaration {
-                    decl.check(binary, self.work)?;
-                }
-                if feature.type_only() {
+                    decl.check(binary, self.work, &source)
+                } else if feature.type_only() {
                     return feature.check_types(binary, self.work, &source);
                 } else {
                     crate::typecheck_for(binary, &snapshot, feature.target())
@@ -683,7 +685,7 @@ impl Run<'_> {
                     }
                     report
                 } else {
-                    let (selected, name, js) = f.emit(self.work, &source)?;
+                    let (selected, name, js) = f.emit(self.work, &source, declaration.as_ref())?;
                     if selected != f {
                         return Err("fixture selected a different operational model".into());
                     }
@@ -699,6 +701,15 @@ impl Run<'_> {
                     .contains(&format!("#print axioms {}_program\n", f.label()))
                 {
                     return Err("missing operational proof audit".into());
+                }
+                if f == super::Feature::ImportTypes
+                    && ["linked", "origin", "erased"].iter().any(|part| {
+                        !report
+                            .certificate
+                            .contains(&format!("#print axioms {}_{part}\n", f.label()))
+                    })
+                {
+                    return Err("missing import type resolution or erasure proof".into());
                 }
                 if matches!(
                     f,

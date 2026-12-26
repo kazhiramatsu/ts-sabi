@@ -184,7 +184,7 @@ impl<'a> Target<'a> {
     }
 }
 
-fn check_input(input: &Path, source: &str) -> Result<()> {
+pub(super) fn check_input(input: &Path, source: &str) -> Result<()> {
     if !input.symlink_metadata()?.is_file() || fs::read(input)? != source.as_bytes() {
         let name = input.file_name().unwrap_or_default().to_string_lossy();
         return Err(format!("JavaScript emission requires the exact {name} snapshot").into());
@@ -314,6 +314,7 @@ pub(super) fn emit_language(
         .arg("--outDir")
         .arg(out.path())
         .args(target.flags())
+        .args(target.sibling())
         .args(language.flags())
         .arg(language.snapshot())
         .output()

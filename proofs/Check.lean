@@ -850,6 +850,7 @@ import GenericFunctionRead
 import GenericFunctionTests
 import TypeLevelTypes
 import TypeLevelSemantics
+import TypeLevelIndex
 import TypeLevel
 import TypeLevelTests
 import Variance
@@ -902,6 +903,7 @@ import NamespaceExport
 import NamespaceExportIdentity
 import NamespaceExportDirect
 import NamespaceExportTests
+import GenericPairBoundary
 
 open Primitive
 
@@ -7835,6 +7837,58 @@ open Primitive
 #print axioms ECMA.Purity.Text.Symbolic.call
 #print axioms ECMA.Purity.Text.Symbolic.nil
 #print axioms ECMA.Purity.Text.Symbolic.cons
+#print axioms Source.TypeLevel.SequenceIndex.decimal_exact
+#print axioms Source.TypeLevel.SequenceIndex.resolve_never
+#print axioms Source.TypeLevel.SequenceIndex.resolve_key
+#print axioms Source.TypeLevel.SequenceIndex.array_number
+#print axioms Source.TypeLevel.SequenceIndex.array_at
+#print axioms Source.TypeLevel.SequenceIndex.tuple_number
+#print axioms Source.TypeLevel.SequenceIndex.tuple_at
+#print axioms Source.TypeLevel.SequenceIndex.named_position
+#print axioms Source.TypeLevel.SequenceIndex.array_named
+#print axioms Source.TypeLevel.SequenceIndex.array_length
+#print axioms Source.TypeLevel.SequenceIndex.text_number
+#print axioms Source.TypeLevel.SequenceIndex.text_length
+#print axioms Source.TypeLevel.SequenceIndex.tuple_length
+#print axioms Source.TypeLevel.SequenceIndex.pair_iff
+#print axioms Source.TypeLevel.SequenceIndex.empty_source
+#print axioms Source.TypeLevel.SequenceIndex.covered
+#print axioms Source.TypeLevel.SequenceIndex.tuple_bound
+#print axioms Source.TypeLevel.SequenceIndex.project_exact
+#print axioms Source.TypeLevel.SequenceIndex.tuple_union
+#print axioms Source.TypeLevel.propertyAccess_index_never
+#print axioms Source.TypeLevel.propertyAccess_index_exact
+#print axioms Source.TypeLevel.propertyAccess_records
+#print axioms Source.TypeLevel.Utility.addUndefined_iff
+#print axioms Source.TypeLevel.Utility.index_required
+#print axioms Source.TypeLevel.Utility.index_roundtrip
+#print axioms Source.TypeLevel.Utility.mapCopy_exact
+#print axioms Source.TypeLevel.Utility.mapCopy_records
+#print axioms Source.TypeLevel.Utility.excludes_optional_tuple
+#print axioms Source.TypeLevel.Utility.sequenceOrObject_records
+#print axioms Source.TypeLevel.Utility.readonly_array
+#print axioms Source.TypeLevel.Utility.required_array
+#print axioms Source.TypeLevel.Utility.partial_array
+#print axioms Source.TypeLevel.Utility.required_tuple
+#print axioms Source.TypeLevel.Utility.readonly_tuple
+#print axioms Source.TypeLevel.Utility.mutable_array
+#print axioms Source.TypeLevel.Utility.mutable_tuple
+#print axioms Source.TypeLevel.Utility.readonly_refutes_array
+#print axioms Source.TypeLevel.Utility.readonly_refutes_tuple
+#print axioms Source.TypeLevel.Utility.required_after_partial
+#print axioms Source.TypeLevel.Utility.copy_unknown
+#print axioms ECMA.GenericPairs.Boundary.read
+#print axioms ECMA.GenericPairs.Boundary.paired
+#print axioms ECMA.GenericPairs.Boundary.certified
+#print axioms ECMA.GenericPairs.Boundary.arguments
+#print axioms ECMA.GenericPairs.Boundary.executes
+#print axioms ECMA.GenericPairs.Boundary.object_truth
+#print axioms ECMA.GenericPairs.Boundary.admitted
+#print axioms ECMA.GenericPairs.Boundary.outside
+#print axioms ECMA.GenericPairs.Boundary.outside_iff
+#print axioms ECMA.GenericPairs.Boundary.negativeZero
+#print axioms ECMA.GenericPairs.Boundary.booleanFalse
+#print axioms ECMA.GenericPairs.Boundary.emptyString
 
 def atomName : Atom → String
   | .str => "string"

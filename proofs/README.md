@@ -148,6 +148,28 @@ For [overloads](overloads/overlap.ts), the result must belong to the declared
 return type on the entire argument domain of each applicable signature.
 The verifier checks the implementation signature separately.
 
+## Verify types imported from a declaration file
+
+```sh
+v=target/debug/ts-verify
+"$v" --import-types --emit-js target/invoice.mjs proofs/imports/invoice.ts proofs/imports/types.d.ts --emit target/Invoice.lean
+"$v" --import-types --match-js target/invoice.mjs proofs/imports/invoice.ts proofs/imports/types.d.ts --replay target/Invoice.lean
+"$v" --batch --jobs 1 proofs/imports/invoice.ts proofs/imports/fault.ts
+```
+
+[`invoice.ts`](imports/invoice.ts) uses `import("./types.js").Count` and
+`Types.Nested.Rate` in annotations. The `--import-types` command places
+the implementation and [`types.d.ts`](imports/types.d.ts) together in
+an isolated directory for checking and emission. Batch mode uses the
+`types.d.ts` next to the input.
+
+The [Lean proof](ImportTypeProgram.lean) links the declaration of each
+type, the functions left after erasure and the contracts for all `bigint`
+inputs. This includes the private helper `addFee`. In the
+[counterexample](imports/fault.ts), `price(1n)` returns `3n` where the
+contract requires `2n`. A counterexample certificate can still be saved.
+The verifier withholds the JavaScript output.
+
 ## Verify a UMD library's public API
 
 ```sh
