@@ -6,6 +6,7 @@ import {
 } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { testTyped } from "./typed-proof.mjs";
 
 const work = mkdtempSync(join(resolve(tmpdir()), "javascript-lean-tests-"));
 const script = join(import.meta.dirname, "javascript-lean.mjs");
@@ -16,8 +17,12 @@ const contract = join(work, "contract.json");
 const safe = join(work, "safe");
 const fault = join(work, "fault");
 
-function check(action, dest, code, expectedError, env = process.env) {
-  const out = spawnSync(process.execPath, [script, action, source, contract, dest],
+const flags = process.argv.slice(2);
+assert(flags.length === 0 || (flags.length === 1 && flags[0] === "--typed"));
+const typed = flags.length === 1;
+
+function check(action, dest, code, expectedError, env = process.env, opts = flags) {
+  const out = spawnSync(process.execPath, [script, ...opts, action, source, contract, dest],
     { encoding: "utf8", env });
   if (out.error) throw out.error;
   assert.equal(out.status, code, out.stderr + out.stdout);
@@ -34,6 +39,17 @@ function check(action, dest, code, expectedError, env = process.env) {
   assert.deepEqual(result.claims.map(c => [c.name, c.exported, c.verdict]), [
     ["unit", false, "proved"], ["share", true, code ? "refuted" : "proved"],
   ]);
+  if (typed) {
+    assert.equal(result.typed.profile, "typed-bigint-erasure-v1");
+    assert.equal(result.typed.theorem, "TypedReceipt.verdict");
+    assert.equal(result.typed.counterexample, "TypedReceipt.witness");
+    assert.equal(result.typed.model, result.run.model);
+    assert.deepEqual(result.typed.axioms["TypedReceipt.verdict"], ["propext"]);
+    assert.deepEqual(result.typed.axioms["TypedReceipt.witness"], ["propext"]);
+    assert.equal(Object.keys(result.typed.axioms).length, 10);
+  } else {
+    assert.equal(Object.hasOwn(result, "typed"), false);
+  }
   return result;
 }
 
@@ -49,6 +65,8 @@ try {
   check("verify", safe, 2, /UTF-8/);
   writeFileSync(source, text);
   const good = check("verify", safe, 0, undefined, { ...process.env, TMPDIR: relative(process.cwd(), work) });
+  if (typed) testTyped(work, process.env.JS_PROOF, good.run);
+  check("replay", safe, 2, /different proof profile/, process.env, typed ? [] : ["--typed"]);
   const replayed = check("replay", safe, 0);
   assert.equal(replayed.certificateSha256, good.certificateSha256);
   check("verify", safe, 2, /EEXIST/);
@@ -57,6 +75,12 @@ try {
   for (const extra of ['"status": "refuted"', '"replay": null']) {
     writeFileSync(path, "{" + extra + "," + saved.slice(1));
     check("replay", safe, 2, /invalid manifest encoding/);
+  }
+  if (typed) {
+    const forged = JSON.parse(saved);
+    forged.typed.extension.TypedErasure = "0".repeat(64);
+    writeFileSync(path, JSON.stringify(forged, null, 2) + "\n");
+    check("replay", safe, 2, /typed proof changed/);
   }
   writeFileSync(path, saved);
 
@@ -77,6 +101,11 @@ try {
   writeFileSync(join(safe, "proof", "source.mjs"), "\n", { flag: "a" });
   check("replay", safe, 2, /certificate-mismatch/);
 
+  if (typed) {
+    // A type assertion disappears in JS. This TS reader cannot justify it.
+    writeFileSync(source, text.replace("groups && unit(groups)", "(groups as bigint) && unit(groups)"));
+    check("verify", join(work, "unsupported"), 2, /Lean rejected .*TypedReceipt/);
+  }
   writeFileSync(source, text.replace("84n / groups", "84n / 1"));
   check("verify", join(work, "ill-typed"), 2, /tsc-rs failed/);
   console.log("Verified and replayed both modules. Rejected stale TS, JS and spec, modified proof input, compiler error and output reuse.");

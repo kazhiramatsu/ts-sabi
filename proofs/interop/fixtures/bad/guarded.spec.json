@@ -1,0 +1,41 @@
+{
+  "schema": "js-lean.contract/1",
+  "module": "guarded.mjs",
+  "mode": "strict-module",
+  "functions": [
+    {
+      "name": "quotient",
+      "args": { "x": "bigint" },
+      "pre": ["ne", "$x", "0n"],
+      "post": {
+        "return": ["truncDiv", "42n", "$x"]
+      }
+    },
+    {
+      "name": "guarded",
+      "args": { "x": "bigint" },
+      "pre": true,
+      "post": {
+        "return": [
+          "if",
+          ["ne", "$x", "0n"],
+          ["truncDiv", "42n", "$x"],
+          "0n"
+        ]
+      }
+    },
+    {
+      "name": "eager",
+      "args": { "x": "bigint" },
+      "pre": true,
+      "post": {
+        "return": [
+          "if",
+          ["ne", "$x", "0n"],
+          ["truncDiv", "42n", "$x"],
+          "0n"
+        ]
+      }
+    }
+  ]
+}

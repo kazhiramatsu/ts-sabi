@@ -1,8 +1,8 @@
-# Prove the emitted JavaScript with javascript-lean
+# Prove emitted JavaScript and its typed source with javascript-lean
 
 [日本語](#日本語)
 
-This optional check uses the independent `javascript-lean` M1 checker. It runs on one
+This optional check uses the independent [javascript-lean](https://github.com/kazhiramatsu/javascript-lean) M1 checker. It runs on one
 `.mts` module and an independent `js-lean.contract/1` file. The Rust verifier and its
 ordinary CI jobs have no dependency on a sibling checkout.
 
@@ -46,12 +46,56 @@ nonzero argument for the private helper `unit`. [The test](check.mjs) removes th
 guard without changing the contract. Type checking still succeeds. The kernel
 checks the `RangeError` counterexample at `0n`.
 
-The theorem concerns the emitted bytes under M1's `pure-bigint-v1` semantics
+Without `--typed`, the theorem concerns the emitted bytes under M1's `pure-bigint-v1` semantics
 with the stated argument kinds and arity. Compiler agreement is an empirical
 check. Equivalence between arbitrary TS and JS, runtime callers respecting
 annotations, and conformance of a particular engine require separate evidence.
 
+## Check the source and emitted program together
+
+Add `--typed` before **both** commands. Use the absolute path of the
+`js-proof` launcher in the root of a trusted checkout. The driver needs its
+`seed/`, `lean/` and `lean-toolchain` files to rebuild the same model.
+
+```sh
+p=proofs/interop
+node "$p/javascript-lean.mjs" --typed verify "$p/share.mts" "$p/share.spec.json" target/typed-proof
+node "$p/javascript-lean.mjs" --typed replay "$p/share.mts" "$p/share.spec.json" target/typed-proof
+node "$p/check.mjs" --typed
+```
+
+For this profile, the [Lean reader](TypedErasureSyntax.lean) accepts up to
+64 KiB of ASCII TypeScript under the driver limit. Each declaration has one
+required `bigint` parameter, an explicit `bigint` result, an optional `export`
+and a single `return expression;`. Expressions can contain the parameter,
+unsigned decimal BigInt literals, parentheses, `/`, `&&` and calls to
+earlier functions in this file. The matching M1 program must also pass the
+contract checker. A line break after `return`, comments, type assertions,
+shadowed calls and additional statements are outside the profile.
+
+[TypedErasure.equivalent](TypedErasure.lean) relates independent execution of
+the typed declarations to M1 execution for every integer argument. The
+completion and call history must agree, including skipped calls and thrown
+errors. The [receipt](TypedReceipt.lean) checks the exact source, emitted
+program, specification and proof tickets. It proves two facts.
+
+- `TypedReceipt.verdict` equates a successful verdict with satisfaction of
+  the contracts by all typed declarations for every admitted input, including
+  preconditions of functions called during evaluation.
+- `TypedReceipt.witness` transfers a refuted ticket to the matching typed
+  declaration, input and observed completion. Removing the guard from
+  `share` gives the same checked division-by-zero witness in both models.
+
+The [driver](typed-proof.mjs) records model and extension digests and audits
+the theorem dependencies. Replay rebuilds the proofs and rejects a receipt
+from the other profile. The guarantee is specific to the checked pair and
+these semantics. It leaves the correctness of the compiler on other input,
+full TypeScript type inference and arbitrary JavaScript engines open.
+
 ## 日本語
+
+原文まで検証する場合は、上記の `--typed` を `verify` と `replay` の両方に指定してください。
+明示した `bigint` 型の引数を 1 つ取る関数について、許容される全入力での仕様と呼び出し履歴を検証します。
 
 この連携は任意です。上のコマンドをリポジトリ直下で実行します。
 `JS_PROOF` は信頼する M1 版の実行ファイルへの絶対パスで、標準の `ts-verify` からは起動しません。

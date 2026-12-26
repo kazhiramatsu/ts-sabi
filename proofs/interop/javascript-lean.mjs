@@ -1,5 +1,5 @@
 // Run an independent javascript-lean M1 checker on the exact bytes emitted by
-// tsc-rs. No implementation module is imported into this process.
+// tsc-rs. The optional typed check also reads the original TS in Lean.
 import assert from "node:assert/strict";
 import { isUtf8 } from "node:buffer";
 import { spawnSync } from "node:child_process";
@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkTyped } from "./typed-proof.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const tempRoot = resolve(tmpdir());
@@ -110,15 +111,18 @@ function checked(work, engine, mode, bundle, input) {
 
 // A receipt has one encoding. Reject duplicate keys and extra top-level
 // verdicts that could make other JSON readers display contradictory results.
-function receipt(origin, verification, replay) {
-  return JSON.stringify({ schema: "tsc-rs.javascript-lean/1", origin, verification, replay }, null, 2) + "\n";
+function receipt(origin, verification, replay, typed) {
+  const schema = typed === undefined ? "tsc-rs.javascript-lean/1" : "tsc-rs.javascript-lean.typed/1";
+  return JSON.stringify({ schema, origin, verification, replay, typed }, null, 2) + "\n";
 }
 
 function runCase(work, args) {
+  const requireTyped = args[0] === "--typed";
+  if (requireTyped) args.shift();
   const [action, source, contract, path] = args;
   const engine = process.env.JS_PROOF;
   assert(args.length === 4 && ["verify", "replay"].includes(action),
-    "usage: node javascript-lean.mjs verify|replay FILE.mts SPEC.json DIRECTORY");
+    "usage: node javascript-lean.mjs [--typed] verify|replay FILE.mts SPEC.json DIRECTORY");
   assert(engine && isAbsolute(engine), "set JS_PROOF to the absolute path of a trusted js-proof");
   const name = basename(source);
   assert(/^[A-Za-z0-9_$][A-Za-z0-9_$.-]*\.mts$/.test(name) && !name.endsWith(".d.mts"),
@@ -141,6 +145,7 @@ function runCase(work, args) {
   const bundle = join(fresh ? work : dest, "proof");
   const manifest = join(dest, "manifest.json");
   let previous;
+  let priorTyped;
   const stable = ({ mode, resources, ...evidence }) => evidence;
   if (fresh) {
     mkdirSync(dest, { mode: 0o700 });
@@ -148,7 +153,10 @@ function runCase(work, args) {
   } else {
     const raw = readFileSync(manifest, "utf8");
     const saved = JSON.parse(raw);
-    assert(raw === receipt(saved.origin, saved.verification, saved.replay), "invalid manifest encoding");
+    assert(raw === receipt(saved.origin, saved.verification, saved.replay, saved.typed),
+      "invalid manifest encoding");
+    assert.equal(Object.hasOwn(saved, "typed"), requireTyped, "different proof profile");
+    priorTyped = saved.typed;
     assert.deepEqual(saved.origin, origin, "source, contract, compiler or output changed");
     previous = saved.verification;
     assert.equal(previous.mode, "verify");
@@ -157,11 +165,15 @@ function runCase(work, args) {
   }
   const replay = checked(work, engine, "replay", bundle, input);
   assert.deepEqual(stable(replay), stable(previous), "replay disagrees with verification");
+  const typed = requireTyped
+    ? checkTyped(work, engine, replay, bundle, module, sourceBytes, emitted, spec)
+    : undefined;
+  if (!fresh) assert.deepEqual(typed, priorTyped, "typed proof changed");
   if (fresh) {
     cpSync(bundle, join(dest, "proof"), { recursive: true, force: false, errorOnExist: true });
-    writeFileSync(manifest, receipt(origin, previous, replay), { flag: "wx" });
+    writeFileSync(manifest, receipt(origin, previous, replay, typed), { flag: "wx" });
   }
-  return { ...replay, origin };
+  return { ...replay, origin, typed };
 }
 
 function main() {
