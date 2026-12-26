@@ -28,6 +28,7 @@ pub(super) fn check(
             "follows",
             "inputs",
             "receiver",
+            "index",
             "unchanged",
             "results",
         ] {

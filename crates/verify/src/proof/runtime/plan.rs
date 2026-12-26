@@ -47,6 +47,12 @@ const INTRINSIC: [&str; 32] = [
     "sequence",
 ];
 
+// Keep a forbidden operation even if a later read may be discharged by
+// the typed text proof. The strict proof still rejects both kinds of read.
+pub(super) fn text_read(op: &str) -> bool {
+    matches!(op, "length" | "textIndex")
+}
+
 pub(in crate::proof) struct Reader<'a> {
     tokens: Split<'a, char>,
     ambient: Option<&'static str>,
@@ -265,9 +271,7 @@ impl<'a> Reader<'a> {
                 if !valid {
                     return Err("invalid JavaScript intrinsic arity".into());
                 }
-                if op != "sequence" && (self.ambient.is_none() || self.ambient == Some("length")) {
-                    // A length read cannot hide another intrinsic from
-                    // the more permissive typed string check.
+                if op != "sequence" && self.ambient.is_none_or(text_read) {
                     self.ambient = Some(op);
                 }
                 self.out.push_str("(.prim .");
@@ -322,6 +326,13 @@ mod tests {
     fn isolation_includes_nested_and_discarded_arguments() -> Result<()> {
         let prefix = "0 0 1 1 102 0 7 31 2 ";
         assert_eq!(procedure(&format!("{prefix}0 1 0 0"))?.1, None);
+        for (suffix, op) in [
+            ("7 30 2 0 7 0 0 1 0 1", "textIndex"),
+            ("7 30 2 0 7 0 7 13 0 0 1", "number"),
+            ("7 13 0 7 30 2 0 7 0 0 1", "number"),
+        ] {
+            assert_eq!(procedure(&format!("{prefix}{suffix}"))?.1, Some(op));
+        }
         assert_eq!(
             procedure(&format!("{prefix}7 15 1 0 7 0 0 0"))?.1,
             Some("length")

@@ -33,6 +33,8 @@ pub(super) const CONTRACTS: &[(&str, usize, Expected)] = &[
     ("runtime/pure", 3, Specifications(0, 0)),
     ("pureText/length", 1, Specifications(1, 0)),
     ("pureText/guarded", 1, Specifications(0, 0)),
+    ("pureText/first", 1, Specifications(0, 0)),
+    ("pureText/guardedIndex", 1, Specifications(0, 0)),
     ("pureText/fault", 1, Violations(1)),
     ("runtime/recursionFault", 3, Violations(2)),
     ("runtime/pureFault", 2, Violations(1)),
@@ -264,6 +266,11 @@ pub(super) fn type_instances(name: &str) -> Option<&'static [usize]> {
         "types/mappedFault" => Some(&[1, 1, 1, 4]),
         "types/objectInference" => Some(&[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 16]),
         "types/objectInferenceFault" => Some(&[1, 1, 1, 4]),
+        "types/remap" => Some(&[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 4]),
+        "types/remapFault" => Some(&[1, 1, 1, 4]),
+        "types/utilities" => Some(&[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 8, 32]),
+        "types/utilitiesFault" => Some(&[1, 1, 1, 1, 8]),
+        "types/utilitiesShadow" => Some(&[1, 1, 1, 1]),
         "types/conditional" => Some(&[1, 1, 1, 1, 1, 1, 1, 32]),
         "types/conditionalFault" => Some(&[1, 1, 4, 1]),
         _ => None,
@@ -291,7 +298,11 @@ pub(super) fn pure(name: &str) -> bool {
 pub(super) fn pure_text(name: &str) -> bool {
     matches!(
         name,
-        "pureText/length" | "pureText/guarded" | "pureText/fault"
+        "pureText/length"
+            | "pureText/guarded"
+            | "pureText/fault"
+            | "pureText/first"
+            | "pureText/guardedIndex"
     )
 }
 
@@ -435,11 +446,16 @@ pub(super) const EXECUTABLE: &[(&str, &str, usize, usize)] = &[
     ("commonjs", "NamespaceAssignmentCases", 682, 0),
     ("commonjs-project", "NamespaceProjectCases", 131, 0),
     ("umd", "UmdCases", 835, 0),
+    ("import-types", "ImportTypeCases", 1086, 0),
+    ("namespace-project", "NamespaceExportCases", 327, 0),
     ("assertions", "AssertionCases", 1107, 0),
-    ("type-level", "TypeLevelCases", 2012, 22),
+    ("type-level", "TypeLevelCases", 2795, 48),
     ("variance", "VarianceCases", 105, 0),
     ("pure-text", "PureTextCases", 96, 0),
+    ("pure-index", "PureIndexCases", 444, 0),
     ("generic-pairs", "GenericPairCases", 8588, 0),
+    ("generic-modules", "GenericModuleCases", 5946, 0),
+    ("generic-calls", "GenericCallCases", 1542, 0),
     ("generic-functions", "GenericFunctionCases", 1499, 0),
     ("overloads", "OverloadCases", 2514, 0),
     ("with", "WithCases", 384, 0),

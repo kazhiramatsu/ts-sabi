@@ -219,16 +219,21 @@ fn typed_text_requires_emission_and_is_separate_from_strict_isolation() -> Resul
 
 #[test]
 #[ignore = "requires Lean and the release tsc-rs CLI"]
-fn a_length_property_needs_a_primitive_string_on_all_typed_paths() -> Result<()> {
+fn string_reads_require_a_safe_receiver_and_an_own_property_on_every_typed_path() -> Result<()> {
     use javascript::Runtime::{Pure, PureText};
     let temp = tempfile::tempdir()?;
     let cert = temp.path().join("failed.lean");
     let js = temp.path().join("failed.mjs");
     for (name, runtime) in [
         ("pureText/length", Pure),
+        ("pureText/first", Pure),
+        ("pureText/guardedIndex", Pure),
+        ("pureText/optionalIndex", PureText),
+        ("pureText/unguardedIndex", PureText),
+        ("pureText/weakIndex", PureText),
         ("pureText/unsafeGuard", PureText),
         ("pureText/unsupportedGetter", PureText),
-        ("quoted", PureText),
+        ("pureText/unguardedContract", PureText),
         ("unique", PureText),
     ] {
         let request = Request {
@@ -245,5 +250,36 @@ fn a_length_property_needs_a_primitive_string_on_all_typed_paths() -> Result<()>
         assert!(result.is_err(), "{name} should be unsupported");
         assert!(!cert.exists() && !js.exists());
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Lean and the release tsc-rs CLI"]
+fn guarded_surrogate_reads_in_a_contract_have_own_property_proofs() -> Result<()> {
+    // The postcondition only reaches the two indices after comparing r to 😀.
+    let tmp = tempfile::tempdir()?;
+    let cert = tmp.path().join("Quoted.lean");
+    let js = tmp.path().join("quoted.mjs");
+    let status = verify_module(
+        &ROOT.join("proofs/quoted.ts"),
+        Some(&cert),
+        None,
+        Mode::Source,
+        Request {
+            target: Target::Save(&js),
+            runtime: javascript::Runtime::PureText,
+        },
+    )?;
+    assert_eq!(status, ExitCode::SUCCESS);
+    let text = fs::read_to_string(cert)?;
+    for name in [
+        "text_index",
+        "text_inputs",
+        "text_unchanged",
+        "text_results",
+    ] {
+        assert!(text.contains(&format!("#print axioms {name}\n")), "{name}");
+    }
+    assert!(js.is_file());
     Ok(())
 }

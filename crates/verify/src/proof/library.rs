@@ -303,6 +303,8 @@ mod tests {
         for root in [
             "GenericFunctionRead",
             "GenericPairRead",
+            "GenericModuleRead",
+            "GenericCallTrace",
             "VarianceProgram",
             "TypeLevel",
         ] {
@@ -315,8 +317,18 @@ mod tests {
                 "{root} loads a runtime"
             );
         }
-        let execution = closure(readers(), ["GenericFunctionMachine".to_owned()].into())?;
-        assert!(execution.contains(&"EcmaPurity") && execution.contains(&"EcmaEvaluate"));
+        for root in [
+            "GenericFunctionMachine",
+            "GenericPairMachine",
+            "GenericModuleMachine",
+            "GenericCallTraceMachine",
+        ] {
+            let execution = closure(readers(), [root.to_owned()].into())?;
+            assert!(
+                execution.contains(&"EcmaPurity") && execution.contains(&"EcmaEvaluate"),
+                "{root} missing the runtime"
+            );
+        }
         Ok(())
     }
 

@@ -49,7 +49,10 @@ const ORDINARY: Rules = Rules {
     scope: "ECMA",
     red: "ECMA.Eval.red",
     prefix: "runtime",
-    extra: "",
+    extra: ", ECMA.Eval.Symbolic.enter, ECMA.Eval.Symbolic.lit, ECMA.Eval.Symbolic.get,
+        ECMA.Eval.Symbolic.una, ECMA.Eval.Symbolic.bin, ECMA.Eval.Symbolic.cond,
+        ECMA.Eval.Symbolic.bind, ECMA.Eval.Symbolic.prim, ECMA.Eval.Symbolic.call,
+        ECMA.Eval.Symbolic.nil, ECMA.Eval.Symbolic.cons",
 };
 
 pub(super) struct Plan {
@@ -76,7 +79,7 @@ impl Plan {
             }
             let (function, exposure) = plan::procedure(raw)?;
             if let Some(op) = exposure {
-                if ambient.is_none() || matches!(ambient, Some((_, "length"))) {
+                if ambient.is_none_or(|(_, previous)| plan::text_read(previous)) {
                     ambient = Some((functions.len(), op));
                 }
             }
@@ -96,7 +99,7 @@ impl Plan {
     pub(super) fn check_isolation(&self, typed_text: bool) -> Result<()> {
         if let Some((index, op)) = self.ambient {
             if typed_text {
-                if op == "length" {
+                if plan::text_read(op) {
                     return Ok(());
                 }
                 return Err(format!(
@@ -373,7 +376,7 @@ end"
             format!("\n  intro{intro}")
         };
         let wrap = wrap(result)?;
-        if union || (indexed && key.is_some()) {
+        if union || (indexed && (key.is_some() || proc.contains(".length "))) {
             facts.push_str(", -JSNum.lt, ECMA.Eval.Symbolic.lt_zero_ord");
         }
         if chain_index {
@@ -433,8 +436,6 @@ fn union_text_cases(cases: &mut String, j: usize, proc: &str, number: Option<usi
     if proc.contains(".textIndex") {
         if let Some(k) = number {
             write!(cases, "; cases hit{j} : x{k}.inBounds s{j}.length")?;
-        } else {
-            write!(cases, "; cases s{j}")?;
         }
     } else if let Some(k) = number.filter(|_| proc.contains(".textAt")) {
         write!(cases, "; cases atKey{j} : Offset.at? s{j} x{k}.offset")?;
@@ -464,10 +465,6 @@ fn wrap(sort: Sort) -> Result<&'static str> {
 
 const SIMPLIFY: &str = "ECMA.Eval.Symbolic.two_units_fit,
         ECMA.Eval.Symbolic.zero_ordinal, ECMA.Eval.Symbolic.zero_before, ECMA.Eval.Symbolic.zero_isInteger,
-        ECMA.Eval.Symbolic.enter, ECMA.Eval.Symbolic.lit, ECMA.Eval.Symbolic.get,
-        ECMA.Eval.Symbolic.una, ECMA.Eval.Symbolic.bin, ECMA.Eval.Symbolic.cond,
-        ECMA.Eval.Symbolic.bind, ECMA.Eval.Symbolic.prim, ECMA.Eval.Symbolic.call,
-        ECMA.Eval.Symbolic.nil, ECMA.Eval.Symbolic.cons,
         ECMA.Eval.right, ECMA.Eval.seq,
         ECMA.short, ECMA.truthy_eq, ECMA.binary, ECMA.unary, ECMA.bigOp, ECMA.strict, Bool.beq_eq_decide_eq, Bool.eq_not, Bool.not_eq,
         ECMA.Proc.enter, ECMA.parameters, ECMA.Env.push, List.lookup, ECMA.resolve, ECMA.findProc,

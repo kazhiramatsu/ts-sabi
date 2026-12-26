@@ -72,6 +72,8 @@ target/debug/ts-verify --project --pure proofs/project/main.ts
 target/debug/ts-verify --pure proofs/recursion.ts
 target/debug/ts-verify --pure-text proofs/pureText/length.ts
 target/debug/ts-verify --pure-text proofs/pureText/guarded.ts
+target/debug/ts-verify --pure-text proofs/pureText/first.ts
+target/debug/ts-verify --pure-text proofs/pureText/guardedIndex.ts
 target/debug/ts-verify --harness --pure --jobs 1 --json
 ```
 
@@ -79,7 +81,7 @@ target/debug/ts-verify --harness --pure --jobs 1 --json
 
 [再帰で和を求める例](recursion.ts) は `bigint` の引数 1 個について帰納法で証明します。`n <= 0n` で終了し、再帰呼び出しには `n - 1n` を渡します。各入力に十分なスタックがあると仮定します。
 
-再帰を使わず文字列の `.length` を読む場合は `--pure-text` を使います。外部状態からの独立性を保証する範囲は、TS の宣言型に属する全入力です。[guarded.ts](pureText/guarded.ts) では短絡評価により `null` のときに読み取りを避けます。`--pure-text proofs/pureText/fault.ts` では「長さは必ず正」という仕様に対する反例として空文字列が見つかり、終了コードは 1 です。[純粋性の範囲](Operations.ja.md#外部状態からの独立性) を確認してください。
+再帰を使わず文字列の `.length` や範囲内の添字を読む場合は `--pure-text` を使います。外部状態からの独立性を保証する範囲は、TS の宣言型に属する全入力です。[guarded.ts](pureText/guarded.ts) では短絡評価により `null` のときに読み取りを避けます。[first.ts](pureText/first.ts) は空文字列で `text[0]` を避け、[guardedIndex.ts](pureText/guardedIndex.ts) は `typeof` と長さを確認してから先頭の UTF-16 コード単位を読みます。`--pure-text proofs/pureText/fault.ts` では「長さは必ず正」という仕様に対する反例として空文字列が見つかり、終了コードは 1 です。[純粋性の範囲](Operations.ja.md#外部状態からの独立性) を確認してください。
 
 ## テンプレート文字列と TSX を試す
 

@@ -3,6 +3,217 @@ import TypeLevelSemantics
 
 namespace Source.TypeLevel
 
+/- Closed, strict, unaugmented ES library. The model assumes the
+   meanings of the selected lib.es5.d.ts aliases in TypeScript 7.1.
+   Their names are reserved only when the source declares no same-named
+   alias. Helpers in the library retain their original lexical scope.
+   The differential suite also checks the compiler's actual aliases.
+   Those finite checks are outside the Lean proof. -/
+namespace Utility
+
+def kept (includeMatches : Bool) (dst : Ty) (part : Part) :=
+  assignable [part] dst == includeMatches
+
+def select (includeMatches : Bool) (src dst : Ty) : Option Ty := do
+  _root_.guard (src.all fun p => comparable [p] dst)
+  return normalize (src.filter (kept includeMatches dst))
+
+theorem kept_iff {take : Bool} {dst : Ty} {part : Part} :
+    kept take dst part = true ↔ (Admits dst part ↔ take = true) := by
+  have hit : assignable [part] dst = true ↔ Admits dst part := by
+    simp [assignable,covered,Admits]
+  rw [← hit]
+  cases take <;> cases eq : assignable [part] dst <;> simp [kept,eq]
+
+theorem selection_exact {src dst out : Ty} {take : Bool} {q : Part}
+    (ok : select take src dst = some out) :
+    Admits out q ↔ ∃ p ∈ src, (Admits dst p ↔ take = true) ∧ q.fits p = true := by
+  obtain ⟨_,_,eq⟩ := Option.bind_eq_some_iff.mp ok
+  cases eq
+  rw [normalize_exact _ q]
+  simp [Admits,List.mem_filter,and_assoc,kept_iff]
+
+theorem partition {src dst yes no : Ty}
+    (extract : select true src dst = some yes)
+    (exclude : select false src dst = some no) :
+    Equivalent (unite [yes,no]) src := by
+  intro q
+  rw [unite_iff]
+  constructor
+  · rintro ⟨t,mem,fit⟩
+    rcases List.mem_cons.mp mem with rfl | last
+    · obtain ⟨p,listed,_,valid⟩ := (selection_exact extract).mp fit
+      exact ⟨p,listed,valid⟩
+    · obtain rfl := List.mem_singleton.mp last
+      obtain ⟨p,listed,_,valid⟩ := (selection_exact exclude).mp fit
+      exact ⟨p,listed,valid⟩
+  · rintro ⟨p,listed,fit⟩
+    by_cases ok : Admits dst p
+    · exact ⟨yes,by simp,(selection_exact extract).mpr ⟨p,listed,by simp [ok],fit⟩⟩
+    · exact ⟨no,by simp,(selection_exact exclude).mpr ⟨p,listed,by simp [ok],fit⟩⟩
+
+-- NonNullable<T> is T & {}. In particular unknown becomes {}, and
+-- individual scalar, tuple, array and record alternatives stay intact.
+def nonNullPart : Part → Option Part
+  | .scalar .null | .scalar .undef => none
+  | .scalar .unknown => some (.record [])
+  | part => some part
+
+def nonNullable (src : Ty) := normalize (src.filterMap nonNullPart)
+
+theorem nonNullable_exact {src : Ty} {q : Part} :
+    Admits (nonNullable src) q ↔ ∃ p ∈ src, ∃ t, nonNullPart p = some t ∧ q.fits t = true := by
+  rw [nonNullable,normalize_exact _ q]
+  constructor
+  · rintro ⟨t,listed,fit⟩
+    obtain ⟨p,inside,hit⟩ := List.mem_filterMap.mp listed
+    exact ⟨p,inside,t,hit,fit⟩
+  · rintro ⟨p,inside,t,hit,fit⟩
+    exact ⟨t,List.mem_filterMap.mpr ⟨p,inside,hit⟩,fit⟩
+
+theorem nonNullable_unknown : nonNullable [.scalar .unknown] = [.record []] := rfl
+theorem nonNullable_absent : nonNullable [.scalar .null,.scalar .undef] = [] := rfl
+
+def record (keys value : Ty) : Option Ty := do
+  let names ← keys.mapM asKey
+  let vals ← slot value
+  return [.record (names.eraseDups.map fun key => ⟨key,false,false,vals⟩)]
+
+theorem record_exact {keys value out : Ty} (ok : record keys value = some out) :
+    ∃ fields values, out = [.record fields] ∧ slot value = some values ∧
+      ∀ p, p ∈ fields ↔ .scalar (.str p.key) ∈ keys ∧
+        p.readonly = false ∧ p.optional = false ∧ p.values = values := by
+  obtain ⟨names,read,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨values,valid,eq⟩ := Option.bind_eq_some_iff.mp ok
+  cases eq
+  refine ⟨_,values,rfl,valid,?_⟩
+  intro p
+  cases p
+  simp [key_origin read]
+  grind
+
+def source := letters "$Source"
+def keyName := letters "$Key"
+
+def copy (rules : Mapping.Rules) : Mapping.Mapper :=
+  ⟨rules,keyName,.access (.param source) (.param keyName)⟩
+
+def rewrite (rules : Mapping.Rules) (src : Ty) : Option Ty :=
+  (copy rules).homomorphic [] source src
+
+theorem rewrite_exact {src out : Ty} {rules : Mapping.Rules} (ok : rewrite rules src = some out)
+    (q : Part) :
+    Admits out q ↔ ∃ fields, .record fields ∈ src ∧ ∃ mapped,
+      (copy rules).members [(source,[.record fields])] (fields.map Mapping.label) = some mapped ∧
+        q.fits (.record mapped) = true := Mapping.Mapper.distributes ok q
+
+def selectNames (pick : Bool) (rows : List Fields) (names : List Text) :=
+  (commonKeys rows).filter fun key => names.contains key == pick
+
+def project (pick : Bool) (src keys : Ty) : Option Ty := do
+  let rows ← src.mapM asFields
+  _root_.guard (!rows.isEmpty)
+  let names ← keys.mapM asKey
+  _root_.guard (!pick || names.all (commonKeys rows).contains)
+  let labels ← (selectNames pick rows names).mapM (Mapping.shared rows)
+  return [.record (← (copy ⟨.keep,.keep⟩).members [(source,src)] labels)]
+
+theorem project_keys {pick : Bool} {src keys out : Ty}
+    (ok : project pick src keys = some out) :
+    ∃ fields, out = [.record fields] ∧
+      ∀ k, k ∈ fieldNames fields ↔
+        (∀ row, .record row ∈ src → ∃ p ∈ row, p.key = k) ∧
+        (.scalar (.str k) ∈ keys ↔ pick = true) := by
+  obtain ⟨rows,records,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨_,gate,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨names,read,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨_,_,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨labels,shared,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨fields,members,eq⟩ := Option.bind_eq_some_iff.mp ok
+  cases eq
+  have nonempty : rows ≠ [] := by simpa [_root_.guard,failure] using gate
+  obtain ⟨row,inside⟩ := List.exists_mem_of_ne_nil rows nonempty
+  have labelsEq : labels.map Mapping.Label.key = selectNames pick rows names := by
+    simpa using mapped_eq shared id Mapping.Label.key
+      (fun _ _ present => (Mapping.shared_all present inside).1)
+  refine ⟨fields,rfl,?_⟩
+  intro k
+  rw [Mapping.Mapper.keys members,labelsEq,selectNames,List.mem_filter,commonKeys_iff nonempty]
+  cases pick <;> simp [fields_origin records,key_origin read]
+
+inductive Op where
+  | partialObject | requiredObject | readonlyObject | pick | omit | recordOf
+  | exclude | extract | nonnullable
+  deriving DecidableEq, Repr
+
+def Op.name : Op → Name
+  | .partialObject => letters "Partial"
+  | .requiredObject => letters "Required"
+  | .readonlyObject => letters "Readonly"
+  | .pick => letters "Pick"
+  | .omit => letters "Omit"
+  | .recordOf => letters "Record"
+  | .exclude => letters "Exclude"
+  | .extract => letters "Extract"
+  | .nonnullable => letters "NonNullable"
+
+def Op.unary : Op → Bool
+  | .partialObject | .requiredObject | .readonlyObject | .nonnullable => true
+  | _ => false
+
+def Op.run : Op → Ty → Ty → Option Ty
+  | .partialObject, t, _ => rewrite ⟨.keep,.add⟩ t
+  | .requiredObject, t, _ => rewrite ⟨.keep,.remove⟩ t
+  | .readonlyObject, t, _ => rewrite ⟨.add,.keep⟩ t
+  | .pick, t, k => project true t k
+  | .omit, t, k => project false t k
+  | .recordOf, k, t => record k t
+  | .exclude, t, u => select false t u
+  | .extract, t, u => select true t u
+  | .nonnullable, t, _ => some (nonNullable t)
+
+def Op.definition (op : Op) : Definition :=
+  let params := if op.unary then [Parameter.mk source none]
+    else [Parameter.mk source none,Parameter.mk keyName none]
+  let body : Code := {eval := fun env => do
+    let t ← env.lookup source
+    let u ← if op.unary then some [] else env.lookup keyName
+    op.run t u}
+  ⟨op.name,params,body⟩
+
+theorem Op.definition_unary {op : Op} (arity : op.unary = true) (t : Ty) :
+    op.definition.apply [t] = op.run t [] := by
+  cases op <;> first | rfl | contradiction
+
+theorem Op.definition_binary {op : Op} (arity : op.unary = false) (t k : Ty) :
+    op.definition.apply [t,k] = op.run t k := by
+  cases op <;> first | rfl | contradiction
+
+def library : Table :=
+  ([.partialObject,.requiredObject,.readonlyObject,.pick,.omit,.recordOf,
+    .exclude,.extract,.nonnullable] : List Op).map Op.definition
+
+def available (declared : List Name) : Table :=
+  library.filter fun d => !declared.contains d.name
+
+theorem available_iff {d : Definition} {declared : List Name} :
+    d ∈ available declared ↔ d ∈ library ∧ d.name ∉ declared := by
+  simp [available]
+
+theorem shadowed {x : Name} {declared : List Name} (localName : x ∈ declared) :
+    (available declared).find? (fun d => d.name == x) = none := by
+  apply List.find?_eq_none.mpr
+  intro d mem
+  have ne : d.name ≠ x := fun eq => (available_iff.mp mem).2 (eq ▸ localName)
+  simp [ne]
+
+end Utility
+
+end Source.TypeLevel
+
+
+namespace Source.TypeLevel
+
 /- Type literals share the ordinary token scanner and UTF-16 escape
    decoder. A private token above the Unicode range keeps template
    substitutions separate from ordinary quoted types and parentheses.
@@ -246,7 +457,7 @@ def memberChunks (ts : Items) : Option (List Items) := do
 
 def objectType (sub : Items → Option Code) (ts : Items) : Option Code := do
   let props ← (← memberChunks ts).mapM (property sub)
-  _root_.guard (!props.isEmpty && decide (props.map PropertyExpr.key).Nodup)
+  _root_.guard ((ts.isEmpty || !props.isEmpty) && decide (props.map PropertyExpr.key).Nodup)
   return .record props
 
 def simpleSlot : Items → Option Slot
@@ -309,6 +520,55 @@ def closedUnder (locals : List Name) : Nat → Items → Bool
     | .group _ inside => closedUnder locals fuel inside
     | _ => true
 
+-- TypeScript can remove undefined before instantiating a type parameter.
+-- A later substitution may introduce undefined again. Operations that
+-- demand this timing are outside a substitution-first interpreter. Track
+-- declarations containing '-?' and reject calls on open arguments.
+def removesOptional : Nat → Items → Bool
+  | 0,_ => true
+  | fuel+1,items =>
+    (items.zip (items.drop 1)).any (fun (a,b) => a.atCode 45 && b.atCode 63) ||
+      items.any (fun item => match item with
+        | .group _ inner => removesOptional fuel inner
+        | _ => false)
+
+def supportedCall (sensitive locals : List Name) (name : Name) (args : Items) : Bool :=
+  !sensitive.contains name || closedUnder locals 64 args
+
+theorem sensitive_call_closed {sensitive locals : List Name} {name : Name} {args : Items}
+    (tracked : name ∈ sensitive) (ok : supportedCall sensitive locals name args = true) :
+    closedUnder locals 64 args = true := by
+  simpa [supportedCall,tracked] using ok
+
+-- Permit the direct generic definition of Required<T> (including
+-- readonly changes). Its callers must provide closed arguments.
+def directRemoval (params : List Parameter) (rhs : Items) : Bool :=
+  match params,rhs with
+  | [p],[.group 123 members] =>
+    let (_,core) := change (Item.named "readonly") members
+    match core with
+    | .group 91 [.word k,.word op,.word keys,.word src] ::
+        .punct 45 :: .punct 63 :: .punct 58 :: body =>
+      let value := if body.getLast?.any (Item.atCode 59) then body.dropLast else body
+      match value with
+      | [.word obj,.group 91 [.word key]] =>
+        op == letters "in" && keys == letters "keyof" &&
+          p.name == src && obj == src && key == k && k != src
+      | _ => false
+    | _ => false
+  | _,_ => false
+
+def supportedRemoval (params : List Parameter) (rhs : Items) :=
+  !removesOptional 64 rhs || closedUnder (params.map Parameter.name) 64 rhs ||
+    directRemoval params rhs
+
+theorem open_removal_direct {params : List Parameter} {rhs : Items}
+    (strip : removesOptional 64 rhs = true)
+    (dependent : closedUnder (params.map Parameter.name) 64 rhs = false)
+    (ok : supportedRemoval params rhs = true) :
+    directRemoval params rhs = true := by
+  simpa [supportedRemoval,strip,dependent] using ok
+
 def literalKey : Items → Option Text
   | [.quoted raw] => decode raw
   | _ => none
@@ -323,6 +583,8 @@ def mapDomain (locals : List Name) (sub : Items → Option Code) (binder : Name)
         return .parameter name
       _root_.guard (closedUnder (binder :: locals) 64 input)
       return .closed source
+  if let [.word name] := ts then
+    if name == letters "never" then return .literals []
   return .literals (← (← parts 124 ts).mapM literalKey)
 
 def mapped (locals : List Name) (parse : List Name → Items → Option Code) (ts : Items) :
@@ -331,13 +593,24 @@ def mapped (locals : List Name) (parse : List Name → Items → Option Code) (t
   let .group 91 (.word binder :: .word op :: keys) :: tail := rest | none
   _root_.guard (identifier binder && op == letters "in" && !locals.contains binder)
   let (optional,after) := change (Item.atCode 63) tail
+  if optional == .remove then
+    -- A surrounding infer or mapped key is a local binding even when
+    -- the enclosing alias has no explicit type parameters.
+    _root_.guard (closedUnder locals 64 ts ||
+      directRemoval (locals.map fun x => ⟨x,none⟩) [.group 123 ts])
   let .punct 58 :: body := after | none
   let value := if body.getLast?.any (Item.atCode 59) then body.dropLast else body
-  let domain ← mapDomain locals (parse locals) binder keys
-  let code ← parse (binder :: locals) value
-  return (Mapping.Mapper.mk ⟨readonly,optional⟩ binder code).code domain
+  let (fromKeys,rename) := match cut (Item.named "as") 0 0 [] keys with
+    | some (items,name) => (items,some name)
+    | none => (keys,none)
+  let domain ← mapDomain locals (parse locals) binder fromKeys
+  let nested := parse (binder :: locals)
+  let m := Mapping.Mapper.mk ⟨readonly,optional⟩ binder (← nested value)
+  match rename with
+  | none => return m.code domain
+  | some name => return (Mapping.Remapper.mk m (← nested name)).builder.code domain
 
-def ordinary (table : Table) (locals : List Name) (sub : Items → Option Code)
+def ordinary (table : Table) (sensitive locals : List Name) (sub : Items → Option Code)
     (ts : Items) : Option Code := do
   if let .word op :: tail := ts then
     if op == letters "keyof" then return .keys (← sub tail)
@@ -360,6 +633,9 @@ def ordinary (table : Table) (locals : List Name) (sub : Items → Option Code)
   | [.group 40 inner] => sub inner
   | [.quoted raw] => return .constant [.scalar (.str (← decode raw))]
   | [.punct 45,.word w] => numeric true w
+  | [.word k,.punct 38,.word primitiveName] => do
+    _root_.guard (locals.contains k && primitiveName == letters "string")
+    return .intersectString (.param k)
   | [.word w] =>
     if numberHead w then return ← numeric false w
     if let some t := primitive w then return .constant t
@@ -368,13 +644,14 @@ def ordinary (table : Table) (locals : List Name) (sub : Items → Option Code)
     let inner ← angles args
     if w == letters "Array" || w == letters "ReadonlyArray" then
       return .array (w == letters "ReadonlyArray") (← sub inner)
+    _root_.guard (supportedCall sensitive locals w inner)
     reference table locals w (← (← parts 44 inner).mapM sub)
   | _ => none
 
-def expression (table : Table) : Nat → List Name → Items → Option Code
+def expression (table : Table) (sensitive : List Name) : Nat → List Name → Items → Option Code
   | 0,_,_ => none
   | fuel+1,locals,ts => do
-    let sub := expression table fuel locals
+    let sub := expression table sensitive fuel locals
     if let some (input,rest) := cut (Item.named "extends") 0 0 [] ts then
       let (pat,branches) ← cut (Item.atCode 63) 0 0 [] rest
       let (left,right) ← cut (Item.atCode 58) 0 0 [] branches
@@ -389,14 +666,14 @@ def expression (table : Table) : Nat → List Name → Items → Option Code
       let test ← match inference target with
         | some p => some p
         | none => Pattern.ordinary <$> sub target
-      let yes ← expression table fuel (test.binders ++ locals) left
+      let yes ← expression table sensitive fuel (test.binders ++ locals) left
       let no ← sub right
       return .conditional blocked x test yes no
     let ps ← parts 124 ts
     if ps.length > 1 then return .union (← ps.mapM sub)
     if let [.group 123 fields] := ts then
-      if let some code := mapped locals (expression table fuel) fields then return code
-    ordinary table locals sub ts
+      if let some code := mapped locals (expression table sensitive fuel) fields then return code
+    ordinary table sensitive locals sub ts
 
 end Reader
 
@@ -435,13 +712,13 @@ def obligation (actual expected : Definition) : Option Job := do
     expected.params actual.params
   return ⟨actual.name,← domains ps,comparison actual expected⟩
 
-def parameter (table : Table) (limit : Nat) : Items → Option Parameter
+def parameter (table : Table) (sensitive : List Name) (limit : Nat) : Items → Option Parameter
   | [.word x] => do
     _root_.guard (identifier x)
     return ⟨x,none⟩
   | .word x :: .word word :: rhs => do
     _root_.guard (identifier x && word == letters "extends")
-    let constraint ← expression table limit [] rhs
+    let constraint ← expression table sensitive limit [] rhs
     return ⟨x,some (← constraint.eval [])⟩
   | _ => none
 
@@ -460,26 +737,36 @@ def parameterName : Items → Option Name
   | .word x :: _ => some x
   | _ => none
 
-def parameters (table : Table) (limit : Nat) (header : Items) : Option (List Parameter) := do
+def parameters (table : Table) (sensitive : List Name) (limit : Nat) (header : Items) : Option (List Parameter) := do
   if header.isEmpty then return []
   let ts ← angles header
   let params ← parts 44 ts
   let names ← params.mapM parameterName
   _root_.guard (decide names.Nodup)
-  params.mapM (parameter (visible table names) limit)
+  params.mapM (parameter (visible table names) sensitive limit)
+
+-- Alias declarations shadow the library throughout the module, including
+-- uses before the declaration. A forward reference stays unsupported.
+def aliasName (ts : Items) : Option Name := do
+  let first :: tail := ts | none
+  let .word keyword :: .word name :: _ := if first.named "export" then tail else ts | none
+  _root_.guard (keyword == letters "type" && identifier name)
+  return name
 
 structure State where
   seen : List Name := []
   helpers : Table := []
   pending : List Job := []
+  sensitive : List Name := []
 
 def statement (limit : Nat) (s : State) (ts : Items) : Option State := do
   let first :: tail := ts | none
   let .word keyword :: .word name :: rest := if first.named "export" then tail else ts | none
   _root_.guard (keyword == letters "type" && identifier name && !s.seen.contains name)
   let (header,rhs) ← cut (Item.atCode 61) 0 0 [] rest
-  let params ← parameters s.helpers limit header
-  let parse := expression s.helpers limit (params.map Parameter.name)
+  let params ← parameters s.helpers s.sensitive limit header
+  _root_.guard (supportedRemoval params rhs)
+  let parse := expression s.helpers s.sensitive limit (params.map Parameter.name)
   let sec := letters "_ensures"
   let seen := name :: s.seen
   let spec := name.drop (name.length - sec.length) == sec
@@ -492,17 +779,23 @@ def statement (limit : Nat) (s : State) (ts : Items) : Option State := do
   let d : Definition := ⟨name,params,← parse rhs⟩
   if spec then
     let base := name.take (name.length - sec.length)
+    _root_.guard (s.seen.contains base)
     let original ← s.helpers.find? fun helper => helper.name == base
     let job ← obligation original d
     return {s with seen,pending := job :: s.pending}
-  return {s with seen,helpers := d :: s.helpers}
+  let sensitive := if removesOptional 64 rhs then name :: s.sensitive else s.sensitive
+  return {s with seen,helpers := d :: s.helpers,sensitive}
 
 def declarations (tokens : List Token) : Option (List Job) := do
   -- Adjacent or separated closing angle brackets close type arguments.
   let ts ← group [] [] (tokens.filter fun token => token != .gap)
   let statements ← parts 59 ts
   let [] :: prior := statements.reverse | none
-  let state ← prior.reverse.foldlM (statement (min 64 (tokens.length+1))) {}
+  let names ← prior.reverse.mapM aliasName
+  let required := Utility.Op.requiredObject.name
+  let sensitive := if names.contains required then [] else [required]
+  let state ← prior.reverse.foldlM (statement (min 64 (tokens.length+1)))
+    {helpers := Utility.available names,sensitive}
   let jobs := state.pending.reverse
   _root_.guard (!jobs.isEmpty && decide (jobs.map Job.name).Nodup)
   return jobs

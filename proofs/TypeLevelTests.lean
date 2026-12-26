@@ -302,7 +302,7 @@ type check_never = [never[keyof never], never];") := decide_iff.mp (by decide +k
 example : rejects "type Item = { value: 1 };
 type check_shadow<Item extends 'x', K extends keyof Item> = [K, K];" = true := by decide +kernel
 example : rejects "type check_weak = [{id?: 1}, {name?: 1}];" = true := by decide +kernel
-example : rejects "type check_any = [{}, { id: string }];" = true := by decide +kernel
+example : rejects "type check_any = [unknown, {} | null | undefined];" = true := by decide +kernel
 example : rejects "type check_index = [{[x: string]: 1}, {id:1}];" = true := by decide +kernel
 example : rejects "type check_name = [{id:1; 'id':1}, {id:1}];" = true := by decide +kernel
 example : rejects "type check_missing = [({id:1}|{name:'x'})['id'], 1];" = true := by decide +kernel
@@ -391,9 +391,10 @@ example : rejects "type Copy<T> = { [P in keyof T]: T[P] };
 type check_scalar = [Copy<string>, string];" = true := by decide +kernel
 example : rejects "type Copy<T> = { [P in keyof T]: T[P] };
 type check_tuple = [Copy<[1]>, [1]];" = true := by decide +kernel
-example : rejects "type A = { a: 1 } | { b: 2 };
-type check_empty = [{ [P in keyof A]: P }, never];" = true := by decide +kernel
-example : rejects "type check_remap = [{ [P in 'x' as 'y']: P }, {y: 'x'}];" = true := by decide +kernel
+example : ProgramCorrect (letters "type A = { a: 1 } | { b: 2 };
+type check_empty = [{ [P in keyof A]: P }, {}];") := decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type check_remap = [{ [P in 'x' as 'y']: P }, {y: 'x'}];") :=
+  decide_iff.mp (by decide +kernel)
 
 -- A missing built-in member is not evidence for a false conditional.
 example : rejects "type check_proto = [{ id: 1 } extends { toString: unknown } ? true : false, false];" =
@@ -472,6 +473,187 @@ example : rejects "type check_dup = [{id:1} extends {id:infer U; id:infer V} ? U
     true := by decide +kernel
 example : rejects "type check_nested = [{id:1} extends {id:{key:infer V}} ? V : 0, 0];" =
     true := by decide +kernel
+
+private def remapTS := letters "type Details = { readonly id: 1; name: \"Alice\"; token?: false };
+type Public<T> = { [K in keyof T as K extends \"token\" ? never : K]: T[K] };
+type Prefix<T> = { [K in keyof T as `api_${K & string}`]: T[K] };
+type Clear<T> = { [K in keyof T as never]: T[K] };
+type Keys<T> = T extends unknown ? keyof T : never;
+type Choice = { a: 1 } | { b: 2 };
+
+export type check_public = [Public<Details>, { readonly id: 1; name: \"Alice\" }];
+export type check_prefix = [Prefix<Details>[\"api_token\"], false | undefined];
+export type check_keys = [Keys<Prefix<Choice>>, \"api_a\" | \"api_b\"];
+export type check_empty = [Clear<Details>, {}];
+export type check_never = [Prefix<never>, never];
+export type check_zero = [{ [K in never]: 1 }, {}];
+
+type Numbers = { a: 1; b: 2 };
+type Group<T> = { [K in keyof T as \"all\"]: T[K] };
+type OneOrMore = { [K in keyof Numbers as K | \"all\"]: Numbers[K] };
+type Together = { [K in keyof Numbers as \"all\"]: [K] extends [\"a\"] ? true : false };
+type Separate = { [K in keyof Numbers as \"all\"]: K extends \"a\" ? true : false };
+export type check_union = [Group<Numbers>, { all: 1 | 2 }];
+export type check_reused = [OneOrMore, { a: 1; b: 2; all: 1 | 2 }];
+export type check_together = [Together[\"all\"], false];
+export type check_separate = [Separate[\"all\"], boolean];
+
+type Mask<K extends \"a\" | \"b\"> = { [P in \"a\" | \"b\" as P extends K ? P : never]: P };
+export type Mask_ensures<K> =
+    [K] extends [never] ? {} :
+    [K] extends [\"a\"] ? { a: \"a\" } :
+    [K] extends [\"b\"] ? { b: \"b\" } :
+    { a: \"a\"; b: \"b\" };
+"
+
+private def remapFaultTS := letters "type Group<T> = { [K in keyof T as \"all\"]: [K] extends [\"a\"] ? true : false };
+type Source = { a: 1; b: 2 };
+export type check_collision = [Group<Source>[\"all\"], boolean];
+export type check_zero = [keyof { [K in keyof Source as never]: K }, never];
+export type check_filtered = [keyof { [K in keyof Source as K extends \"b\" ? never : K]: K }, \"a\" | \"b\"];
+
+type Show<K extends \"a\" | \"b\"> = keyof { [P in \"a\" | \"b\" as P extends K ? P : never]: P };
+export type Show_ensures<K> = K extends \"a\" ? K : never;
+"
+
+example : ProgramCorrect remapTS := decide_iff.mp (by decide +kernel)
+example : (read remapTS).map File.counts =
+    some [1,1,1,1,1,1,1,1,1,1,4] := by decide +kernel
+
+private def collision : Witness :=
+  ⟨letters "check_collision",[],letters "false",letters "false | true",true,letters "true"⟩
+private def filtered : Witness :=
+  ⟨letters "check_filtered",[],letters "\"a\"",letters "\"a\" | \"b\"",true,letters "\"b\""⟩
+private def wrongMask : Witness :=
+  ⟨letters "Show",[letters "\"b\""],letters "\"b\"",letters "never",false,letters "\"b\""⟩
+example : (read remapFaultTS).map File.verdicts =
+    some [some collision,none,some filtered,some wrongMask] := by decide +kernel
+
+example : rejects "type A = { readonly x: 1; y: 2 };
+type check_mix = [{[P in keyof A as 'all']: A[P]}, {all: 1 | 2}];" = true := by decide +kernel
+example : rejects "type A = { x?: 1; y: 2 };
+type check_mix = [{[P in keyof A as 'all']: A[P]}, {all?: 1 | 2}];" = true := by decide +kernel
+example : rejects "type check_mixed = [{ [P in 'a' as 1]: P }, never];" = true := by decide +kernel
+example : rejects "type check_open = [{ [P in 'a' as string]: P }, never];" = true := by decide +kernel
+example : rejects "type check_top = [{ [P in keyof never]: P }, {}];" = true := by decide +kernel
+example : rejects "type check_builtin = [1, {}];" = true := by decide +kernel
+example : ProgramCorrect (letters "type A = { readonly x?: 1; readonly y?: 2 };
+type check_merged = [{-readonly [P in keyof A as 'all']-?: A[P]}, {all: 1 | 2}];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type A = {a: 1; b: 2};
+type check_alias = [{ [P in keyof A as 'x' | 'y' | P]: P }, {a:'a'; b:'b'; x:'a'|'b'; y:'a'|'b'}];") :=
+  decide_iff.mp (by decide +kernel)
+
+private def utilitiesTS := letters "type Profile = { readonly id: 1; tag?: \"ok\" | undefined; active: boolean | undefined };
+type Choice = { kind: \"x\"; x: 1 } | { kind: \"y\"; y: 2 };
+type EachKey<T> = T extends unknown ? keyof T : never;
+type IsX<T> = T extends { kind: \"x\" } ? true : false;
+
+export type check_optional = [Partial<Profile>[\"id\"], 1 | undefined];
+export type check_restore = [Required<Profile>[\"tag\"], \"ok\"];
+export type check_explicit = [Required<Profile>[\"active\"], boolean | undefined];
+export type check_single = [IsX<Pick<Choice, \"kind\">>, false];
+export type check_common = [keyof Omit<Choice, \"absent\">, \"kind\"];
+export type check_distribute = [EachKey<Readonly<Choice>>, \"kind\" | \"x\" | \"y\"];
+export type check_extract = [Extract<Choice, { kind: \"x\" }>, { kind: \"x\"; x: 1 }];
+export type check_record = [Record<\"a\" | \"b\", 1 | 2>, { a: 1 | 2; b: 1 | 2 }];
+export type check_empty = [Record<never, unknown>, {}];
+export type check_unknown = [NonNullable<unknown>, {}];
+export type check_nullish = [NonNullable<null | undefined>, never];
+
+type Select<K extends keyof Profile> = Pick<Profile, K>;
+export type Select_ensures<K extends keyof Profile> = Omit<Profile, Exclude<keyof Profile, K>>;
+
+type Present<T> = NonNullable<T>;
+export type Present_ensures<T extends \"a\" | 2 | false | null | undefined> =
+    Exclude<T, null | undefined>;
+"
+
+private def utilitiesFaultTS := letters "type Choice = { kind: \"x\"; x: 1 } | { kind: \"y\"; y: 2 };
+type IsX<T> = T extends { kind: \"x\" } ? true : false;
+
+export type check_union = [IsX<Pick<Choice, \"kind\">>, boolean];
+export type check_restored = [Required<Partial<{ id: 1 | undefined }>>[\"id\"], 1 | undefined];
+export type check_absent = [NonNullable<null | undefined>, never];
+export type check_broad = [Exclude<string, \"x\">, never];
+
+type Present<T> = NonNullable<T>;
+export type Present_ensures<T extends \"a\" | null | undefined> = Exclude<T, null>;
+"
+
+private def utilitiesShadowTS := letters "type Pick<T, K> = K;
+type Exclude<T, U> = U;
+type Local<Required> = Required;
+type Input = { id: 1; other: 2 };
+
+export type check_pick = [Pick<Input, \"id\">, \"id\"];
+export type check_exclude = [Exclude<1 | 2, 2>, 2];
+export type check_bound = [Local<false>, false];
+export type check_library = [Omit<Input, \"other\">, { id: 1 }];
+"
+
+example : ProgramCorrect utilitiesTS := decide_iff.mp (by decide +kernel)
+example : (read utilitiesTS).map File.counts =
+    some [1,1,1,1,1,1,1,1,1,1,1,8,32] := by decide +kernel
+example : ProgramCorrect utilitiesShadowTS := decide_iff.mp (by decide +kernel)
+
+private def notDistributed : Witness :=
+  ⟨letters "check_union",[],letters "false",letters "false | true",true,letters "true"⟩
+private def notRestored : Witness :=
+  ⟨letters "check_restored",[],letters "1",letters "1 | undefined",true,letters "undefined"⟩
+private def notEliminated : Witness :=
+  ⟨letters "check_broad",[],letters "string",letters "never",false,letters "string"⟩
+private def stillUndefined : Witness :=
+  ⟨letters "Present",[letters "undefined"],letters "never",letters "undefined",true,letters "undefined"⟩
+example : (read utilitiesFaultTS).map File.verdicts =
+    some [some notDistributed,some notRestored,none,some notEliminated,some stillUndefined] :=
+  by decide +kernel
+
+example : rejects "type check_forward = [Partial<{id:1}>, 2]; type Partial<T> = 2;" = true :=
+  by decide +kernel
+example : rejects "type Partial_ensures<T extends never> = never;" = true := by decide +kernel
+example : rejects "type check_wide = [Record<string, 1>, {id: 1}];" = true := by decide +kernel
+example : rejects "type check_array = [Readonly<number[]>, readonly number[]];" = true :=
+  by decide +kernel
+example : rejects "type check_tuple = [Partial<[1,2]>, {}];" = true := by decide +kernel
+example : rejects "type check_unknown = [1, NonNullable<unknown>];" = true := by decide +kernel
+example : rejects "type check_top = [Pick<never, 'x'>, {x:never}];" = true := by decide +kernel
+example : rejects "type check_projection = [Pick<{id: 1}|{id?: 2}, 'id'>, {id?: 1|2}];" = true :=
+  by decide +kernel
+example : rejects "type check_filter = [Omit<{id: 1}|{readonly id: 2}, never>, {id: 1|2}];" = true :=
+  by decide +kernel
+
+-- Optionality can be removed before instantiation. If T is later
+-- instantiated by undefined, these projections can still be undefined.
+example : rejects "type Req<T> = { [P in keyof T]-?: T[P] };
+type G<T> = Req<{ x?: T }>[\"x\"];
+export type check_order = [G<undefined>, never];" = true := by decide +kernel
+example : rejects "type G<T> = Required<{ x?: T }>[\"x\"];
+export type check_order = [G<undefined>, never];" = true := by decide +kernel
+example : rejects "type A<U> = { x?: U };
+type R<X> = { +readonly [P in keyof X] - /*x*/ ? : X[P]; };
+type G<T> = R<A<T>>['x'];
+type check_order = [G<1 | undefined>, 1];" = true := by decide +kernel
+example : rejects "type A = {x?: 1}; type G<T> = { [P in keyof A]-?: T };
+type B<T> = G<T>['x']; type check_order = [B<undefined>, never];" = true := by decide +kernel
+example : rejects "type G<T> = Required<Partial<{x: T}>>['x'];
+type check_order = [G<1 | undefined>, 1];" = true := by decide +kernel
+example : rejects "type check_order = [undefined extends infer U ?
+    Required<{ x?: U }>['x'] : 0, never];" = true := by decide +kernel
+example : rejects "type A = {x?: 1};
+type check_order = [undefined extends infer U ? { [P in keyof A]-?: U }['x'] : 0, never];" =
+    true := by decide +kernel
+
+-- Fully instantiated arguments may still be indexed by a bound key.
+example : ProgramCorrect (letters "type R<T> = { [P in keyof T]-?: T[P] };
+type A<T> = { x?: T }; type B = { x?: 1 | undefined; y: 2 | undefined };
+type check_direct = [Required<A<undefined>>['x'], never];
+type check_alias = [R<A<1 | undefined>>['x'], 1];
+type check_read<K extends 'x' | 'y'> = [Required<B>[K], R<B>[K]];") :=
+  decide_iff.mp (by decide +kernel)
+example : ProgramCorrect (letters "type Required<T> = T;
+type A<T> = Required<{ x?: T }>['x']; type check_shadow = [A<undefined>, undefined];") :=
+  decide_iff.mp (by decide +kernel)
 
 end Tests
 

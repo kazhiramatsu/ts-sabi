@@ -1,5 +1,5 @@
 //! The string receiver check is local to the typed execution. Every
-//! reached length dispatch must be justified, including in a contract.
+//! reached length or index dispatch must be justified, including in a contract.
 use super::{Result, Rules};
 use std::fmt::Write;
 
@@ -7,7 +7,10 @@ pub(super) const TEXT: Rules = Rules {
     scope: "ECMA.Purity.Text",
     red: "ECMA.Purity.Text.red",
     prefix: "checked_text",
-    extra: ", ECMA.Purity.Text.eval, ECMA.Purity.Text.expr, ECMA.Purity.Text.args,
+    extra: ", ECMA.Purity.Text.Symbolic.enter, ECMA.Purity.Text.Symbolic.lit, ECMA.Purity.Text.Symbolic.get,
+        ECMA.Purity.Text.Symbolic.una, ECMA.Purity.Text.Symbolic.bin, ECMA.Purity.Text.Symbolic.cond,
+        ECMA.Purity.Text.Symbolic.bind, ECMA.Purity.Text.Symbolic.prim, ECMA.Purity.Text.Symbolic.call,
+        ECMA.Purity.Text.Symbolic.nil, ECMA.Purity.Text.Symbolic.cons,
         ECMA.Purity.Text.permitted, ECMA.Purity.Text.dispatch, ECMA.Purity.localOp",
 };
 
@@ -54,6 +57,12 @@ theorem text_inputs {{i j slot : Nat}} {{ps : List Source.Scalar.Kind}} {{k : So
     (path : ECMA.Scope.Visited jsProgram f vs (.args ρ (.prim .length) done [] k)) :
     ∃ units, done = [.str units] :=
   (ran.trace slot).receiver path
+theorem text_index {i : Nat} {f : ECMA.Proc} {vs done : List Value} {c : ECMA.Completion}
+    {ρ : ECMA.Env} {k : ECMA.Stack} (slot : jsProgram[i]? = some f)
+    (ran : ECMA.Purity.Text.Always jsProgram i vs c)
+    (path : ECMA.Scope.Visited jsProgram f vs (.args ρ (.prim .textIndex) done [] k)) :
+    ∃ key units j, done = [key,.str units] ∧ ECMA.Purity.Text.Index key j ∧ j < units.length :=
+  (ran.trace slot).indexed path
 theorem text_unchanged {i : Nat} {f : ECMA.Proc} {vs : List Value} {c : ECMA.Completion}
     (slot : jsProgram[i]? = some f) (ran : ECMA.Purity.Text.Always jsProgram i vs c)
     {σ : Type} (host : ECMA.Purity.Host σ) (w : σ) (fuel : Nat) :
@@ -68,6 +77,7 @@ end\n");
             "certified",
             "inputs",
             "receiver",
+            "index",
             "unchanged",
         ]
         .map(|t| format!("text_{t}")),

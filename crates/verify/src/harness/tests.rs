@@ -357,7 +357,15 @@ fn pure_selection_is_explicit_and_closed() -> Result<()> {
 #[test]
 fn source_only_cases_exclude_execution_proofs() -> Result<()> {
     let cases = options(&["--type-level"])?.select()?;
-    for id in ["generics/returnType", "types/template", "variance/broken"] {
+    for id in [
+        "generics/returnType",
+        "generics/pairType",
+        "generics/signedZero",
+        "types/template",
+        "types/remap",
+        "types/utilitiesShadow",
+        "variance/broken",
+    ] {
         assert!(cases.iter().any(|c| c.id == id));
     }
     assert!(cases
@@ -378,7 +386,13 @@ fn source_only_cases_exclude_execution_proofs() -> Result<()> {
 fn string_receiver_checks_require_a_distinct_proof() -> Result<()> {
     let typed = options(&["--pure-text"])?.select()?;
     let strict = options(&["--pure"])?.select()?;
-    assert!(typed.iter().any(|c| c.id == "pureText/guarded"));
+    for id in [
+        "pureText/guarded",
+        "pureText/first",
+        "pureText/guardedIndex",
+    ] {
+        assert!(typed.iter().any(|c| c.id == id));
+    }
     assert!(strict.iter().any(|c| c.id == "project/twiceSum"));
     assert!(typed.iter().all(|c| !strict.iter().any(|s| c.id == s.id)));
     for args in [

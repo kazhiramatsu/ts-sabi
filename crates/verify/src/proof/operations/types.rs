@@ -50,8 +50,49 @@ pub(super) fn aliases(a: &NodeArena, items: &[NodeId]) -> Result<Vec<String>> {
     Ok(names)
 }
 
-pub(super) fn generics(a: &NodeArena, items: &[NodeId], arity: usize) -> Result<Vec<String>> {
+// Only a complete argument-preserving return call selects the call
+// reader. A call in a branch, argument, initializer or test cannot be
+// overlooked just because another declaration has an ordinary return.
+fn delegation(a: &NodeArena, body: NodeId, param: &str) -> Option<&'static str> {
+    let [statement] = a.node_array(a.node(body).as_block()?.statements?).nodes else {
+        return None;
+    };
+    let mut result = a.node(*statement).as_return_statement()?.expression?;
+    while let Some(cast) = a.node(result).as_as_expression() {
+        result = cast.expression?;
+    }
+    let call = a.node(result).as_call_expression()?;
+    let name = program::ident(a, call.expression).ok()?;
+    let [arg] = a.node_array(call.arguments?).nodes else {
+        return None;
+    };
+    (call.question_dot_token.is_none()
+        && call.type_arguments.is_none()
+        && name != param
+        && program::ident(a, Some(*arg)).ok()? == param)
+        .then_some(name)
+}
+
+// Every declaration contributes to the selection, including later
+// declarations and both ends of a forward reference. Lean rechecks the
+// entire program, all bindings and the domains of the forwarded values.
+pub(super) fn generics(
+    file: &tsc_syntax::SourceFile,
+    source_only: bool,
+) -> Result<(Feature, Vec<String>)> {
+    let a = &file.arena;
+    let root = a
+        .node(file.root)
+        .as_source_file()
+        .ok_or("missing source file")?;
+    let items = a
+        .node_array(root.statements.ok_or("missing declarations")?)
+        .nodes;
     let mut names = Vec::with_capacity(items.len());
+    let mut unary = false;
+    let mut pair = false;
+    let mut delegates = std::collections::BTreeMap::new();
+    let mut declared = std::collections::BTreeSet::new();
     for &id in items {
         let f = a
             .node(id)
@@ -62,8 +103,7 @@ pub(super) fn generics(a: &NodeArena, items: &[NodeId], arity: usize) -> Result<
             |mods| matches!(a.node_array(mods).nodes, [id] if a.node(*id).kind == K::ExportKeyword),
         ) || f.asterisk_token.is_some()
             || f.r#type.is_none()
-            || f.body.is_none()
-            || names.iter().any(|n| n == name)
+            || !declared.insert(name)
         {
             return Err(format!(
                 "{name}: expected a distinct exported function with a result type"
@@ -76,10 +116,16 @@ pub(super) fn generics(a: &NodeArena, items: &[NodeId], arity: usize) -> Result<
         let params = a
             .node_array(f.parameters.ok_or("missing parameters")?)
             .nodes;
-        if types.len() != arity || params.len() != arity {
-            return Err(
-                format!("{name}: expected {arity} type parameters and {arity} arguments").into(),
-            );
+        let body = f.body.ok_or("expected a generic function body")?;
+        match (types.len(), params.len()) {
+            (1, 1) => unary = true,
+            (2, 2) => pair = true,
+            _ => {
+                return Err(format!(
+                    "{name}: expected one or two matching type and value parameters"
+                )
+                .into())
+            }
         }
         let mut type_names = std::collections::BTreeSet::new();
         let mut value_names = std::collections::BTreeSet::new();
@@ -103,12 +149,45 @@ pub(super) fn generics(a: &NodeArena, items: &[NodeId], arity: usize) -> Result<
                 return Err(format!("{name}: unsupported generic signature").into());
             }
         }
+        if super::inspect::descendants(a, body).any(|id| a.node(id).kind == K::CallExpression) {
+            let target = value_names
+                .first()
+                .and_then(|param| delegation(a, body, param))
+                .ok_or_else(|| {
+                    format!("{name}: expected a single return call forwarding the parameter")
+                })?;
+            delegates.insert(name, target);
+        }
         names.push(name.to_owned());
     }
-    if names.is_empty() {
-        return Err("expected at least one generic function".into());
+    let (runtime, typed) = match (unary, pair, delegates.is_empty()) {
+        (true, false, true) => (Feature::Generic, Feature::GenericType),
+        (false, true, true) => (Feature::GenericPair, Feature::GenericPairType),
+        (true, true, true) => (Feature::GenericModule, Feature::GenericModuleType),
+        (true, false, false) => (Feature::GenericCall, Feature::GenericCallType),
+        (_, true, false) => {
+            return Err("generic forwarding requires unary functions throughout the module".into())
+        }
+        (false, false, _) => return Err("expected at least one generic function".into()),
+    };
+    let mut resolved = std::collections::BTreeSet::new();
+    for &from in delegates.keys() {
+        let mut path = std::collections::BTreeSet::new();
+        let mut current = from;
+        while !resolved.contains(current) {
+            if !declared.contains(current) || !path.insert(current) {
+                return Err(
+                    format!("{from}: unresolved or recursive generic call to {current}").into(),
+                );
+            }
+            let Some(&next) = delegates.get(current) else {
+                break;
+            };
+            current = next;
+        }
+        resolved.extend(path);
     }
-    Ok(names)
+    Ok((if source_only { typed } else { runtime }, names))
 }
 
 pub(super) fn variance(a: &NodeArena, items: &[NodeId]) -> Result<Vec<String>> {
@@ -202,19 +281,35 @@ fn variance_diagnostics(bytes: &[u8]) -> Option<Vec<String>> {
 }
 
 impl Feature {
-    pub(crate) fn type_only(self) -> bool {
+    pub(crate) fn generic_type(self) -> bool {
         matches!(
             self,
-            Self::GenericType | Self::GenericPairType | Self::TypeLevel | Self::Variance
+            Self::GenericType
+                | Self::GenericPairType
+                | Self::GenericModuleType
+                | Self::GenericCallType
         )
+    }
+
+    pub(super) fn generic(self) -> bool {
+        self.generic_type()
+            || matches!(
+                self,
+                Self::Generic | Self::GenericPair | Self::GenericModule | Self::GenericCall
+            )
+    }
+
+    pub(crate) fn type_only(self) -> bool {
+        self.generic_type() || matches!(self, Self::TypeLevel | Self::Variance)
     }
 
     pub(crate) fn type_contract(source: &str) -> Result<(Self, Vec<String>)> {
         let file = program::parse_checked(source)?;
-        for feature in [Self::GenericType, Self::GenericPairType, Self::Variance] {
-            if let Ok(names) = feature.inspect_file(&file) {
-                return Ok((feature, names));
-            }
+        if let Ok(group) = generics(&file, true) {
+            return Ok(group);
+        }
+        if let Ok(names) = Self::Variance.inspect_file(&file) {
+            return Ok((Self::Variance, names));
         }
         Ok((Self::TypeLevel, Self::TypeLevel.inspect_file(&file)?))
     }

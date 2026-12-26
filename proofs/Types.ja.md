@@ -56,7 +56,25 @@ export type check_once = [Value<Common>, never];
 
 [オブジェクトの型推論](types/objectInference.ts)は必須プロパティ、リテラルのタグ、同名の `infer` を扱います。同名の候補は union にまとめます。`[T] extends [{ value: infer V }]` と書くと union 全体を一度に判定し、どれかの枝で `value` が欠けているか省略可能なら条件は偽になります。[推論の反例](types/objectInferenceFault.ts)でこの差を確認できます。
 
-対象は重複のない文字列キーを 1 つ以上持つ平坦なオブジェクトで、値はスカラー型とその union です。添字シグネチャ、キーの再マップ、省略可能なプロパティでの `infer`、別名を経由して分配の判定が曖昧になる場合は対象外です。省略可能なプロパティが片方にない場合や、共通キーの修飾子が枝によって異なる場合にも判定を保留します。標準 ES ライブラリに外部の型拡張がないことを仮定します。たとえば `{ id: 1 }` にも暗黙の `toString` があるため、継承したメンバーの型を調べる必要がある比較は拒否します。[差分テスト](differential/type-level.mjs)では両コンパイラで暗黙の 7 キーと `keyof Object` の一致を検査します。
+[キーの再マップ](types/remap.ts)では `as` でキーの名前を変え、複数の名前に展開したり、除外したりできます。全キーを `never` に変換すると `{}` が残ります。`a` と `b` を同じ `all` に変換すると、値の式は `K` が `"a" | "b"` の状態で一度だけ評価されます。このため[キーが衝突する例](types/remapFault.ts)では `[K] extends ["a"] ? true : false` が `false` になります。変換先は有限個の文字列キーで、変換元と変換先の組はオブジェクトごとに 512 通りまでです。衝突するプロパティの `readonly` や省略可否が異なる場合は拒否します。`{}` とオブジェクト以外の型との比較も判定できない場合があります。
+
+対象は文字列キーの重複がない平坦なオブジェクトで、値はスカラー型とその union です。添字シグネチャ、省略可能なプロパティでの `infer`、別名を経由して分配の判定が曖昧になる場合は対象外です。省略可能なプロパティが片方にない場合や、共通キーの修飾子が枝によって異なる場合にも判定を保留します。標準 ES ライブラリに外部の型拡張がないことを仮定します。たとえば `{ id: 1 }` にも暗黙の `toString` があるため、継承したメンバーの型を調べる必要がある比較は拒否します。[差分テスト](differential/type-level.mjs)では両コンパイラで暗黙の 7 キーと `keyof Object` の一致を検査します。
+
+### 標準のユーティリティ型を使う
+
+[ユーティリティ型の例](types/utilities.ts)の `Select_ensures` は、指定したキーを残す場合と、それ以外のキーを取り除く場合の結果を比較します。`K` が `never` になる場合を含む全 8 通りが検査対象です。
+
+```ts
+type Profile = { readonly id: 1; tag?: "ok" | undefined; active: boolean | undefined };
+type Select<K extends keyof Profile> = Pick<Profile, K>;
+export type Select_ensures<K extends keyof Profile> = Omit<Profile, Exclude<keyof Profile, K>>;
+```
+
+`Partial`、`Required`、`Readonly` はオブジェクトの union を枝ごとに変換します。`Pick` と `Omit` は共通キーから 1 つのオブジェクトを作ります。この違いで後続の条件型の結果が変わる[反例](types/utilitiesFault.ts)があります。`Record` は有限個の文字列キーとスカラー値を扱います。`Extract` と `Exclude` は union の各要素を判定します。`NonNullable` は `null` と `undefined` を除き、`unknown` を `{}` に変換します。
+
+省略可否を取り除く結果は、型引数の代入とプロパティ参照の順序に左右されます。`type G<T> = Required<{ x?: T }>["x"]` では代入前にプロパティを参照するため、`G<undefined>` は `undefined` です。`Required<{ x?: undefined }>["x"]` は `never` です。そのため標準の `Required` や `-?` を使う型エイリアスには、未確定の型変数を含まない引数だけを渡せます。`type R<T> = { [P in keyof T]-?: T[P] }` のような直接のコピーは宣言でき、結果の型が確定する `R<Profile>[K]` のキーには型変数を使えます。
+
+[モデル](TypeLevel.lean)は 9 種類の型エイリアスについて TypeScript 7.1 の標準定義を仮定します。[同名の宣言](types/utilitiesShadow.ts)があればモジュール全体でそちらを優先します。宣言より前の参照は拒否します。Lean の証明対象はモデル内の定義です。[差分テスト](differential/type-level.mjs)では各コンパイラの標準ライブラリと有限個の適用例を照合します。
 
 ## 型引数の向きを検査する
 
@@ -80,11 +98,18 @@ export function changed<T extends bigint>(x: T): T {
 "$v" --generic proofs/generics/genericFault.ts
 "$v" --type-level proofs/generics/pairType.ts
 "$v" --generic proofs/generics/choose.ts
+"$v" --type-level proofs/generics/mixed.ts
+"$v" --generic proofs/generics/calls.ts
+"$v" --type-level proofs/generics/callsFault.ts
 ```
 
-1 番目と 3 番目は意図的に反例を含みます。`--generic-type` はソース上の戻り値を、`--generic` は加えて出力 JS との一致を検査します。型引数と値引数が 1 個ずつの純粋関数と、それぞれ 2 個の純粋関数に対応します。同じファイル内では個数をそろえます。型引数は制約内の任意の値集合です。型引数が和・積の中に正に出現するため、違反があれば空集合か入力だけを含む集合でも再現できることを [Lean](GenericFunction.lean) で証明しています。すべての集合を TypeScript の型構文で書けるとは限りません。
+1 番目、3 番目、最後のコマンドは反例を含み、終了コードは 1 です。`--generic-type` はソース上の戻り値を、`--generic` は加えて出力 JS との一致を検査します。型引数と値引数が 1 個ずつの純粋関数と、それぞれ 2 個の純粋関数に対応します。[同じファイル](generics/mixed.ts)に両方を書けます。型引数は制約内の任意の値集合です。型引数が和・積の中に正に出現するため、違反があれば空集合か入力だけを含む集合でも再現できることを [Lean](GenericFunction.lean) で証明しています。すべての集合を TypeScript の型構文で書けるとは限りません。
+
+たとえば [signedZero.ts](generics/signedZero.ts) の `stabilize` は `-0` に対して `0` を返します。TypeScript のリテラル型 `0` と `-0` には相互に代入できます。Lean のモデルは `Object.is` と同様に符号を区別するため、`-0` だけを含む集合を型引数に選ぶと `stabilize` と `forwarded` が仕様に違反します。`number` を返す `widened` は仕様を満たします。この反例が示すのはモデル上の値集合に対する違反です。
 
 [2 引数の例](generics/choose.ts)では `x ?? y` の結果が `T | U` に入ることを[証明します](GenericPair.lean)。[誤った関数](generics/chooseFault.ts)の `swapped` は型引数をそれぞれ `"a"` と `"b"` にすると `"b"` を返し、戻り値の宣言 `T` に違反します。2 引数専用の指定は `--generic-pair-type` と [`--generic-pair`](GenericPairMachine.lean) です。
+
+[単項関数の呼び出し](generics/calls.ts)では `return wrap(x)` のように引数をそのまま渡せます。呼び出しに循環がなく、ファイル内の全関数が単項である場合に限ります。[誤った例](generics/callsFault.ts)の `through(0n)` は `wrap` を経て `forged` に到達し、`1n` を返します。型引数が `0n` の場合にこの 3 関数を反証し、戻り値を `bigint` と宣言した `broad` は証明できます。反例には[呼び出し経路](GenericCallTrace.lean)が付きます。プリミティブ入力の JS 検査では[実行時の経路](GenericCallTraceMachine.lean)も確認します。
 
 [実行の証明](GenericFunctionMachine.lean)ではプリミティブ入力について、出力の読取り、関数の呼び出し、外部状態不変、空のアクセス履歴を結び付けます。オブジェクトや関数の参照は型検証用のモデルだけで扱い、プロパティや呼び出しを許しません。通常の関数に値の仕様を付ける場合は [`--pure`](README.ja.md#副作用のない関数から始める) を使います。
 

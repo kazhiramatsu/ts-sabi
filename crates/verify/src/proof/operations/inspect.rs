@@ -4,7 +4,7 @@
 use super::{catalog, program, Feature, Result, K};
 use tsc_syntax::{NodeArena, NodeId};
 
-fn descendants(arena: &NodeArena, root: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+pub(super) fn descendants(arena: &NodeArena, root: NodeId) -> impl Iterator<Item = NodeId> + '_ {
     let mut stack = vec![root];
     std::iter::from_fn(move || {
         let id = stack.pop()?;
@@ -195,11 +195,12 @@ impl Feature {
         if self == Self::TypeLevel {
             return super::types::aliases(arena, items);
         }
-        if matches!(self, Self::Generic | Self::GenericType) {
-            return super::types::generics(arena, items, 1);
-        }
-        if matches!(self, Self::GenericPair | Self::GenericPairType) {
-            return super::types::generics(arena, items, 2);
+        if self.generic() {
+            let (actual, names) = super::types::generics(file, self.type_only())?;
+            if self != actual {
+                return Err("generic declarations do not match the selected reader".into());
+            }
+            return Ok(names);
         }
         if self == Self::Overload {
             return super::group::overload_names(arena, items);

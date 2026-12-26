@@ -65,9 +65,14 @@ example (c : Completion) : ¬Text.CleanRun [unsafeGuard] (start unsafeGuard [one
 
 -- External operations stay disallowed, even inside a skipped branch.
 example : ¬Text.Approved [{ readSize with
-    body := .cond (.lit (.bool true)) readSize.body (.prim .textIndex [.var [120], .lit (.big 0)]) }] :=
+    body := .cond (.lit (.bool true)) readSize.body (.prim .charAt [.var [120], .lit (.num (.ord 0))]) }] :=
   by decide +kernel
 example : ¬Text.Approved [{ readSize with body := .prim .bigInt [readSize.body] }] :=
+  by decide +kernel
+-- Bad arity cannot be masked by a dead branch, either.
+example : ¬Text.Approved [{readSize with body := .prim .textIndex [readSize.body]}] :=
+  by decide +kernel
+example : ¬Text.Approved [{readSize with body := .prim .length [readSize.body,readSize.body]}] :=
   by decide +kernel
 example : ECMA.read (Source.letters
     "export function f(){return ({get length(){return 3;}}).length;}") = none := by rfl'

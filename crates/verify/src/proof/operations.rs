@@ -258,7 +258,7 @@ impl Feature {
         match self {
             Self::With => ("readScript", "sourceText"),
             Self::TypeLevel | Self::Variance => ("read", "sourceText"),
-            Self::GenericType | Self::GenericPairType => ("readTS", "sourceText"),
+            _ if self.generic_type() => ("readTS", "sourceText"),
             Self::Umd => ("readTriple", "declarationText sourceText emittedText"),
             _ => ("readPair", "sourceText emittedText"),
         }
@@ -284,16 +284,7 @@ impl Feature {
 
     pub(crate) fn resolve(self, source: &str) -> Result<(Self, Vec<String>)> {
         if matches!(self, Self::Generic | Self::GenericType) {
-            let file = program::parse_checked(source)?;
-            let pair = if self == Self::GenericType {
-                Self::GenericPairType
-            } else {
-                Self::GenericPair
-            };
-            if let Ok(names) = pair.inspect_file(&file) {
-                return Ok((pair, names));
-            }
-            return Ok((self, self.inspect_file(&file)?));
+            return types::generics(&program::parse_checked(source)?, self.type_only());
         }
         if self == Self::Jsx {
             // A component postcondition cannot be silently discarded. The
@@ -353,6 +344,8 @@ impl Feature {
                 | Self::CommonJs
                 | Self::Generic
                 | Self::GenericPair
+                | Self::GenericModule
+                | Self::GenericCall
                 | Self::Overload
                 | Self::Asserts
                 | Self::JsxContracts

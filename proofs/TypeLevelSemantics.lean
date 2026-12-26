@@ -418,6 +418,9 @@ def Part.missingInherited : Part → Part → Bool
 def comparable (src dst : Ty) : Bool :=
   assignable src dst ||
     (!(dst.any Part.isRecord && src.any Part.hasPrototype) &&
+      -- unknown can be assigned to {} | null | undefined even though
+      -- none of those constituents separately covers it.
+      !(dst.contains (.record []) && src.contains (.scalar .unknown)) &&
       !(src.any Part.isRecord && dst.any Part.isSequence) &&
       !(src.any fun part => dst.any part.missingOptional) &&
       !(src.any fun part => dst.any part.missingInherited) &&
@@ -1258,8 +1261,7 @@ def Mapper.one (m : Mapper) (env : Env) (item : Label) : Option Property := do
   let result ← m.value.eval ((m.binder,[.scalar (.str item.key)]) :: env)
   return m.rules.transform item (← slot result)
 
-def Mapper.members (m : Mapper) (env : Env) (labels : List Label) : Option Fields := do
-  _root_.guard (!labels.isEmpty)
+def Mapper.members (m : Mapper) (env : Env) (labels : List Label) : Option Fields :=
   labels.mapM (m.one env)
 
 theorem Mapper.one_iff {m : Mapper} {env : Env} {item : Label} {p : Property} :
@@ -1277,25 +1279,28 @@ theorem Mapper.one_iff {m : Mapper} {env : Env} {item : Label} {p : Property} :
 theorem Mapper.members_iff {m : Mapper} {env : Env} {labels : List Label} {fields : Fields}
     (ok : m.members env labels = some fields) {p : Property} :
     p ∈ fields ↔ ∃ item ∈ labels, m.one env item = some p := by
-  obtain ⟨_,_,done⟩ := Option.bind_eq_some_iff.mp ok
-  exact mapM_values done p
+  exact mapM_values ok p
 
 theorem Mapper.keys {m : Mapper} {env : Env} {labels : List Label} {fields : Fields}
     (ok : m.members env labels = some fields) : fieldNames fields = labels.map Label.key := by
-  obtain ⟨_,_,done⟩ := Option.bind_eq_some_iff.mp ok
-  refine mapped_eq done _ _ ?_
+  refine mapped_eq ok _ _ ?_
   intro item p hit
   obtain ⟨_,_,_,_,rfl⟩ := Mapper.one_iff.mp hit
   rfl
 
-def Mapper.branch (m : Mapper) (env : Env) (name : Name) (source : Part) : Option Part := do
+structure Builder where
+  members : Env → List Label → Option Fields
+
+def Mapper.builder (m : Mapper) : Builder := ⟨m.members⟩
+
+def Builder.branch (m : Builder) (env : Env) (name : Name) (source : Part) : Option Part := do
   let fields ← asFields source
   return .record (← m.members ((name,[source]) :: env) (fields.map label))
 
-def Mapper.homomorphic (m : Mapper) (env : Env) (name : Name) (input : Ty) : Option Ty :=
+def Builder.homomorphic (m : Builder) (env : Env) (name : Name) (input : Ty) : Option Ty :=
   (input.mapM (m.branch env name)).map normalize
 
-theorem Mapper.distributes {m : Mapper} {env : Env} {name : Name} {input out : Ty}
+theorem Builder.distributes {m : Builder} {env : Env} {name : Name} {input out : Ty}
     (ok : m.homomorphic env name input = some out) (q : Part) :
     Admits out q ↔ ∃ fields, .record fields ∈ input ∧ ∃ mapped,
       m.members ((name,[.record fields]) :: env) (fields.map label) = some mapped ∧
@@ -1315,30 +1320,38 @@ theorem Mapper.distributes {m : Mapper} {env : Env} {name : Name} {input out : T
     exact ⟨_,(mapM_values done _).mpr
       ⟨_,mem,by simp [branch,asFields,selected]⟩,fit⟩
 
-theorem Mapper.never (m : Mapper) (env : Env) (name : Name) :
+theorem Builder.never (m : Builder) (env : Env) (name : Name) :
     m.homomorphic env name [] = some [] := rfl
 
-def Mapper.concrete (m : Mapper) (env : Env) (input : Ty) : Option Fields := do
+def Builder.concrete (m : Builder) (env : Env) (input : Ty) : Option Fields := do
   let rows ← input.mapM asFields
+  _root_.guard (!rows.isEmpty)
   let labels ← (commonKeys rows).mapM (shared rows)
   m.members env labels
+
+abbrev Mapper.branch (m : Mapper) := m.builder.branch
+abbrev Mapper.homomorphic (m : Mapper) := m.builder.homomorphic
+abbrev Mapper.concrete (m : Mapper) := m.builder.concrete
+
+theorem Mapper.distributes {m : Mapper} {env : Env} {name : Name} {input out : Ty}
+    (ok : m.homomorphic env name input = some out) (q : Part) :
+    Admits out q ↔ ∃ fields, .record fields ∈ input ∧ ∃ mapped,
+      m.members ((name,[.record fields]) :: env) (fields.map label) = some mapped ∧
+      q.fits (.record mapped) = true := Builder.distributes ok q
+
+theorem Mapper.never (m : Mapper) (env : Env) (name : Name) :
+    m.homomorphic env name [] = some [] := rfl
 
 theorem Mapper.concrete_keys {m : Mapper} {env : Env} {input : Ty} {fields : Fields}
     (ok : m.concrete env input = some fields) :
     ∃ rows, input.mapM asFields = some rows ∧ fieldNames fields = commonKeys rows := by
   obtain ⟨rows,records,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨_,guarded,ok⟩ := Option.bind_eq_some_iff.mp ok
   obtain ⟨labels,sharedFields,done⟩ := Option.bind_eq_some_iff.mp ok
-  have nonempty : labels ≠ [] := by
-    rintro rfl
-    contradiction
-  obtain ⟨s,memberOf⟩ := List.exists_mem_of_ne_nil labels nonempty
-  have notNil : rows ≠ [] := by
-    rintro rfl
-    simp [commonKeys] at sharedFields
-    simp [sharedFields] at nonempty
+  have notNil : rows ≠ [] := by simpa [_root_.guard,failure] using guarded
   obtain ⟨row,inside⟩ := List.exists_mem_of_ne_nil rows notNil
   refine ⟨rows,records,?_⟩
-  rw [Mapper.keys done]
+  rw [Mapper.keys (m := m) done]
   have eq := mapped_eq sharedFields id Label.key (fun _ _ same => (shared_all same inside).1)
   simpa using eq
 
@@ -1347,7 +1360,7 @@ inductive Domain where
   | closed (source : Code)
   | literals (names : List Text)
 
-def Mapper.code (m : Mapper) (domain : Domain) : Code where
+def Builder.code (m : Builder) (domain : Domain) : Code where
   eval env := do
     match domain with
     | .parameter name => m.homomorphic env name (← env.lookup name)
@@ -1355,6 +1368,186 @@ def Mapper.code (m : Mapper) (domain : Domain) : Code where
     | .literals names =>
       let labels := names.eraseDups.map fun key => Label.mk key false false
       return [.record (← m.members env labels)]
+
+abbrev Mapper.code (m : Mapper) := m.builder.code
+
+end Mapping
+
+end Source.TypeLevel
+
+
+namespace Source.TypeLevel
+
+-- Only identities on finite unions of string literals are admitted for
+-- K & string. A nonstring operand is outside this intersection rule.
+def Code.intersectString (source : Code) : Code where
+  eval env := do
+    let t ← source.eval env
+    let _ ← t.mapM asKey
+    return t
+
+theorem intersect_string_exact {source : Code} {env : Env} {out : Ty}
+    (ok : source.intersectString.eval env = some out) :
+    source.eval env = some out ∧ ∀ x ∈ out, ∃ k, x = .scalar (.str k) := by
+  obtain ⟨_,sourceOk,eq⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨_,keys,eq⟩ := Option.bind_eq_some_iff.mp eq
+  cases eq
+  refine ⟨sourceOk,?_⟩
+  intro x mem
+  obtain ⟨k,_,hit⟩ := mapM_inputs keys mem
+  cases x with
+  | scalar a => cases a <;> cases hit; exact ⟨_,rfl⟩
+  | record | array | tuple => contradiction
+
+namespace Mapping
+
+/- Each source key can produce zero, one or several names. A never
+   drops the key. For a collision, evaluate the value expression once
+   at the union of *all original keys*. When source modifiers disagree,
+   decline the operation rather than selecting an order-dependent one. -/
+
+structure Route where
+  source : Label
+  targets : List Text
+  deriving DecidableEq, Repr
+
+structure Remapper where
+  mapper : Mapper
+  name : Code
+
+def Remapper.route (r : Remapper) (env : Env) (src : Label) : Option Route := do
+  let out ← r.name.eval ((r.mapper.binder,[.scalar (.str src.key)]) :: env)
+  return ⟨src,← out.mapM asKey⟩
+
+theorem Remapper.route_target {r : Remapper} {env : Env} {src : Label} {route : Route}
+    (ok : r.route env src = some route) :
+    route.source = src ∧ ∃ out, r.name.eval ((r.mapper.binder,[.scalar (.str src.key)]) :: env) =
+      some out ∧ ∀ k, k ∈ route.targets ↔ .scalar (.str k) ∈ out := by
+  obtain ⟨out,eval,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨names,keys,eq⟩ := Option.bind_eq_some_iff.mp ok
+  cases eq
+  exact ⟨rfl,out,eval,fun _ => key_origin keys⟩
+
+theorem Remapper.drops {r : Remapper} {env : Env} {src : Label}
+    (never : r.name.eval ((r.mapper.binder,[.scalar (.str src.key)]) :: env) = some []) :
+    r.route env src = some ⟨src,[]⟩ := by simp [route,never]
+
+def destinations (routes : List Route) : List Text := (routes.flatMap Route.targets).eraseDups
+
+def origins (routes : List Route) (k : Text) : List Label :=
+  (routes.filter fun item => item.targets.contains k).map Route.source
+
+theorem destinations_iff {routes : List Route} {k : Text} :
+    k ∈ destinations routes ↔ ∃ item ∈ routes, k ∈ item.targets := by
+  simp [destinations]
+
+theorem origins_iff {routes : List Route} {k : Text} {src : Label} :
+    src ∈ origins routes k ↔ ∃ item ∈ routes, k ∈ item.targets ∧ item.source = src := by
+  simp [origins,and_assoc]
+
+theorem Remapper.origins_exact {r : Remapper} {env : Env} {labels : List Label}
+    {routes : List Route} {k : Text} {src : Label}
+    (ok : labels.mapM (r.route env) = some routes) :
+    src ∈ origins routes k ↔ src ∈ labels ∧
+      ∃ out, r.name.eval ((r.mapper.binder,[.scalar (.str src.key)]) :: env) = some out ∧
+        .scalar (.str k) ∈ out := by
+  rw [origins_iff]
+  constructor
+  · rintro ⟨item,inside,hit,rfl⟩
+    obtain ⟨label,source,done⟩ := (mapM_values ok item).mp inside
+    obtain ⟨same,out,eq,mem⟩ := route_target done
+    rw [same]
+    exact ⟨source,out,eq,(mem _).mp hit⟩
+  · rintro ⟨inside,out,eq,mem⟩
+    obtain ⟨item,source,done⟩ := mapM_inputs ok inside
+    obtain ⟨same,_,valid,listed⟩ := route_target done
+    rw [eq] at valid
+    cases valid
+    exact ⟨item,source,(listed _).mpr mem,same⟩
+
+def sameModifiers (x y : Label) := x.readonly == y.readonly && x.optional == y.optional
+
+def Remapper.merge (r : Remapper) (env : Env) (routes : List Route) (k : Text) :
+    Option Property := do
+  let sources := origins routes k
+  let first :: tail := sources | none
+  _root_.guard (tail.all (sameModifiers first))
+  let keys := strings (sources.map Label.key)
+  let value ← r.mapper.value.eval ((r.mapper.binder,keys) :: env)
+  return r.mapper.rules.transform {first with key := k} (← slot value)
+
+theorem Remapper.merge_exact {r : Remapper} {env : Env} {routes : List Route}
+    {k : Text} {p : Property} (ok : r.merge env routes k = some p) :
+    p.key = k ∧ ∃ first ∈ origins routes k,
+      (∀ other ∈ origins routes k, first.readonly = other.readonly ∧ first.optional = other.optional) ∧
+      ∃ value values, r.mapper.value.eval ((r.mapper.binder,strings ((origins routes k).map Label.key)) :: env) =
+        some value ∧ slot value = some values ∧
+        r.mapper.rules.transform {first with key := k} values = p := by
+  unfold merge at ok
+  generalize origins routes k = sources at ok ⊢
+  cases sources with
+  | nil => contradiction
+  | cons first more =>
+    obtain ⟨_,gate,ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨value,eval,ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨values,selected,eq⟩ := Option.bind_eq_some_iff.mp ok
+    cases eq
+    have all : ∀ x ∈ more, first.readonly = x.readonly ∧ first.optional = x.optional := by
+      simpa [_root_.guard,failure,sameModifiers] using gate
+    exact ⟨rfl,first,List.mem_cons_self,by simpa using all,value,values,eval,selected,rfl⟩
+
+def Remapper.members (r : Remapper) (env : Env) (labels : List Label) : Option Fields := do
+  let routes ← labels.mapM (r.route env)
+  _root_.guard ((routes.flatMap Route.targets).length ≤ 512)
+  (destinations routes).mapM (r.merge env routes)
+
+theorem Remapper.keys {r : Remapper} {env : Env} {labels : List Label} {fields : Fields}
+    (ok : r.members env labels = some fields) :
+    ∃ routes, labels.mapM (r.route env) = some routes ∧
+      fieldNames fields = destinations routes ∧
+      ∀ p ∈ fields, r.merge env routes p.key = some p := by
+  obtain ⟨routes,plan,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨_,_,done⟩ := Option.bind_eq_some_iff.mp ok
+  have eq := mapped_eq done id Property.key (fun _ _ hit => (merge_exact hit).1)
+  refine ⟨routes,plan,by simpa [fieldNames] using eq,?_⟩
+  intro p mem
+  obtain ⟨k,_,hit⟩ := (mapM_values done p).mp mem
+  rw [(merge_exact hit).1]
+  exact hit
+
+theorem Remapper.covers {r : Remapper} {env : Env} {labels : List Label} {fields : Fields}
+    (ok : r.members env labels = some fields) (k : Text) :
+    k ∈ fieldNames fields ↔ ∃ src ∈ labels, ∃ out,
+      r.name.eval ((r.mapper.binder,[.scalar (.str src.key)]) :: env) = some out ∧
+        .scalar (.str k) ∈ out := by
+  obtain ⟨routes,plan,eq,_⟩ := keys ok
+  rw [eq,destinations_iff]
+  constructor
+  · rintro ⟨item,inside,hit⟩
+    have origin : item.source ∈ origins routes k := origins_iff.mpr ⟨item,inside,hit,rfl⟩
+    exact ⟨_,(origins_exact plan).mp origin⟩
+  · rintro ⟨src,inside,out,done,hit⟩
+    obtain ⟨item,mem,kIn,_⟩ := origins_iff.mp ((origins_exact plan).mpr ⟨inside,out,done,hit⟩)
+    exact ⟨item,mem,kIn⟩
+
+private theorem dedup_distinct (keys : List Text) : keys.eraseDups.Nodup := by
+  cases keys with
+  | nil => exact List.nodup_nil
+  | cons key tail =>
+    rw [List.eraseDups_cons,List.nodup_cons]
+    exact ⟨by simp,dedup_distinct _⟩
+termination_by keys.length
+decreasing_by
+  simp only [List.length_cons]
+  exact Nat.lt_succ_of_le (List.length_filter_le _ _)
+
+theorem Remapper.distinct {r : Remapper} {env : Env} {labels : List Label} {fields : Fields}
+    (ok : r.members env labels = some fields) : (fieldNames fields).Nodup := by
+  obtain ⟨routes,_,eq,_⟩ := keys ok
+  rw [eq]
+  exact dedup_distinct _
+
+def Remapper.builder (r : Remapper) : Builder := ⟨r.members⟩
 
 end Mapping
 
@@ -1397,6 +1590,7 @@ def Property.render (p : Property) : List Nat :=
 
 def Part.render : Part → List Nat
   | .scalar a => a.render
+  | .record [] => [123,125]
   | .record fields => [123,32] ++ List.intercalate [59,32] (fields.map Property.render) ++ [32,125]
   | .array readonly s =>
     let atom := renderSlot s

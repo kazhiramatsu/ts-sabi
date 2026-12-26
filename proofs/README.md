@@ -80,6 +80,8 @@ target/debug/ts-verify --project --pure proofs/project/main.ts
 target/debug/ts-verify --pure proofs/recursion.ts
 target/debug/ts-verify --pure-text proofs/pureText/length.ts
 target/debug/ts-verify --pure-text proofs/pureText/guarded.ts
+target/debug/ts-verify --pure-text proofs/pureText/first.ts
+target/debug/ts-verify --pure-text proofs/pureText/guardedIndex.ts
 target/debug/ts-verify --harness --pure --jobs 1 --json
 ```
 
@@ -92,10 +94,13 @@ that the callee ignores. This refutes the contract and gives exit code 1.
 argument. Each recursive call takes `n - 1n` after the `n <= 0n` base case.
 The proof assumes enough stack space for each input.
 
-Use `--pure-text` for nonrecursive code that reads string `.length`.
+Use `--pure-text` for nonrecursive code that reads string `.length` or indexes within bounds.
 Isolation then covers all inputs in the declared TS domains. In
 [guarded.ts](pureText/guarded.ts), short-circuiting skips the read for
-`null`. Running `--pure-text proofs/pureText/fault.ts` gives exit code 1
+`null`. [first.ts](pureText/first.ts) skips `text[0]` for an empty string.
+[guardedIndex.ts](pureText/guardedIndex.ts) checks both the type and the
+length before reading the first UTF-16 code unit.
+Running `--pure-text proofs/pureText/fault.ts` gives exit code 1
 because the empty string refutes the claim that the length is positive.
 See [independence from external state](Operations.md#independence-from-external-state).
 

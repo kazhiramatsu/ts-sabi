@@ -35,7 +35,9 @@ target/release/ts-verify --harness --node --case for-await --strict --json > tar
 
 `--harness --pure` は外部状態に依存しないことを証明するケースを選びます。`coverage.evidence` の `pure-js` は、外部へのアクセスがないことを証明したケース数です。仕様に反例のある純粋関数も含むため、仕様の判定は `proved`、`refuted`、`unknown` を確認してください。
 
-`--harness --pure-text` は型条件を満たす文字列に対する `.length` を含むケースを選びます。証拠の名前は `pure-text-js` です。[長さの例](../pureText/length.ts)は仕様を満たしますが、空文字列では `+0` と `-0` の両方が許されるため、一意性の集計では `ambiguous` です。
+`--harness --pure-text` は型条件を満たす文字列に対する `.length` や、[範囲を検査してから先頭を読む例](../pureText/first.ts) を選びます。証拠の名前は `pure-text-js` です。[長さの例](../pureText/length.ts)は仕様を満たしますが、空文字列では `+0` と `-0` の両方が許されるため、一意性の集計では `ambiguous` です。
+
+[添字の差分テスト](../differential/pure-index.mjs) は `--harness --node --case pure-index` で実行します。継承した getter の呼び出し回数、受信側の値、例外を比較します。
 
 非厳格な `with` の `.js` は `--types` で `script-parsed` と記録します。所要時間も `rust_script_parse` と `reference_script_parse` に分け、型検査の時間から除きます。
 

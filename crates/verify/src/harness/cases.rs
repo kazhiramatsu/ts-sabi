@@ -700,16 +700,56 @@ impl Run<'_> {
                 {
                     return Err("missing operational proof audit".into());
                 }
-                if matches!(f, super::Feature::Generic | super::Feature::GenericPair)
-                    && ["agrees", "typed", "pure", "link", "correct", "execution_0"]
-                        .iter()
-                        .any(|s| {
-                            !report
-                                .certificate
-                                .contains(&format!("#print axioms {}_{s}\n", f.label()))
-                        })
+                if matches!(
+                    f,
+                    super::Feature::Generic
+                        | super::Feature::GenericPair
+                        | super::Feature::GenericModule
+                        | super::Feature::GenericCall
+                ) && ["agrees", "typed", "pure", "link", "correct", "execution_0"]
+                    .iter()
+                    .any(|s| {
+                        !report
+                            .certificate
+                            .contains(&format!("#print axioms {}_{s}\n", f.label()))
+                    })
                 {
                     return Err("missing generic execution proof".into());
+                }
+                // These fixtures use primitive witnesses. Require all original
+                // positions, including successful declarations after a failure.
+                if matches!(
+                    f,
+                    super::Feature::GenericCall | super::Feature::GenericModule
+                ) {
+                    if let Goal::Functions { count, violations } = expected {
+                        let audited = |kind, i| {
+                            report
+                                .certificate
+                                .contains(&format!("#print axioms {}_{kind}_{i}\n", f.label()))
+                        };
+                        if !(0..count).all(|i| audited("execution", i)) {
+                            return Err("missing per-function execution proof".into());
+                        }
+                        if f == super::Feature::GenericCall
+                            && violations
+                                .iter()
+                                .any(|&(i, _)| !audited("trace", i) || !audited("machine_trace", i))
+                        {
+                            return Err("missing call path for generic counterexample".into());
+                        }
+                    }
+                }
+                if f == super::Feature::GenericCallType {
+                    if let Goal::Functions { violations, .. } = expected {
+                        if violations.iter().any(|(i, _)| {
+                            !report
+                                .certificate
+                                .contains(&format!("#print axioms {}_trace_{i}\n", f.label()))
+                        }) {
+                            return Err("missing source call trace".into());
+                        }
+                    }
                 }
                 if f == super::Feature::TypeLevel {
                     let expected =

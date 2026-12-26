@@ -7,9 +7,9 @@ namespace Source.TypeLevel
    boolean is the union of both flags. An array stores its complete
    element union. A tuple stores a union at each fixed required slot.
    Mutable containers are assignable to their readonly counterparts.
-   Record types contain nonempty sets of distinct named properties
-   with scalar slots. No any, index
-   signatures or contextual literal widening enters this algebra. -/
+   Record types contain sets of distinct named properties
+   with scalar slots. This algebra excludes any, index signatures,
+   and contextual literal widening. -/
 abbrev Name := List Nat
 abbrev Text := List UInt16
 

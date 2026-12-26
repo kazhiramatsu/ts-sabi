@@ -262,6 +262,7 @@ pub(crate) const ECMA_MODELS: &[&str] = &[
     "EcmaRecursiveClient",
     "EcmaPureText",
     "EcmaPureTextEval",
+    "EcmaPureTextReduce",
     "EcmaPureTextSource",
     "EcmaPureTextContract",
     "EcmaPureTextRefinement",
@@ -366,6 +367,8 @@ pub(crate) const OBJECT_MODELS: &[&str] = &[
     "ObjectScriptReplay",
     "ObjectKeyOrder",
     "EcmaPureTextBox",
+    "EcmaPureTextIndexBox",
+    "EcmaPureTextKey",
 ];
 
 pub(crate) const ASYNC_MODELS: &[&str] = &[
@@ -764,6 +767,21 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "GenericPairRead",
     "GenericPairExpr",
     "GenericPairMachine",
+    "GenericModule",
+    "GenericModuleRead",
+    "GenericModuleMachine",
+    "GenericCall",
+    "GenericCallRead",
+    "GenericCallMachine",
+    "GenericCallTrace",
+    "GenericCallTraceMachine",
+    "ImportType",
+    "ImportTypeRead",
+    "ImportTypeProgram",
+    "NamespaceExportRead",
+    "NamespaceExport",
+    "NamespaceExportIdentity",
+    "NamespaceExportDirect",
 ];
 
 #[derive(Clone, Copy)]

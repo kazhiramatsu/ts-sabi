@@ -432,10 +432,14 @@ fn trial(sample: &str, second: &str, singleton: &str) -> Result<(&'static str, S
         ("symbol", "true") => "symbol#1",
         _ => first,
     };
-    let instance = if singleton == "true" {
-        format!("singleton({input})")
-    } else {
-        "never".into()
+    let instance = match (singleton, sample) {
+        ("true", "zeroNumber") => {
+            // TypeScript's literal types collapse the two zeros. The modeled
+            // refinement quantifies over sets of values using SameValue.
+            format!("singleton({input}) (signed zeros are distinct in the Lean model)")
+        }
+        ("true", _) => format!("singleton({input})"),
+        _ => "never".into(),
     };
     Ok((input, instance))
 }
@@ -497,6 +501,12 @@ fn generic_evidence_keeps_the_instantiation_and_input() -> Result<()> {
     let alt = generic_witness("f", "text true true text 1 97")?;
     assert_eq!(alt.term, "⟨.text, true, true, .text [97]⟩");
     assert!(alt.detail.contains("singleton(\"b\")"));
+    let signed = generic_witness("f", "zeroNumber true true zero")?;
+    assert!(signed
+        .detail
+        .contains("singleton(-0) (signed zeros are distinct in the Lean model)"));
+    assert!(signed.detail.contains("returned 0,"));
+    assert_eq!(signed.term, "⟨.zeroNumber, true, true, .zero⟩");
     let empty = generic_witness("f", "undef false false argument")?;
     assert!(empty.detail.contains("never, returned undefined"));
     for bad in [
@@ -581,12 +591,83 @@ fn namespace_witness(name: &str, line: &str) -> Result<Evidence> {
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MachineCase {
+    Proved,
+    Opaque,
+    Replay(&'static str),
+}
+
+// The mixed reader carries the witness constructor in each answer.
+// Only validated constructors and primitive literals enter the certificate.
+fn generic_failure(feature: Feature, name: &str, answer: &str) -> Result<(Evidence, MachineCase)> {
+    let (tag, arity, payload, replay) = match feature {
+        Feature::Generic
+        | Feature::GenericType
+        | Feature::GenericCall
+        | Feature::GenericCallType => ("", 1, answer, "⟨_, rfl⟩"),
+        Feature::GenericPair | Feature::GenericPairType => ("", 2, answer, "⟨_, rfl⟩ ⟨_, rfl⟩"),
+        Feature::GenericModule | Feature::GenericModuleType => match answer.split_once(' ') {
+            Some(("unary", value)) => (".unary ", 1, value, "⟨[_], rfl⟩"),
+            Some(("pair", value)) => (".pair ", 2, value, "⟨[_, _], rfl⟩"),
+            _ => return Err("missing unary or pair generic witness".into()),
+        },
+        _ => return Err("expected a generic declaration".into()),
+    };
+    let mut bad = if arity == 1 {
+        generic_witness(name, payload)?
+    } else {
+        pair_witness(name, payload)?
+    };
+    bad.term.insert_str(0, tag);
+    // Opaque object and callable identities have no scalar machine input.
+    let opaque = payload
+        .split_ascii_whitespace()
+        .take(arity)
+        .any(|s| matches!(s, "object" | "fn"));
+    Ok((
+        bad,
+        if opaque {
+            MachineCase::Opaque
+        } else {
+            MachineCase::Replay(replay)
+        },
+    ))
+}
+
+#[test]
+fn mixed_generic_witness_chooses_the_exact_constructor_and_all_inputs() -> Result<()> {
+    let f = Feature::GenericModule;
+    let (unary, replay) = generic_failure(f, "overwrite", "unary zeroBig false true big 1")?;
+    assert_eq!(unary.term, ".unary ⟨.zeroBig, false, true, .big (1)⟩");
+    assert_eq!(replay, MachineCase::Replay("⟨[_], rfl⟩"));
+    let (pair, replay) = generic_failure(f, "swapped", "pair text text true true right")?;
+    assert_eq!(pair.term, ".pair ⟨.text, .text, true, true, .right⟩");
+    assert_eq!(replay, MachineCase::Replay("⟨[_, _], rfl⟩"));
+    for answer in [
+        "unary object false true null",
+        "pair text fn true true right",
+        "pair object text true true left",
+    ] {
+        assert_eq!(generic_failure(f, "bad", answer)?.1, MachineCase::Opaque);
+    }
+    for answer in [
+        "text text true true right",
+        "pair text true true null",
+        "unary text text true true right",
+        "pair text text true true right #eval",
+        "unary zeroBig false true big 1 )",
+    ] {
+        assert!(generic_failure(f, "bad", answer).is_err(), "{answer}");
+    }
+    Ok(())
+}
+
 fn generic_execution(
     code: &mut String,
     audits: &mut Vec<String>,
     feature: Feature,
-    arity: usize,
-    cases: &[(bool, bool)],
+    cases: &[MachineCase],
     first_bad: Option<usize>,
 ) -> Result<()> {
     let ns = feature.scope();
@@ -599,8 +680,15 @@ fn generic_execution(
             format!("fun cert => {prefix}_program cert.correct"),
         )
     } else {
+        // The call reader keeps its original declarations alongside the
+        // expanded functions used by File.verify.
+        let unfold = if feature == Feature::GenericCall {
+            format!("change {prefix}_file.verdicts.all Option.isNone = true")
+        } else {
+            format!("unfold {ns}.File.verify")
+        };
         ("", format!("{prefix}_program.typed"),
-            format!("⟨{prefix}_file, {prefix}_machine, {prefix}_link, {prefix}_file.verify_iff.mp (by unfold {ns}.File.verify; rw [{prefix}_results]; rfl)⟩"))
+            format!("⟨{prefix}_file, {prefix}_machine, {prefix}_link, {prefix}_file.verify_iff.mp (by {unfold}; rw [{prefix}_results]; rfl)⟩"))
     };
     writeln!(
         code,
@@ -621,20 +709,55 @@ theorem {prefix}_correct : {neg}{m}.Certified sourceText emittedText :=
         ["agrees", "typed", "connected", "link", "pure", "correct"]
             .map(|s| format!("{prefix}_{s}")),
     );
-    let inputs = " ⟨_, rfl⟩".repeat(arity);
-    for (i, &(proved, opaque)) in cases.iter().enumerate() {
-        if proved {
-            writeln!(code,
+    for (i, case) in cases.iter().enumerate() {
+        match case {
+            MachineCase::Proved => writeln!(code,
                 "theorem {prefix}_execution_{i} : {m}.SatisfiesAt sourceText emittedText {prefix}_file {prefix}_machine {i} :=
-  {prefix}_link.satisfiesAt {prefix}_result_{i}")?;
-        } else if !opaque {
-            writeln!(code,
-                "theorem {prefix}_execution_{i} : {m}.ReplaysAt sourceText emittedText {prefix}_file {prefix}_machine {i} {prefix}_example_{i} :=
-  {prefix}_link.replaysAt {prefix}_witness_{i}{inputs}")?;
-        } else {
-            continue;
+  {prefix}_link.satisfiesAt {prefix}_result_{i}")?,
+            MachineCase::Replay(inputs) => {
+                if feature == Feature::GenericCall {
+                    writeln!(code,
+                        "theorem {prefix}_machine_trace_{i} : {m}.TracedReplayAt sourceText emittedText {prefix}_file {prefix}_machine {i} {prefix}_example_{i} :=
+  {prefix}_link.traceReplaysAt {prefix}_witness_{i} {inputs}
+theorem {prefix}_execution_{i} : {m}.ReplaysAt sourceText emittedText {prefix}_file {prefix}_machine {i} {prefix}_example_{i} :=
+  {prefix}_machine_trace_{i}.1")?;
+                    audits.push(format!("{prefix}_machine_trace_{i}"));
+                } else {
+                    writeln!(code,
+                        "theorem {prefix}_execution_{i} : {m}.ReplaysAt sourceText emittedText {prefix}_file {prefix}_machine {i} {prefix}_example_{i} :=
+  {prefix}_link.replaysAt {prefix}_witness_{i} {inputs}")?;
+                }
+            }
+            MachineCase::Opaque => continue,
         }
         audits.push(format!("{prefix}_execution_{i}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn generic_execution_binds_traces_without_renumbering_opaque_inputs() -> Result<()> {
+    let mut code = String::new();
+    let mut audits = Vec::new();
+    generic_execution(
+        &mut code,
+        &mut audits,
+        Feature::GenericCall,
+        &[
+            MachineCase::Opaque,
+            MachineCase::Replay("⟨_, rfl⟩"),
+            MachineCase::Proved,
+        ],
+        Some(0),
+    )?;
+    assert!(!code.contains("generic_call_execution_0"));
+    assert!(code.contains("generic_call_link.traceReplaysAt generic_call_witness_1"));
+    for name in [
+        "generic_call_machine_trace_1",
+        "generic_call_execution_1",
+        "generic_call_execution_2",
+    ] {
+        assert!(audits.iter().any(|item| item == name), "{name}");
     }
     Ok(())
 }
@@ -649,22 +772,21 @@ pub(super) fn verify(
     let ns = feature.scope();
     let (reader, inputs) = feature.reader();
     let prefix = feature.label();
-    let (relation, program, correct, counterexample) =
-        if matches!(feature, Feature::GenericType | Feature::GenericPairType) {
-            (
-                "Parsed",
-                "TypeCorrect",
-                "TypeCorrectAt",
-                "TypeCounterexampleAt",
-            )
-        } else {
-            (
-                "Corresponds",
-                "ProgramCorrect",
-                "CorrectAt",
-                "CounterexampleAt",
-            )
-        };
+    let (relation, program, correct, counterexample) = if feature.generic_type() {
+        (
+            "Parsed",
+            "TypeCorrect",
+            "TypeCorrectAt",
+            "TypeCounterexampleAt",
+        )
+    } else {
+        (
+            "Corresponds",
+            "ProgramCorrect",
+            "CorrectAt",
+            "CounterexampleAt",
+        )
+    };
     let (expression, observation) = match feature {
         Feature::Variance => ("[toString o.reverse] ++ o.parameter.map toString", "Witness"),
         Feature::TypeLevel => (
@@ -675,7 +797,14 @@ pub(super) fn verify(
             r#"[o.left.label, o.right.label, toString o.leftSingleton, toString o.rightSingleton, if o.returned = ECMA.GenericPairs.Side.left then "left" else "right"]"#,
             "Witness",
         ),
-        Feature::Generic | Feature::GenericType => (
+        Feature::GenericModule | Feature::GenericModuleType => (
+            r#"match (o : ECMA.GenericModules.Witness) with
+        | .unary w => ["unary", w.input.label, toString w.second, toString w.singleton, w.returned.tokens]
+        | .pair w => ["pair", w.left.label, w.right.label, toString w.leftSingleton, toString w.rightSingleton,
+          if w.returned = ECMA.GenericPairs.Side.left then "left" else "right"]"#,
+            "Witness",
+        ),
+        Feature::Generic | Feature::GenericType | Feature::GenericCall | Feature::GenericCallType => (
             "[o.input.label, toString o.second, toString o.singleton, o.returned.tokens]",
             "Witness",
         ),
@@ -753,23 +882,14 @@ pub(super) fn verify(
         .to_vec();
     let mut messages = Vec::with_capacity(functions.len());
     let mut machine = Vec::new();
-    let arity = match feature {
-        Feature::Generic => 1,
-        Feature::GenericPair => 2,
-        _ => 0,
-    };
+    let runtime = feature.generic() && !feature.type_only();
     let mut first_bad = None;
     let mut failures = 0;
     for (i, (name, answer)) in functions.iter().zip(lines).enumerate() {
-        if arity != 0 {
-            // Opaque object and callable identities are outside the scalar machine.
-            let opaque = answer
-                .split_ascii_whitespace()
-                .take(arity)
-                .any(|s| matches!(s, "object" | "fn"));
-            machine.push((answer == "proved", opaque));
-        }
         if answer == "proved" {
+            if runtime {
+                machine.push(MachineCase::Proved);
+            }
             observations.push("none".to_owned());
             writeln!(
                 conclusions,
@@ -787,8 +907,13 @@ theorem {prefix}_proved_{i} : {ns}.{correct} {inputs} {prefix}_file {i} :=
             let bad = match feature {
                 Feature::Variance => variance_witness(name, answer)?,
                 Feature::TypeLevel => type_witness(name, answer)?,
-                Feature::Generic | Feature::GenericType => generic_witness(name, answer)?,
-                Feature::GenericPair | Feature::GenericPairType => pair_witness(name, answer)?,
+                _ if feature.generic() => {
+                    let (bad, case) = generic_failure(feature, name, answer)?;
+                    if runtime {
+                        machine.push(case);
+                    }
+                    bad
+                }
                 Feature::Overload => overload_witness(name, answer)?,
                 Feature::Asserts => assertion_witness(name, answer)?,
                 Feature::Namespace
@@ -814,6 +939,20 @@ theorem {prefix}_output_{i} : {ns}.{counterexample} {inputs} {prefix}_file {i} {
 theorem {prefix}_refuted_{i} : ¬ {ns}.{correct} {inputs} {prefix}_file {i} :=
   {prefix}_pair.refutedAt {prefix}_witness_{i}")?;
             audits.extend(["witness", "output", "refuted"].map(|s| format!("{prefix}_{s}_{i}")));
+            if matches!(feature, Feature::GenericCall | Feature::GenericCallType) {
+                let trace = if feature.type_only() {
+                    "SourceTraceAt"
+                } else {
+                    "PairedTraceAt"
+                };
+                writeln!(
+                    conclusions,
+                    "theorem {prefix}_trace_{i} : {ns}.{trace} {inputs} {prefix}_file {i}
+    {prefix}_example_{i}.value ({prefix}_example_{i}.returned.value {prefix}_example_{i}.value) :=
+  {prefix}_output_{i}.traced"
+                )?;
+                audits.push(format!("{prefix}_trace_{i}"));
+            }
             messages.push(bad.detail);
             failures += 1;
             first_bad.get_or_insert(i);
@@ -883,8 +1022,8 @@ theorem {prefix}_coverage :
         )?;
         audits.extend(["instances", "coverage"].map(|s| format!("{prefix}_{s}")));
     }
-    if arity != 0 {
-        generic_execution(&mut code, &mut audits, feature, arity, &machine, first_bad)?;
+    if runtime {
+        generic_execution(&mut code, &mut audits, feature, &machine, first_bad)?;
     }
     if feature == Feature::JsxContracts {
         writeln!(

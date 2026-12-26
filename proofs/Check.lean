@@ -873,11 +873,35 @@ import EcmaRecursiveClient
 import EcmaRecursiveClientTests
 import EcmaPureText
 import EcmaPureTextEval
+import EcmaPureTextReduce
 import EcmaPureTextSource
 import EcmaPureTextContract
 import EcmaPureTextTests
 import EcmaPureTextBox
 import EcmaPureTextRefinement
+import EcmaPureTextIndexBox
+import EcmaPureTextKey
+import EcmaPureTextIndexTests
+import GenericModule
+import GenericModuleRead
+import GenericModuleMachine
+import GenericModuleTests
+import GenericCall
+import GenericCallRead
+import GenericCallMachine
+import GenericCallTests
+import GenericCallTrace
+import GenericCallTraceMachine
+import GenericCallTraceTests
+import ImportType
+import ImportTypeRead
+import ImportTypeProgram
+import ImportTypeTests
+import NamespaceExportRead
+import NamespaceExport
+import NamespaceExportIdentity
+import NamespaceExportDirect
+import NamespaceExportTests
 
 open Primitive
 
@@ -7486,6 +7510,331 @@ open Primitive
 #print axioms Source.TypeLevel.object_scope
 #print axioms Source.TypeLevel.object_fallback
 #print axioms Source.TypeLevel.object_unsupported
+#print axioms ECMA.Purity.Text.index_iff
+#print axioms ECMA.Purity.Text.index_native
+#print axioms ECMA.Purity.Text.CleanRun.step_iff
+#print axioms ECMA.Purity.Text.CleanRun.indexed
+#print axioms ECMA.Purity.Text.CleanRun.indexed_valid
+#print axioms ECMA.Purity.Text.CleanRun.index_dispatch_iff
+#print axioms ECMA.Purity.Text.CleanRun.index_literals_iff
+#print axioms ECMA.Purity.Text.IndexBox.own_index
+#print axioms ECMA.Purity.Text.IndexBox.own_length
+#print axioms ECMA.Purity.Text.IndexBox.in_bounds
+#print axioms ECMA.Purity.Text.IndexBox.reached
+#print axioms ECMA.Purity.Text.IndexBox.inherited
+#print axioms ECMA.Purity.Text.IndexBox.encoded
+#print axioms ECMA.Purity.Text.IndexBox.property
+#print axioms ECMA.Purity.Text.IndexBox.reached_key
+#print axioms Source.TypeLevel.Mapping.Builder.distributes
+#print axioms Source.TypeLevel.Mapping.Builder.never
+#print axioms Source.TypeLevel.intersect_string_exact
+#print axioms Source.TypeLevel.Mapping.Remapper.route_target
+#print axioms Source.TypeLevel.Mapping.Remapper.drops
+#print axioms Source.TypeLevel.Mapping.destinations_iff
+#print axioms Source.TypeLevel.Mapping.origins_iff
+#print axioms Source.TypeLevel.Mapping.Remapper.origins_exact
+#print axioms Source.TypeLevel.Mapping.Remapper.merge_exact
+#print axioms Source.TypeLevel.Mapping.Remapper.keys
+#print axioms Source.TypeLevel.Mapping.Remapper.covers
+#print axioms Source.TypeLevel.Mapping.Remapper.distinct
+#print axioms Source.TypeLevel.Utility.kept_iff
+#print axioms Source.TypeLevel.Utility.selection_exact
+#print axioms Source.TypeLevel.Utility.partition
+#print axioms Source.TypeLevel.Utility.nonNullable_exact
+#print axioms Source.TypeLevel.Utility.nonNullable_unknown
+#print axioms Source.TypeLevel.Utility.nonNullable_absent
+#print axioms Source.TypeLevel.Utility.record_exact
+#print axioms Source.TypeLevel.Utility.rewrite_exact
+#print axioms Source.TypeLevel.Utility.project_keys
+#print axioms Source.TypeLevel.Utility.Op.definition_unary
+#print axioms Source.TypeLevel.Utility.Op.definition_binary
+#print axioms Source.TypeLevel.Utility.available_iff
+#print axioms Source.TypeLevel.Utility.shadowed
+#print axioms ECMA.GenericModules.Function.arity
+#print axioms ECMA.GenericModules.Function.verdict_iff
+#print axioms ECMA.GenericModules.Function.reproduces
+#print axioms ECMA.GenericModules.Function.Reproduces.refutes
+#print axioms ECMA.GenericModules.File.count_eq
+#print axioms ECMA.GenericModules.File.name_at
+#print axioms ECMA.GenericModules.File.arity_at
+#print axioms ECMA.GenericModules.File.verdict_at
+#print axioms ECMA.GenericModules.File.verify_iff
+#print axioms ECMA.GenericModules.Reader.covered
+#print axioms ECMA.GenericModules.readTS_iff
+#print axioms ECMA.GenericModules.Parsed.same
+#print axioms ECMA.GenericModules.Parsed.distinct
+#print axioms ECMA.GenericModules.Parsed.mixed
+#print axioms ECMA.GenericModules.Parsed.covered
+#print axioms ECMA.GenericModules.Parsed.invoked
+#print axioms ECMA.GenericModules.Parsed.correctAt
+#print axioms ECMA.GenericModules.Parsed.exposesAt
+#print axioms ECMA.GenericModules.Parsed.refutedAt
+#print axioms ECMA.GenericModules.Parsed.refutedProgram
+#print axioms ECMA.GenericModules.Parsed.allProved
+#print axioms ECMA.GenericModules.type_iff
+#print axioms ECMA.GenericModules.readPair_iff
+#print axioms ECMA.GenericModules.Corresponds.parsed
+#print axioms ECMA.GenericModules.Corresponds.agrees
+#print axioms ECMA.GenericModules.Corresponds.correctAt
+#print axioms ECMA.GenericModules.Corresponds.exposesAt
+#print axioms ECMA.GenericModules.Corresponds.refutedAt
+#print axioms ECMA.GenericModules.ProgramCorrect.typed
+#print axioms ECMA.GenericModules.Corresponds.refutedProgram
+#print axioms ECMA.GenericModules.Corresponds.allProved
+#print axioms ECMA.GenericModules.program_iff
+#print axioms ECMA.GenericModules.Corresponds.covered
+#print axioms ECMA.GenericModules.Corresponds.blocks
+#print axioms ECMA.GenericModules.TypeCorrectAt.returns
+#print axioms ECMA.GenericModules.CorrectAt.returns
+#print axioms ECMA.GenericModules.CounterexampleAt.replay
+#print axioms ECMA.GenericModules.ProgramCorrect.all
+#print axioms ECMA.GenericModules.Machine.accepts_info
+#print axioms ECMA.GenericModules.Machine.result_exact
+#print axioms ECMA.GenericModules.Machine.accepts_red
+#print axioms ECMA.GenericModules.Machine.aligned_exports
+#print axioms ECMA.GenericModules.Machine.attach_iff
+#print axioms ECMA.GenericModules.Machine.Bridge.closed
+#print axioms ECMA.GenericModules.Machine.Bridge.exports
+#print axioms ECMA.GenericModules.Machine.Bridge.certified
+#print axioms ECMA.GenericModules.Machine.Bridge.entry
+#print axioms ECMA.GenericModules.Machine.Bridge.execute
+#print axioms ECMA.GenericModules.Machine.attached_iff
+#print axioms ECMA.GenericModules.Machine.Attached.slot
+#print axioms ECMA.GenericModules.Machine.Attached.execute
+#print axioms ECMA.GenericModules.Machine.Attached.returns
+#print axioms ECMA.GenericModules.Machine.Attached.satisfiesAt
+#print axioms ECMA.GenericModules.Machine.Attached.replay
+#print axioms ECMA.GenericModules.Machine.Attached.replaysAt
+#print axioms ECMA.GenericModules.Machine.certified_iff
+#print axioms ECMA.GenericModules.Machine.Certified.correct
+#print axioms ECMA.GenericModules.Machine.Certified.all
+#print axioms ECMA.GenericCalls.leaf_executes
+#print axioms ECMA.GenericCalls.leaf_stable
+#print axioms ECMA.GenericCalls.possible_exact
+#print axioms ECMA.GenericCalls.possible_iff
+#print axioms ECMA.GenericCalls.compatible
+#print axioms ECMA.GenericCalls.Declaration.expanded
+#print axioms ECMA.GenericCalls.leaf_callee
+#print axioms ECMA.GenericCalls.File.count_eq
+#print axioms ECMA.GenericCalls.File.name_at
+#print axioms ECMA.GenericCalls.File.verdict_at
+#print axioms ECMA.GenericCalls.File.verify_iff
+#print axioms ECMA.GenericCalls.Linked.count
+#print axioms ECMA.GenericCalls.Linked.names
+#print axioms ECMA.GenericCalls.Linked.slot
+#print axioms ECMA.GenericCalls.Linked.entry
+#print axioms ECMA.GenericCalls.readTS_iff
+#print axioms ECMA.GenericCalls.Parsed.same
+#print axioms ECMA.GenericCalls.Parsed.distinct
+#print axioms ECMA.GenericCalls.Parsed.forwarded
+#print axioms ECMA.GenericCalls.Parsed.invoked
+#print axioms ECMA.GenericCalls.Parsed.forwards
+#print axioms ECMA.GenericCalls.Parsed.correctAt
+#print axioms ECMA.GenericCalls.Parsed.exposesAt
+#print axioms ECMA.GenericCalls.Parsed.refutedAt
+#print axioms ECMA.GenericCalls.Parsed.refutedProgram
+#print axioms ECMA.GenericCalls.Parsed.allProved
+#print axioms ECMA.GenericCalls.type_iff
+#print axioms ECMA.GenericCalls.readPair_iff
+#print axioms ECMA.GenericCalls.Corresponds.parsed
+#print axioms ECMA.GenericCalls.Corresponds.agrees
+#print axioms ECMA.GenericCalls.Corresponds.correctAt
+#print axioms ECMA.GenericCalls.Corresponds.exposesAt
+#print axioms ECMA.GenericCalls.Corresponds.refutedAt
+#print axioms ECMA.GenericCalls.ProgramCorrect.typed
+#print axioms ECMA.GenericCalls.Corresponds.refutedProgram
+#print axioms ECMA.GenericCalls.Corresponds.allProved
+#print axioms ECMA.GenericCalls.program_iff
+#print axioms ECMA.GenericCalls.TypeCorrectAt.returns
+#print axioms ECMA.GenericCalls.CorrectAt.returns
+#print axioms ECMA.GenericCalls.CounterexampleAt.replay
+#print axioms ECMA.GenericCalls.Corresponds.covered
+#print axioms ECMA.GenericCalls.Corresponds.forwards
+#print axioms ECMA.GenericCalls.Parsed.same_body
+#print axioms ECMA.GenericCalls.Parsed.propagates
+#print axioms ECMA.GenericCalls.Machine.accepts_info
+#print axioms ECMA.GenericCalls.Machine.forward_iff
+#print axioms ECMA.GenericCalls.Machine.reaches
+#print axioms ECMA.GenericCalls.Machine.reachesArgs
+#print axioms ECMA.GenericCalls.Machine.attach_iff
+#print axioms ECMA.GenericCalls.Machine.Bridge.closed
+#print axioms ECMA.GenericCalls.Machine.Bridge.exportsArgs
+#print axioms ECMA.GenericCalls.Machine.Bridge.exports
+#print axioms ECMA.GenericCalls.Machine.Bridge.certified
+#print axioms ECMA.GenericCalls.Machine.Bridge.entry
+#print axioms ECMA.GenericCalls.Machine.Bridge.execute
+#print axioms ECMA.GenericCalls.Machine.Bridge.forward
+#print axioms ECMA.GenericCalls.Machine.attached_iff
+#print axioms ECMA.GenericCalls.Machine.Attached.slot
+#print axioms ECMA.GenericCalls.Machine.Attached.execute
+#print axioms ECMA.GenericCalls.Machine.Attached.returns
+#print axioms ECMA.GenericCalls.Machine.Attached.returnsAt
+#print axioms ECMA.GenericCalls.Machine.Attached.replay
+#print axioms ECMA.GenericCalls.Machine.Attached.satisfiesAt
+#print axioms ECMA.GenericCalls.Machine.Attached.replaysAt
+#print axioms ECMA.GenericCalls.Machine.certified_iff
+#print axioms ECMA.GenericCalls.Machine.Certified.correct
+#print axioms ECMA.GenericCalls.Machine.Certified.all
+#print axioms ECMA.GenericCalls.Route.registered
+#print axioms ECMA.GenericCalls.Route.start
+#print axioms ECMA.GenericCalls.Route.member
+#print axioms ECMA.GenericCalls.Route.last
+#print axioms ECMA.GenericCalls.Route.unique
+#print axioms ECMA.GenericCalls.Route.suffix
+#print axioms ECMA.GenericCalls.Route.distinct
+#print axioms ECMA.GenericCalls.Parsed.walk_exact
+#print axioms ECMA.GenericCalls.Parsed.traced
+#print axioms ECMA.GenericCalls.Route.visits
+#print axioms ECMA.GenericCalls.Parsed.visits
+#print axioms ECMA.GenericCalls.SourceTraceAt.matches
+#print axioms ECMA.GenericCalls.Parsed.traceAt
+#print axioms ECMA.GenericCalls.TypeCounterexampleAt.traced
+#print axioms ECMA.GenericCalls.CounterexampleAt.traced
+#print axioms ECMA.GenericCalls.CorrectAt.traced
+#print axioms ECMA.GenericCalls.Machine.advance_step
+#print axioms ECMA.GenericCalls.Machine.advance_run
+#print axioms ECMA.GenericCalls.Machine.forward_ticks
+#print axioms ECMA.GenericCalls.Machine.Bridge.locate
+#print axioms ECMA.GenericCalls.Machine.Bridge.atStep
+#print axioms ECMA.GenericCalls.Machine.Attached.traced
+#print axioms ECMA.GenericCalls.Machine.Attached.traceReplaysAt
+#print axioms ECMA.GenericCalls.Machine.Attached.traceReturnsAt
+#print axioms ECMA.ImportTypes.Request.changeMode
+#print axioms ECMA.ImportTypes.Request.visible_iff
+#print axioms ECMA.ImportTypes.Request.provides_iff
+#print axioms ECMA.ImportTypes.Request.Binds.unique
+#print axioms ECMA.ImportTypes.sameDomain_iff
+#print axioms ECMA.ImportTypes.Exact.admits
+#print axioms ECMA.ImportTypes.Annotation.check_iff
+#print axioms ECMA.ImportTypes.Definition.check_iff
+#print axioms ECMA.ImportTypes.SourceFile.check_iff
+#print axioms ECMA.ImportTypes.Annotation.Denotes.origin
+#print axioms ECMA.ImportTypes.Linked.imported
+#print axioms ECMA.ImportTypes.build_iff
+#print axioms ECMA.ImportTypes.readTriple_iff
+#print axioms ECMA.ImportTypes.Corresponds.linked
+#print axioms ECMA.ImportTypes.Corresponds.scope
+#print axioms ECMA.ImportTypes.Corresponds.coverage
+#print axioms ECMA.ImportTypes.Corresponds.distinct
+#print axioms ECMA.ImportTypes.Corresponds.checked
+#print axioms ECMA.ImportTypes.Corresponds.no_orphans
+#print axioms ECMA.ImportTypes.Corresponds.verdictAt
+#print axioms ECMA.ImportTypes.Corresponds.correctAt
+#print axioms ECMA.ImportTypes.Corresponds.exposesAt
+#print axioms ECMA.ImportTypes.Corresponds.refutedAt
+#print axioms ECMA.ImportTypes.Corresponds.refutedProgram
+#print axioms ECMA.ImportTypes.Corresponds.checkedAll
+#print axioms ECMA.ImportTypes.Corresponds.allProved
+#print axioms ECMA.ImportTypes.program_iff
+#print axioms ECMA.ImportTypes.Corresponds.erased
+#print axioms ECMA.ImportTypes.Corresponds.exports
+#print axioms ECMA.ImportTypes.Corresponds.call
+#print axioms ECMA.ImportTypes.Corresponds.replaceDeclaration
+#print axioms ECMA.ImportTypes.Corresponds.verdicts_unchanged
+#print axioms ECMA.ImportTypes.ProgramCorrect.replaceDeclaration
+#print axioms ECMA.Namespaces.Export.prelude_origin
+#print axioms ECMA.Namespaces.Export.decode_origin
+#print axioms ECMA.Namespaces.Export.decode_list
+#print axioms ECMA.Namespaces.Export.own_iff
+#print axioms ECMA.Namespaces.Export.select_iff
+#print axioms ECMA.Namespaces.Export.forward_is_export
+#print axioms ECMA.Namespaces.Export.import_is_local
+#print axioms ECMA.Namespaces.Export.forwarding_alone
+#print axioms ECMA.Namespaces.Export.available_iff
+#print axioms ECMA.Namespaces.Export.Ordered.distinct
+#print axioms ECMA.Namespaces.Export.Ordered.dependency
+#print axioms ECMA.Namespaces.Export.Route.earlier
+#print axioms ECMA.Namespaces.Export.Route.terminal
+#print axioms ECMA.Namespaces.Export.prepare_iff
+#print axioms ECMA.Namespaces.Export.relocate_implementation
+#print axioms ECMA.Namespaces.Export.implementations
+#print axioms ECMA.Namespaces.Export.agrees_iff
+#print axioms ECMA.Namespaces.Export.linked_calls
+#print axioms ECMA.Namespaces.Export.imported_call
+#print axioms ECMA.Namespaces.Export.local_call
+#print axioms ECMA.Namespaces.Export.readPair_iff
+#print axioms ECMA.Namespaces.Export.Corresponds.sources
+#print axioms ECMA.Namespaces.Export.Corresponds.origin
+#print axioms ECMA.Namespaces.Export.Corresponds.order
+#print axioms ECMA.Namespaces.Export.Corresponds.linked
+#print axioms ECMA.Namespaces.Export.Corresponds.reachable
+#print axioms ECMA.Namespaces.Export.Corresponds.coverage
+#print axioms ECMA.Namespaces.Export.Corresponds.allImplementations
+#print axioms ECMA.Namespaces.Export.Corresponds.checked
+#print axioms ECMA.Namespaces.Export.Corresponds.names
+#print axioms ECMA.Namespaces.Export.Corresponds.distinct
+#print axioms ECMA.Namespaces.Export.Corresponds.invoked
+#print axioms ECMA.Namespaces.Export.Corresponds.main_returns
+#print axioms ECMA.Namespaces.Export.Corresponds.checkedAll
+#print axioms ECMA.Namespaces.Export.Corresponds.violates
+#print axioms ECMA.Namespaces.Export.Corresponds.correct
+#print axioms ECMA.Namespaces.Export.proved_all
+#print axioms ECMA.Namespaces.Export.exact_failure
+#print axioms ECMA.Namespaces.Export.Failure.refutes
+#print axioms ECMA.Namespaces.Export.program_iff
+#print axioms ECMA.Namespaces.Export.decide_pair_iff
+#print axioms ECMA.Namespaces.Export.failure_pair
+#print axioms ECMA.Namespaces.Export.Corresponds.verdicts
+#print axioms ECMA.Namespaces.Export.verdict_pair
+#print axioms ECMA.Namespaces.Export.Corresponds.verdictAt
+#print axioms ECMA.Namespaces.Export.Corresponds.correctAt
+#print axioms ECMA.Namespaces.Export.Corresponds.exposesAt
+#print axioms ECMA.Namespaces.Export.Corresponds.refutedAt
+#print axioms ECMA.Namespaces.Export.Corresponds.refutedProgram
+#print axioms ECMA.Namespaces.Export.Corresponds.satisfies
+#print axioms ECMA.Namespaces.Export.Corresponds.allProved
+#print axioms ECMA.Namespaces.Export.Corresponds.module_iff
+#print axioms ECMA.Namespaces.Export.Corresponds.full
+#print axioms ECMA.Namespaces.Export.publication_key
+#print axioms ECMA.Namespaces.Export.publication_mem
+#print axioms ECMA.Namespaces.Export.Route.member
+#print axioms ECMA.Namespaces.Export.Route.canonical
+#print axioms ECMA.Namespaces.Export.Route.identity_iff
+#print axioms ECMA.Namespaces.Export.Route.extend
+#print axioms ECMA.Namespaces.Export.Route.shared
+#print axioms ECMA.Namespaces.Export.Corresponds.shared
+#print axioms ECMA.Namespaces.Export.Corresponds.invokes
+#print axioms ECMA.Namespaces.Export.Direct.Bound.append
+#print axioms ECMA.Namespaces.Export.Direct.Bound.cons
+#print axioms ECMA.Namespaces.Export.Direct.bound_body
+#print axioms ECMA.Namespaces.Export.Direct.loaded
+#print axioms ECMA.Namespaces.Export.Direct.destination_mem
+#print axioms ECMA.Namespaces.Export.Direct.dispatch_linked
+#print axioms ECMA.Namespaces.Export.Direct.arg_count
+#print axioms ECMA.Namespaces.Export.Direct.Related.result_eq
+#print axioms ECMA.Namespaces.Export.Direct.Related.step_eq
+#print axioms ECMA.Namespaces.Export.Direct.execute_eq
+#print axioms ECMA.Namespaces.Export.Direct.evaluates_iff
+#print axioms ECMA.Namespaces.Export.Direct.qualified
+#print axioms ECMA.Namespaces.Export.Direct.original_slot
+#print axioms ECMA.Namespaces.Export.Direct.source_contract
+#print axioms ECMA.Namespaces.Export.Direct.aligned
+#print axioms ECMA.Namespaces.Export.Direct.interpreted
+#print axioms ECMA.Namespaces.Export.Direct.fulfills_iff
+#print axioms ECMA.Namespaces.Export.Direct.replay
+#print axioms ECMA.Namespaces.Export.Direct.correct_iff
+#print axioms ECMA.Namespaces.Export.Direct.source_index
+#print axioms ECMA.Namespaces.Export.Direct.approved
+#print axioms ECMA.Namespaces.Export.Direct.refuted
+#print axioms ECMA.Namespaces.Export.Direct.program
+#print axioms ECMA.Namespaces.Export.Direct.invoked
+#print axioms ECMA.Namespaces.Export.Direct.main_returns
+#print axioms ECMA.Namespaces.Export.Direct.shared
+#print axioms Source.TypeLevel.Reader.sensitive_call_closed
+#print axioms Source.TypeLevel.Reader.open_removal_direct
+#print axioms ECMA.Purity.Text.Symbolic.term_eq
+#print axioms ECMA.Purity.Text.Symbolic.arguments_eq
+#print axioms ECMA.Purity.Text.Symbolic.enter
+#print axioms ECMA.Purity.Text.Symbolic.lit
+#print axioms ECMA.Purity.Text.Symbolic.get
+#print axioms ECMA.Purity.Text.Symbolic.una
+#print axioms ECMA.Purity.Text.Symbolic.bin
+#print axioms ECMA.Purity.Text.Symbolic.cond
+#print axioms ECMA.Purity.Text.Symbolic.bind
+#print axioms ECMA.Purity.Text.Symbolic.prim
+#print axioms ECMA.Purity.Text.Symbolic.call
+#print axioms ECMA.Purity.Text.Symbolic.nil
+#print axioms ECMA.Purity.Text.Symbolic.cons
 
 def atomName : Atom → String
   | .str => "string"

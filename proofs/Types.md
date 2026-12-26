@@ -56,7 +56,25 @@ export type check_once = [Value<Common>, never];
 
 [Object inference](types/objectInference.ts) supports required fields, literal tags and repeated `infer` names. The latter collect a union of candidates. Writing `[T] extends [{ value: infer V }]` tests the whole union. One missing or optional `value` makes that test fail, as shown by the [inference counterexamples](types/objectInferenceFault.ts).
 
-The reader accepts flat, nonempty objects with distinct string keys and scalar values or unions. Index signatures, key remapping, optional `infer` patterns and ambiguous distributions through aliases are outside this fragment. A missing optional property or conflicting modifiers on a common key can also prevent a verdict. The model assumes the standard ES library without ambient augmentation. For example, `{ id: 1 }` implicitly has `toString`. Comparisons that would need to inspect an inherited member are rejected. The [compiler checks](differential/type-level.mjs) compare the seven implicit keys with `keyof Object` in both compilers.
+[Key remapping](types/remap.ts) uses `as` to rename, duplicate or drop keys. Mapping every key to `never` gives `{}`. When `a` and `b` both map to `all`, the value expression runs once with `K` equal to `"a" | "b"`. In the [collision example](types/remapFault.ts), `[K] extends ["a"] ? true : false` therefore gives `false`. The reader accepts finite string keys and up to 512 source–destination pairs per object. It rejects collisions whose source properties disagree on `readonly` or optionality. Comparisons involving `{}` and non-object types may also require rules outside the model.
+
+The reader accepts flat objects with distinct string keys and scalar values or unions. Index signatures, optional `infer` patterns and ambiguous distributions through aliases are outside this fragment. A missing optional property or conflicting modifiers on a common key can also prevent a verdict. The model assumes the standard ES library without ambient augmentation. For example, `{ id: 1 }` implicitly has `toString`. Comparisons that would need to inspect an inherited member are rejected. The [compiler checks](differential/type-level.mjs) compare the seven implicit keys with `keyof Object` in both compilers.
+
+### Use standard utility types
+
+[Utility types](types/utilities.ts) let you state a law over all subsets of a key set. For example, `Select_ensures` checks that picking keys gives the same result as omitting their complement, including when `K` is `never`.
+
+```ts
+type Profile = { readonly id: 1; tag?: "ok" | undefined; active: boolean | undefined };
+type Select<K extends keyof Profile> = Pick<Profile, K>;
+export type Select_ensures<K extends keyof Profile> = Omit<Profile, Exclude<keyof Profile, K>>;
+```
+
+`Partial`, `Required` and `Readonly` act on each object branch. `Pick` and `Omit` build a single object from common keys. This distinction can change a later conditional, as the [negative examples](types/utilitiesFault.ts) show. `Record` takes finite string keys and scalar values. `Extract` and `Exclude` test each union alternative. `NonNullable` removes `null` and `undefined` and maps `unknown` to `{}`.
+
+Removing optionality can depend on when a type is instantiated. In `type G<T> = Required<{ x?: T }>["x"]`, the projection is evaluated before substitution, so `G<undefined>` is `undefined`. In `Required<{ x?: undefined }>["x"]`, the result is `never`. The reader therefore requires closed arguments for the standard `Required` and for aliases using `-?`. Direct generic copies such as `type R<T> = { [P in keyof T]-?: T[P] }` can still be declared. A bound key can index a closed result such as `R<Profile>[K]`.
+
+The [model](TypeLevel.lean) assumes the standard TypeScript 7.1 definitions of these nine aliases. A [local declaration](types/utilitiesShadow.ts) takes precedence throughout the module. Forward references are rejected. The proof concerns the modeled definitions. The [differential suite](differential/type-level.mjs) checks a finite collection of calls against each compiler's library.
 
 ## Verify variance annotations
 
@@ -80,11 +98,18 @@ export function changed<T extends bigint>(x: T): T {
 "$v" --generic proofs/generics/genericFault.ts
 "$v" --type-level proofs/generics/pairType.ts
 "$v" --generic proofs/generics/choose.ts
+"$v" --type-level proofs/generics/mixed.ts
+"$v" --generic proofs/generics/calls.ts
+"$v" --type-level proofs/generics/callsFault.ts
 ```
 
-The first and third commands intentionally exit 1. The source-only mode `--generic-type` verifies the declared return type. Use `--generic` to also check the emitted JavaScript. Use one type parameter and one value argument per function, or two of each throughout a file. The type parameter ranges over arbitrary subsets of its upper bound. The [proof](GenericFunction.lean) uses positive occurrences in unions and intersections to show that any violation already occurs at the empty set or a singleton containing the input. Some semantic singletons have no literal type syntax in TypeScript.
+The first, third and final commands find counterexamples and exit with code 1. The source-only mode `--generic-type` verifies the declared return type. Use `--generic` to also check the emitted JavaScript. A [single module](generics/mixed.ts) can contain functions with one type parameter and one value argument alongside functions with two of each. The type parameter ranges over arbitrary subsets of its upper bound. The [proof](GenericFunction.lean) uses positive occurrences in unions and intersections to show that any violation already occurs at the empty set or a singleton containing the input. Some semantic singletons have no literal type syntax in TypeScript.
+
+For example, [signedZero.ts](generics/signedZero.ts) returns positive zero when `stabilize` receives `-0`. TypeScript treats the two literal types as mutually assignable. The Lean model distinguishes the signs just as `Object.is` does. Choosing the set containing only `-0` refutes the modeled contracts of `stabilize` and `forwarded`. The result of `widened` still satisfies its `number` contract.
 
 The [two-argument proof](GenericPair.lean) checks [coalesce](generics/choose.ts) against `T | U`. In [swapped](generics/chooseFault.ts) the instantiation `T = "a"`, `U = "b"` permits returning `"b"` at runtime even though the return declaration requires `T`. Use `--generic-pair-type` or [`--generic-pair`](GenericPairMachine.lean) to require two arguments explicitly.
+
+[Unary functions](generics/calls.ts) can forward their argument unchanged with `return wrap(x)`. This requires an acyclic call graph and one argument per function throughout the file. In [callsFault.ts](generics/callsFault.ts), `through(0n)` reaches `forged` via `wrap` and returns `1n`. This violates all three contracts for the singleton type `0n`. The same result satisfies the broader return type `bigint` in `broad`. Counterexamples include a [source call path](GenericCallTrace.lean). For primitive inputs, the JavaScript check also certifies the [execution path](GenericCallTraceMachine.lean).
 
 For primitive arguments, the [execution theorem](GenericFunctionMachine.lean) also establishes the named export's result, unchanged external state and an empty access trace. The generic model treats object and callable references as opaque identities. These inputs have no scalar machine replay. Property access and calls on the argument are excluded. For value postconditions on ordinary functions, see [pure contracts](README.md#start-with-pure-functions).
 

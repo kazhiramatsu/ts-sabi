@@ -64,9 +64,42 @@ fixture("objectInference", ["check_each", "check_entire", "check_optional", "che
 fixture("objectInferenceFault", ["check_locked", "check_optional", "check_repeat", ["Unbox", ['"x"', '"y"']]],
   ["check_locked", "check_repeat", "Unbox"]);
 
+fixture("remap", ["check_public", "check_prefix", "check_keys", "check_empty", "check_never",
+  "check_zero", "check_union", "check_reused", "check_together", "check_separate",
+  ["Mask", ['"a"', '"b"']]]);
+fixture("remapFault", ["check_collision", "check_zero", "check_filtered", ["Show", ['"a"', '"b"']]],
+  ["check_collision", "check_filtered", "Show"]);
+
+fixture("utilities", ["check_optional", "check_restore", "check_explicit", "check_single",
+  "check_common", "check_distribute", "check_extract", "check_record", "check_empty", "check_unknown",
+  "check_nullish", ["Select", ['"id"', '"tag"', '"active"']],
+  ["Present", ['"a"', "2", "false", "null", "undefined"]]]);
+fixture("utilitiesFault", ["check_union", "check_restored", "check_absent", "check_broad",
+  ["Present", ['"a"', "null", "undefined"]]], ["check_union", "check_restored", "check_broad", "Present"]);
+fixture("utilitiesShadow", ["check_pick", "check_exclude", "check_bound", "check_library"]);
+
 // Broad primitive types, literal absorption, readonly variance, tuple
 // positions and blocked versus distributive conditionals are all tested
 // in the checker itself. Neither backend receives an emitted program.
+sources.push({
+  stem: "closedProjection",
+  text: "type R<T> = { [P in keyof T]-?: T[P] };\n" +
+    "type A<T> = { x?: T };\n" +
+    "type B = { x?: 1 | undefined; y: 2 | undefined };\n" +
+    "type check_direct = [Required<A<undefined>>['x'], never];\n" +
+    "type check_alias = [R<A<1 | undefined>>['x'], 1];\n" +
+    "type check_read<K extends 'x' | 'y'> = [Required<B>[K], R<B>[K]];\n" +
+    "type check_literal = [R<{x?: undefined}>['x'], undefined];",
+  names: ["check_direct", "check_alias", ["check_read", ['\"x\"', '\"y\"']], "check_literal"],
+  failures: ["check_literal"],
+});
+sources.push({
+  stem: "shadowRequired",
+  text: "type Required<T> = T; type A<T> = Required<{ x?: T }>['x'];\n" +
+    "type check_shadow = [A<undefined>, undefined];",
+  names: ["check_shadow"], failures: [],
+});
+
 const scalar = ["never", "unknown", "undefined", "null", "string", "number", "bigint", "boolean",
   "true", "false", "symbol", "0", "-1", "0n", "-13n", '"x"', '"\\uD800"', "0 | -1",
   "0 | number", "0n | bigint", '"x" | string', "true | false", "false | undefined", "null | undefined"];
@@ -84,6 +117,15 @@ const optional = [
   "{ id: unknown }", "{ id?: unknown }", "{ id?: boolean }", "{ id: boolean | undefined }",
 ];
 const helpers = [
+  "type Prefix<T> = { [K in keyof T as `key_${K & string}`]: T[K] };",
+  "type ToName<T extends string> = `key_${T}`;",
+  "type DropId<T> = T extends 'id' ? never : T;",
+  "type WithoutId<T> = { [K in keyof T as K extends 'id' ? never : K]: T[K] };",
+  "type Clear<T> = { [K in keyof T as never]: T[K] };",
+  "type AllValues<T> = { [K in keyof T as 'all']: T[K] };",
+  "type AllKeys<T> = { [K in keyof T as 'all']: K };",
+  "type Grouped<T> = { [K in keyof T as 'all']: [K] extends ['id'] ? 1 : 2 };",
+  "type Separated<T> = { [K in keyof T as 'all']: K extends 'id' ? 1 : 2 };",
   "type V = 'outer';",
   "type ReadId<T> = T extends { readonly id: infer V } ? V : 'absent';",
   "type WholeId<T> = [T] extends [{ id: infer V }] ? V : 'absent';",
@@ -181,6 +223,51 @@ for (const row of [...records, ...optional, "never", "unknown", "null", "undefin
   pairs.push(["TaggedId<" + mixed + ">", "TaggedAll<" + mixed + ">"]);
 }
 
+for (const row of [...records, ...optional, "{}", "never",
+  "{ id: 1; alt: 2 } | { id: 3; other: 4 }", "{ readonly id?: 1; readonly age?: 2 }",
+  "{ marker: never; age: false }", "{ id: 1 } | { alternate: 2 }"]) {
+  pairs.push(["keyof Prefix<" + row + ">", row === "never" ? "keyof never" : "ToName<keyof (" + row + ")>"]);
+  pairs.push(["EachValue<Prefix<" + row + ">>", "EachValue<" + row + ">"]);
+  pairs.push(["EachKey<WithoutId<" + row + ">>", "DropId<EachKey<" + row + ">>"]);
+  pairs.push(["Clear<" + row + ">", row === "never" ? "never" : "{}"]);
+  if (row === "{}" || row === "never") continue;
+  pairs.push(["AllValues<" + row + ">['all']", "EachValue<" + row + ">"]);
+  pairs.push(["AllKeys<" + row + ">['all']", "EachKey<" + row + ">"]);
+  pairs.push(["Grouped<" + row + ">['all']", "Separated<" + row + ">['all']"]);
+}
+
+// Compare the selected library aliases to the actual type declarations
+// supplied by each compiler, including branch-preserving transformations
+// and single projections over a union of object types.
+for (const row of [...records, ...optional, "{}", "never",
+  "{ id: 1; alt: 2 } | { id: 3; other: 4 }", "{ id?: true } | { id?: false }",
+  "{ id: 1 } | { id?: 2 }", "{ id: 1 } | { alternate: 2 }"]) {
+  pairs.push(["Partial<" + row + ">", "Loose<" + row + ">"]);
+  pairs.push(["Required<" + row + ">", "Strip<" + row + ">"]);
+  pairs.push(["Readonly<" + row + ">", "Freeze<" + row + ">"]);
+  if (row.includes("} | {") && row.includes("?")) {
+    // Whole negative comparisons can split a union-valued discriminant.
+    // The refusal cases below check that guard. Here compare the reads.
+    pairs.push(["EachValue<Required<Partial<" + row + ">>>", "EachValue<" + row + ">"]);
+  } else pairs.push(["Required<Partial<" + row + ">>", row]);
+  pairs.push(["EachKey<Readonly<" + row + ">>", "EachKey<" + row + ">"]);
+}
+for (const row of [...optional, "{ id: 1; alt: 2 } | { id: 3; other: 4 }",
+  "{ id?: true } | { id?: false }", "{ readonly id: 1 } | { readonly id: 2 }"]) {
+  pairs.push(["Pick<" + row + ", 'id'>", "Omit<" + row + ", 'absent'>"]);
+  pairs.push(["Pick<" + row + ", 'id'>['id']", "Required<" + row + ">['id']"]);
+  pairs.push(["keyof Omit<" + row + ", 'id'>", "never"]);
+}
+for (const t of scalar) {
+  pairs.push(["Record<'a' | 'b', " + t + ">", "{ a: " + t + "; b: " + t + " }"]);
+  pairs.push(["NonNullable<" + t + ">", t === "unknown" ? "{}" : "Exclude<" + t + ", null | undefined>"]);
+  for (const mask of ["string | number | bigint", "false | 0", "null | undefined", "unknown", "never"]) {
+    const includes = "Extract<" + t + ", " + mask + ">";
+    const excludes = "Exclude<" + t + ", " + mask + ">";
+    pairs.push([includes, excludes]);
+    pairs.push([includes + " | " + excludes, t]);
+  }
+}
 for (let i = 0; i < pairs.length; i += 64) {
   const page = pairs.slice(i, i + 64);
   const names = page.map((_, index) => "check_pair" + index);
@@ -199,6 +286,55 @@ sources.push({
 const objectMembers = ["constructor", "toString", "toLocaleString", "valueOf", "hasOwnProperty",
   "isPrototypeOf", "propertyIsEnumerable"];
 const excluded = [
+  // When a projection is evaluated before instantiation, T can supply
+  // undefined again even after a '-?' operation. Both compilers check
+  // the actual result in every case, including delayed projections.
+  ["openRequired", "type G<T> = Required<{x?: T}>['x']; type check_order = [G<undefined>, never];",
+    "Both<check_order[0], undefined>"],
+  ["openHandwritten", "type R<T> = { [P in keyof T]-?: T[P] }; type G<T> = R<{x?: T}>['x']; type check_order = [G<undefined>, never];",
+    "Both<check_order[0], undefined>"],
+  ["openDelayed", "type R<T> = { [P in keyof T]-?: T[P] }; type G<T> = R<{x?: T}>; type check_order = [G<undefined>['x'], never];",
+    "Both<check_order[0], never>"],
+  ["openMapped", "type A = {x?: 1}; type G<T> = { [P in keyof A]-?: T }; type B<T> = G<T>['x']; type check_order = [B<undefined>, never];",
+    "Both<check_order[0], undefined>"],
+  ["openNested", "type A<U> = { x?: U }; type R<X> = { +readonly [P in keyof X] - /*x*/ ? : X[P]; }; type G<T> = R<A<T>>['x']; type check_order = [G<1 | undefined>, 1];",
+    "Both<check_order[0], 1 | undefined>"],
+  ["openProjection", "type G<T> = Required<Partial<{x: T}>>['x']; type check_order = [G<1 | undefined>, 1];",
+    "Both<check_order[0], 1 | undefined>"],
+  ["openConditional", "type G<T> = Required<{x?: T}>['x']; type check_order = [G<undefined> extends never ? true : false, true];",
+    "Both<check_order[0], false>"],
+  ["openInfer", "type check_order = [undefined extends infer U ? Required<{ x?: U }>['x'] : 0, never];",
+    "Both<check_order[0], undefined>"],
+  ["openMappedIndex", "type A = {x?: 1}; type check_order = [undefined extends infer U ? { [P in keyof A]-?: U }['x'] : 0, never];",
+    "Both<check_order[0], undefined>"],
+  ["openKey", "type R<T> = { [P in keyof T]-?: T[P] }; type G = { [K in 'x']: R<{x?: K}>['x'] }; type check_order = [G['x'], 'x'];",
+    "Both<check_order[0], 'x'>"],
+  ...["{ id?: true } | { id?: false }", "{ id: 1 } | { id?: 2 }"].map((t, i) => ["utilitySplit" + i,
+    "type A = " + t + "; type check_split = [Required<Partial<A>>, A];",
+    "No<check_split[1], check_split[0]>"]),
+  ["shadowLibrary", "type check_forward = [Partial<{id: 1}>, 2]; type Partial<T> = 2;",
+    "Both<check_forward[0], check_forward[1]>"],
+  ["orphanLibrary", "type Partial_ensures<T extends never> = never;",
+    "Both<Partial_ensures<never>, never>"],
+  ["libraryPrimitive", "type check_string = [Readonly<string>, string];", "Both<check_string[0], string>"],
+  ["libraryArray", "type check_array = [Readonly<number[]>, readonly number[]];",
+    "Both<check_array[0], check_array[1]>"],
+  ["libraryTuple", "type check_tuple = [Required<[1]>, [1]];", "Both<check_tuple[0], [1]>"],
+  ["utilityMixed", "type check_mix = [Pick<{id:1} | {id?:2}, 'id'>, {id?:1|2}];",
+    "Both<check_mix[0], check_mix[1]>"],
+  ["utilityReadonly", "type check_mix = [Omit<{readonly id:1} | {id:2}, never>, {id:1|2}];",
+    "Both<check_mix[0], check_mix[1]>"],
+  ["libraryWideKey", "type check_open = [Record<string, 1>, {id:1}];", "Both<check_open[0]['id'], 1>"],
+  ["libraryNever", "type check_bottom = [Pick<never, 'x'>, {x:never}];",
+    "Both<check_bottom[0], check_bottom[1]>"],
+  ["utilityUnknown", "type check_nullable = [NonNullable<unknown>, 1];", "Yes<1, check_nullable[0]>"],
+  ["mixedOptional", "type A = { a?: 1; b: 2 }; type Group = { [K in keyof A as 'all']: A[K] };",
+    "Both<Group, { all?: 1 | 2 }>"],
+  ["mixedReadonly", "type A = { readonly a:1; b:2 }; type Group = { [K in keyof A as 'all']: A[K] };",
+    "Both<Group, { readonly all: 1 | 2 }>"],
+  ["unknownUnion", "type check_unknown = [unknown, {} | undefined | null];",
+    "Both<check_unknown[0], check_unknown[1]>"],
+  ["emptyObject", "type check_empty = [1, {}];", "Yes<check_empty[0], check_empty[1]>"],
   ["inferPrimitive", "type check_infer = [string extends {length: infer X} ? X : false, number];",
     "Both<check_infer[0], check_infer[1]>"],
   ["inferInherited", "type check_infer = [{id:1} extends {valueOf: infer X} ? true : false, true];",

@@ -433,6 +433,100 @@ fn generic_dispatch_preserves_every_export_and_the_source_only_boundary() -> Res
 }
 
 #[test]
+fn generic_dispatch_is_selected_from_the_entire_file() -> Result<()> {
+    let cases: &[(&str, Feature, Feature, &[&str])] = &[
+        (
+            include_str!("../../../../proofs/generics/generic.ts"),
+            Feature::Generic,
+            Feature::GenericType,
+            &["identity", "asBig", "optional", "classify"],
+        ),
+        (
+            include_str!("../../../../proofs/generics/pairType.ts"),
+            Feature::GenericPair,
+            Feature::GenericPairType,
+            &["recover", "prefer"],
+        ),
+        (
+            include_str!("../../../../proofs/generics/mixed.ts"),
+            Feature::GenericModule,
+            Feature::GenericModuleType,
+            &["id", "coalesce", "asBig", "choose"],
+        ),
+        (
+            include_str!("../../../../proofs/generics/mixedFault.ts"),
+            Feature::GenericModule,
+            Feature::GenericModuleType,
+            &["swapped", "overwrite", "first", "unchanged"],
+        ),
+        (
+            include_str!("../../../../proofs/generics/calls.ts"),
+            Feature::GenericCall,
+            Feature::GenericCallType,
+            &["twice", "identity", "wrap", "asBig", "forwarded"],
+        ),
+        (
+            include_str!("../../../../proofs/generics/callsFault.ts"),
+            Feature::GenericCall,
+            Feature::GenericCallType,
+            &["through", "forged", "wrap", "broad", "keep"],
+        ),
+    ];
+    for &(source, runtime, typed, names) in cases {
+        let choice = Feature::Generic.resolve(source)?;
+        assert_eq!(choice.0, runtime);
+        assert_eq!(choice.1, names);
+        assert_eq!(
+            Feature::contract(&program::parse_checked(source)?),
+            Some(choice)
+        );
+        assert!(!runtime.type_only());
+        assert!(typed.type_only());
+        let chosen = Feature::GenericType.resolve(source)?;
+        assert_eq!(chosen.0, typed);
+        assert_eq!(chosen.1, names);
+        assert_eq!(Feature::type_contract(source)?, chosen);
+        assert_eq!(runtime.inspect(source)?, names);
+        assert_eq!(typed.inspect(source)?, names);
+    }
+    Ok(())
+}
+
+#[test]
+fn generic_routing_rejects_unsupported_delegation_without_dropping_exports() -> Result<()> {
+    let id = "export function id<T>(x:T):T{return x;}";
+    let call = "export function wrap<T>(x:T):T{return id(x) as T;}";
+    let pair = "export function two<T,U>(x:T,y:U):T{return x;}";
+    for valid in [format!("{id}{call}"), format!("{call}{id}")] {
+        assert_eq!(Feature::Generic.resolve(&valid)?.0, Feature::GenericCall);
+        assert_eq!(Feature::type_contract(&valid)?.0, Feature::GenericCallType);
+        assert!(Feature::GenericModule.inspect(&valid).is_err());
+        assert!(Feature::GenericPairType.inspect(&valid).is_err());
+    }
+    for invalid in [
+        call.to_string(),
+        format!("{id}{call}{pair}"),
+        format!("{id}{call}{id}"),
+        format!("{id}{call} const extra = 1;"),
+        format!("{pair}{id}").replace("function two", "function id"),
+        format!("{pair}{id}").replace("(x:T):T", "(x:T,y:T):T"),
+        format!("{pair}{id}").replace("export function id", "function id"),
+        format!("{id}{call}").replace("id(x)", "wrap(x)"),
+        format!("{id}{call}").replace("return x;", "return wrap(x);"),
+        format!("{id}{call}").replace("id(x)", "x(x)"),
+        format!("{id}{call}").replace("id(x)", "id(x,x)"),
+        format!("{id}{call}").replace("id(x)", "id(y)"),
+        format!("{id}{call}").replace("id(x)", "id<T>(x)"),
+        format!("{id}{call}").replace("id(x)", "id?.(x)"),
+    ] {
+        assert!(Feature::Generic.resolve(&invalid).is_err(), "{invalid}");
+        assert!(Feature::GenericType.resolve(&invalid).is_err(), "{invalid}");
+        assert!(Feature::type_contract(&invalid).is_err(), "{invalid}");
+    }
+    Ok(())
+}
+
+#[test]
 fn type_proofs_cannot_publish_or_consume_js() {
     for args in [
         vec!["--emit-js".into(), "file.js".into(), "a.ts".into()],
@@ -442,6 +536,8 @@ fn type_proofs_cannot_publish_or_consume_js() {
             Execution::TypeLevel,
             Execution::Operation(Feature::GenericType),
             Execution::Operation(Feature::GenericPairType),
+            Execution::Operation(Feature::GenericModuleType),
+            Execution::Operation(Feature::GenericCallType),
             Execution::Operation(Feature::Variance),
         ] {
             let err = verify_execution(&args, exec).unwrap_err();
@@ -467,6 +563,8 @@ fn source_only_certificates_bind_all_claims_and_reject_unsupported_domains() -> 
         "type check_x<T extends string> = [T, T];",
         "type Bound = 1; type check_x<Bound extends 1|2, X extends Bound> = [X|1,1];",
         "type Bad<out T> = (x: T) => Missing;",
+        r#"type Req<T> = { [P in keyof T]-?: T[P] }; type G<T> = Req<{ x?: T }>["x"]; export type check_order = [G<undefined>, never];"#,
+        r#"type G<T> = Required<{ x?: T }>["x"]; export type check_order = [G<undefined>, never];"#,
     ] {
         fs::write(&source, invalid)?;
         assert!(check("--emit").is_err(), "{invalid}");

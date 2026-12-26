@@ -53,6 +53,8 @@ v=target/release/ts-verify
 
 `--pure-text` は再帰のないプログラムを TS の宣言型の範囲で検証します。実装と仕様の双方で、到達する全ての `.length` が[プリミティブな文字列](EcmaPureText.lean)を読むことを `text_receiver` で示します。[文字列自身の長さプロパティ](EcmaPureTextBox.lean) は UTF-16 のコード単位を数えます。対象の呼び出しでは、どのステップ上限でも `text_unchanged` が外部状態の保存と空のアクセス履歴を保証します。[型アサーションで数値が残る例](pureText/unsafeGuard.ts) や [getter の可能性がある例](pureText/unsupportedGetter.ts) は未判定です。`--harness --pure-text --jobs 1` では [fault.ts](pureText/fault.ts) の反例を含む例を検査できます。[長さの仕様](pureText/length.ts) は成立しますが、`--require-unique` を付けると、空文字列に対する `===` が `+0` と `-0` の両方を許すことが分かります。
 
+`text_index` は実装と仕様で実際に評価した添字について、対象が文字列で、添字が 0 以上かつ長さ未満の整数であることを示します。この範囲では[文字列自身のプロパティ](EcmaPureTextIndexBox.lean)が 1 個の UTF-16 コード単位を返すため、[継承した getter](EcmaPureTextKey.lean) を呼びません。[先頭を読む例](pureText/first.ts) と [型を絞る例](pureText/guardedIndex.ts) はこの条件を満たします。[絵文字の仕様](quoted.ts)では、`r === "😀"` が成り立つときだけ `r[0]` と `r[1]` を読むので、どちらにも実際のコード単位があります。[仕様だけで無条件に添字を読む例](pureText/unguardedContract.ts) は、実装が入力をそのまま返していても未判定です。[無条件の読み取り](pureText/unguardedIndex.ts) や [`?.[0]`](pureText/optionalIndex.ts) では空文字列、[範囲だけを比較する例](pureText/weakIndex.ts) では `0.5` という添字で継承した getter を呼ぶ可能性があるため、未判定です。
+
 ## 独立した実行規則を通す
 
 `--require-ecma` は通常の `--require-js` の検査に加え、出力 JS から [EcmaRead.lean](EcmaRead.lean) が引数や戻り値の型に依存しない実行プログラムを作ります。対象はプリミティブ値を扱う関数の直接呼び出しと一部の組み込みです。配列引数は対象外です。
