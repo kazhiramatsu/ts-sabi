@@ -90,6 +90,9 @@ pub(crate) const MODELS: &[&str] = &[
     "SourceTokens",
     "SourceTemplate",
     "TypeApplication",
+    "ElementPattern",
+    "CallableTypes",
+    "LocalExports",
     "Surface",
     "Quoted",
     "GuardSource",
@@ -112,6 +115,8 @@ pub(crate) const MODELS: &[&str] = &[
     "RecordTypes",
     "RecordKeys",
     "MappedKeys",
+    "TemplateKeys",
+    "TupleIndex",
     "ScalarKinds",
     "ScalarSyntax",
     "ScalarTerms",
@@ -333,18 +338,6 @@ pub(crate) const OBJECT_MODELS: &[&str] = &[
     "ObjectReplay",
     "ObjectScriptReplay",
     "ObjectKeyOrder",
-    "ObjectGraphCore",
-    "ObjectGraphAssign",
-    "ObjectGraphExpr",
-    "ObjectGraphSlice",
-    "ObjectGraphSpread",
-    "ObjectGraphMerge",
-    "ObjectGraphFresh",
-    "ObjectGraphExec",
-    "ObjectGraphReplay",
-    "ObjectGraphSpec",
-    "ObjectGraphCapture",
-    "ObjectGraphRead",
 ];
 
 pub(crate) const ASYNC_MODELS: &[&str] = &[
@@ -591,16 +584,21 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "DisposableStackContract",
     "RegExpSyntax",
     "RegExpMatch",
+    "RegExpBehind",
     "RegExpDerivative",
+    "RegExpTracker",
+    "RegExpTrackerLaws",
     "RegExpAutomaton",
     "RegExpAlphabet",
     "RegExpSurrogate",
     "RegExpStream",
+    "RegExpLook",
     "RegExpProduct",
     "RegExpFrontier",
     "RegExpDecision",
     "RegExpClasses",
     "RegExpParse",
+    "RegExpLookRead",
     "RegExpRead",
     "RegExpExact",
     "AsyncArrayFold",
@@ -621,6 +619,7 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "AsyncArrayCustomClose",
     "RegExpIndexOrder",
     "RegExpIndexOffset",
+    "RegExpIndexAhead",
     "RegExpIndexSearch",
     "RegExpIndexRuntime",
     "RegExpIndexSeries",
@@ -630,6 +629,53 @@ pub(crate) const ASYNC_MODELS: &[&str] = &[
     "RegExpIndexExact",
     "RegExpIndexProgram",
     "RegExpBoundary",
+    "ObjectGraphCore",
+    "ObjectGraphAssign",
+    "ObjectGraphExpr",
+    "ObjectGraphSlice",
+    "ObjectGraphSpread",
+    "ObjectGraphMerge",
+    "ObjectGraphFresh",
+    "ObjectGraphRange",
+    "ObjectGraphArrayCopy",
+    "ObjectGraphJoin",
+    "ObjectGraphPatch",
+    "ObjectGraphMap",
+    "ObjectGraphEach",
+    "ObjectGraphFold",
+    "ObjectGraphFilter",
+    "ObjectGraphExec",
+    "ObjectGraphReplay",
+    "ObjectGraphSpec",
+    "ObjectGraphCapture",
+    "ObjectGraphRead",
+    "PromiseDeferred",
+    "PromiseDeferredHistory",
+    "PromiseDeferredRun",
+    "PromiseDeferredLaws",
+    "PromiseDeferredEarly",
+    "PromiseDeferredMixed",
+    "PromiseDeferredSource",
+    "PromiseDeferredRead",
+    "PromiseDeferredContract",
+    "PromiseRaceChain",
+    "PromiseRaceQueue",
+    "PromiseRaceRun",
+    "PromiseRaceLaws",
+    "PromiseRaceRead",
+    "PromiseDeferredDispatch",
+    "RegExpGroups",
+    "RegExpPositionRuntime",
+    "RegExpPositionOrigin",
+    "RegExpPositionCondition",
+    "RegExpPositionRead",
+    "RegExpPositionProgram",
+    "RegExpPositionExact",
+    "AsyncGeneratorQueue",
+    "AsyncGeneratorQueueRun",
+    "AsyncGeneratorQueueLaws",
+    "AsyncGeneratorQueueRead",
+    "AsyncGeneratorQueueContract",
 ];
 
 #[derive(Clone, Copy)]
@@ -1080,7 +1126,7 @@ fn prove_with(
     code.push_str(&definitions(program, source)?);
     let mut messages = Vec::new();
     let mut audits = initial_audits(program);
-    let translated = direct::emit(&mut code, program, &plans, &mut audits)?;
+    let translated = direct::emit(&mut code, program, &plans, &mut audits, evidence)?;
     if !matches!(evidence, Evidence::Source)
         && (!translated.is_empty() || mode == Mode::AllowTranslation)
     {
@@ -1128,14 +1174,10 @@ fn prove_with(
         }
     }
     let has_refutation = failures == 0 && (!ambiguous.is_empty() || !partial.is_empty());
-    match evidence {
-        Evidence::Source => {}
-        Evidence::JavaScript(js) => emission::correspondence(&mut code, &mut audits, js)?,
-        Evidence::Project(input, outputs) => {
-            project::correspondence(&mut code, &mut audits, input)?;
-            if let Some(js) = outputs {
-                project::emission(&mut code, &mut audits, js)?;
-            }
+    if let Evidence::Project(input, outputs) = evidence {
+        project::correspondence(&mut code, &mut audits, input)?;
+        if let Some(js) = outputs {
+            project::emission(&mut code, &mut audits, js)?;
         }
     }
     if let Some(plan) = &machine {

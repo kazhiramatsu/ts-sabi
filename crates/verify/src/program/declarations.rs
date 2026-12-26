@@ -108,10 +108,42 @@ impl Function {
     }
 }
 
+pub(crate) fn export_list(
+    a: &NodeArena,
+    id: NodeId,
+    listed: &mut BTreeSet<&'static str>,
+) -> Result<()> {
+    let clause = required(a.node(id).as_export_declaration())?;
+    if clause.module_specifier.is_some()
+        || clause.is_type_only
+        || clause.modifiers.is_some()
+        || clause.attributes.is_some()
+    {
+        return Err("expected a list of local value exports".into());
+    }
+    let entries = required(a.node(required(clause.export_clause)?).as_named_exports())?;
+    for &item in a.node_array(required(entries.elements)?).nodes {
+        let s = required(a.node(item).as_export_specifier())?;
+        if s.is_type_only || s.property_name.is_some() {
+            return Err("type-only and renamed exports are unsupported".into());
+        }
+        let name = ident(a, s.name)?;
+        if !listed.insert(name) {
+            return Err(format!("duplicate export {name}"));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn collect(a: &NodeArena, statements: &[NodeId]) -> Result<Vec<Function>> {
     let mut functions = Vec::new();
     let mut names = BTreeSet::new();
+    let mut listed = BTreeSet::new();
     for (i, &id) in statements.iter().enumerate() {
+        if a.node(id).kind == K::ExportDeclaration {
+            export_list(a, id, &mut listed)?;
+            continue;
+        }
         if matches!(
             a.node(id).kind,
             K::TypeAliasDeclaration | K::InterfaceDeclaration | K::EmptyStatement
@@ -124,6 +156,17 @@ pub(crate) fn collect(a: &NodeArena, statements: &[NodeId]) -> Result<Vec<Functi
             return Err(format!("duplicate declaration {}", f.name));
         }
         functions.push(f);
+    }
+    for f in &mut functions {
+        if listed.remove(f.name) {
+            if f.exported {
+                return Err(format!("duplicate export {}", f.name));
+            }
+            f.exported = true;
+        }
+    }
+    if let Some(name) = listed.first() {
+        return Err(format!("export {name} requires a local function"));
     }
     Ok(functions)
 }

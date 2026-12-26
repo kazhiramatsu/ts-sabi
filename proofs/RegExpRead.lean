@@ -1,4 +1,4 @@
-import RegExpParse
+import RegExpLookRead
 import RegExpDecision
 import EffectRead
 
@@ -63,7 +63,7 @@ def closeBody (raw : List Nat) : Option (List Nat) := do
   | _ => punct 125 raw
 
 def testCall (arg : Ident) (raw : List Nat) : Option (Query × List Nat) := do
-  let (p, flags, tail) ← scanLiteral (trivia raw)
+  let (p, flags, tail) ← AheadReader.literal (trivia raw)
   let after ← keyword "test" (← punct 46 tail)
   let (name, more) ← word (← punct 40 after)
   _root_.guard (name == arg)

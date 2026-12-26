@@ -114,6 +114,12 @@ have their own specifications. The fee is `1n` on every bigint input.
 [broken.ts](project/broken.ts) reverses the subtraction. Its failure is
 intentional. Unreachable files in the directory are excluded.
 
+A function can be exported at its declaration or listed in a local
+`export { f, g };` clause before or after the declaration. See
+[prices.ts](project/prices.ts) and [listed.ts](project/listed.ts).
+[LocalExports.lean](LocalExports.lean) checks that each listed name
+identifies a single local value and has no duplicate export.
+
 Use leading named value imports such as
 `import { retail } from "./retail.js";`. The semicolon is required.
 Each specifier denotes a sibling `.ts` file. File stems use ASCII letters,
@@ -791,6 +797,56 @@ string discriminants or collects primitive value types across variants.
 An array indexed by the type `number` yields its element type.
 [indexedTypeFaults.ts](indexedTypeFaults.ts) covers an incorrect key
 predicate and a wrong coordinate.
+
+[inferElement.ts](inferElement.ts) extracts the element of a closed
+readonly array with `T extends readonly (infer U)[] ? U : never` or
+`ReadonlyArray<infer U>`. [The reader](ElementPattern.lean) scopes the
+binder to the true arm. A primitive fallback or the original input is
+allowed. A projection resolving to `never` cannot define a verified
+parameter. [inferElementFault.ts](inferElementFault.ts) finds zero after
+resolving both the parameter and the result.
+
+[callableTypes.ts](callableTypes.ts) reads a single function or constructor
+signature and projects its types with `Parameters<F>[i]`, `ReturnType<F>`,
+`ConstructorParameters<C>[i]` and `InstanceType<C>`. A top-level alias
+may use `typeof` on a local function with explicit annotations.
+[CallableTypes.lean](CallableTypes.lean) distinguishes call signatures
+from constructors and proves the origin and index of a selected parameter.
+The signature uses required parameters with primitive or named types.
+Overloads, generic signatures and explicit `this` are excluded. These
+types disappear during emission and require no call to the declared
+constructor. [callableTypeFault.ts](callableTypeFault.ts) selects the
+second argument and fails at `0n`.
+
+[tupleTypes.ts](tupleTypes.ts) uses numeric index types on named and
+unnamed tuple aliases with primitive fields. [TupleIndex.lean](TupleIndex.lean)
+proves the meaning of a fixed position, a final rest element and
+`T[number]`. [tupleTypeFault.ts](tupleTypeFault.ts) exposes the
+`undefined` alternative of an optional field. This projection concerns
+type annotations. It does not establish that an array has a value at
+a particular runtime index.
+
+[templateKeys.ts](templateKeys.ts) combines finite string domains into
+template literal types. Every substitution ranges independently over its
+domain. [TemplateKeys.lean](TemplateKeys.lean) proves that the accepted
+set contains exactly the concatenations, including collisions from
+different substitutions. Products exceeding 128 combinations before
+deduplication are rejected. See [templateKeyFault.ts](templateKeyFault.ts).
+
+[mappedTypes.ts](mappedTypes.ts) uses finite mapped types. The
+[reader](MappedKeys.lean) supports a uniform field type and copying a
+record's fields with `[P in keyof T]: T[P]`. It also accepts finite
+`Record`, `Pick`, `Omit`, `Readonly` and `Required` on the supported
+single-row shapes. Key remapping and optional properties are outside
+this fragment. See the [swapped-field counterexample](mappedTypeFault.ts).
+
+[recordIndex.ts](recordIndex.ts) reads stable data properties by string
+literal and computed key. [ScalarRecords.lean](ScalarRecords.lean)
+proves the order of evaluation and successful lookup with a permitted
+tag for every valid receiver and common key. A missing field is a
+projection failure. Getter and proxy effects have separate
+[operational models](Operations.md). [recordIndexFault.ts](recordIndexFault.ts)
+refutes an assertion that ignores the selected axis.
 
 [genericData.ts](genericData.ts) instantiates data aliases and interfaces with `bigint`, `boolean`, `string` or `number`. Examples include `Pair<bigint, boolean>`, `ReadonlyArray<bigint>`, `T | undefined` and `readonly T[]`. [Type substitution](TypeApplication.lean) is local to the declaration and preserves property keys such as the first `T` in `{ T: T }`. Bounds, defaults, nested applications and generic functions are outside this fragment. [A swapped field](genericDataFault.ts) produces a concrete record counterexample.
 

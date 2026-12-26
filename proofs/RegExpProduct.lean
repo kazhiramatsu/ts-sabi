@@ -1,4 +1,4 @@
-import RegExpStream
+import RegExpLook
 
 namespace ECMA.RegExp
 open JSText
@@ -6,7 +6,7 @@ open JSText
 /- A query tests a fresh, unmodified non-global, non-sticky RegExp against
    its string argument, and may invert the result. -/
 structure Query where
-  pattern : Pattern
+  pattern : Look
   negated : Bool
   unicode : Bool := false
   multiline : Bool := false
@@ -15,11 +15,11 @@ structure Query where
 def Query.test (q : Query) (xs : Units) : Bool := q.pattern.testWith q.unicode q.multiline xs != q.negated
 
 def Query.Executes (q : Query) (xs : Units) (out : Bool) : Prop :=
-  (out ≠ q.negated ↔ Hit q.multiline q.pattern (decode q.unicode xs))
+  (out ≠ q.negated ↔ q.pattern.Hit q.multiline (decode q.unicode xs))
 
 theorem Query.executes (q : Query) (xs : Units) (out : Bool) :
     q.Executes xs out ↔ q.test xs = out := by
-  rw [Executes, ← Pattern.testWith_iff, test]
+  rw [Executes, ← Look.testWith_iff, test]
   cases out <;> cases q.negated <;> cases q.pattern.testWith q.unicode q.multiline xs <;> decide
 
 structure Pair where
@@ -64,7 +64,7 @@ theorem Pair.walk_append (s : Pair) (xs ys : Units) :
 theorem compare_iff (q r : Query) (xs : Units) :
     (compareQueries q r).Fails xs ↔ q.test xs ≠ r.test xs := by
   rw [Pair.Fails, Pair.walk_fields]
-  simp only [Pair.bad, compareQueries, Query.test, Pattern.testWith, bne_iff_ne]
+  simp only [Pair.bad, compareQueries, Query.test, Look.testWith, bne_iff_ne]
 
 theorem Pair.shortest_exists (s : Pair) (xs : Units) (failed : s.Fails xs) :
     ∃ ys, s.Shortest ys := by

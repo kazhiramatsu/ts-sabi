@@ -90,7 +90,7 @@ impl Side<'_> {
         }
         self.begin(code, super::Phase::Certificate)?;
         let mut local = initial_audits(self.program);
-        let translated = direct::emit(code, self.program, &plans, &mut local)?;
+        let translated = direct::emit(code, self.program, &plans, &mut local, evidence)?;
         if !translated.is_empty() {
             return Err(format!(
                 "{}: comparison requires direct source verification for {}",
@@ -107,8 +107,7 @@ impl Side<'_> {
         typing::verified(code, &mut local, &tasks, true)?;
         match evidence {
             Evidence::Source => {}
-            Evidence::JavaScript(js) => {
-                super::emission::correspondence(code, &mut local, js)?;
+            Evidence::JavaScript(_) => {
                 super::emission::consequences(code, &mut local, true, false, false);
             }
             Evidence::Project(input, outputs) => {

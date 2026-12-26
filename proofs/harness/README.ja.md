@@ -30,6 +30,8 @@ target/release/ts-verify --harness --node --case for-await --strict --json > tar
 
 通常の証明には [実行規則のガイド](../Operations.ja.md) の条件が適用されます。Node の版は `cohort.node` です。たとえば [for await...of](../differential/for-await.md) は Node v25.2.1 で 53 件中 49 件の完全一致と 4 件の差がありました。`cases[].node_differences` で両方の観測を確認できます。既知の差が修正されれば一致件数が増え、新たな差や異なる観測は通常モードでも失敗します。[スプレッドの getter の順序](../differential/spread-order.md) は同じ Node で 9 件中 5 件の一致と 4 件の差がありました。いずれも最終値のほかに呼び出しの順序や例外を照合します。
 
+[配列を検索して早期終了する場合](../differential/async-array-find.md) は同期イテレーターの `return` を読む際の例外を含み、同じ Node で 528 件中 504 件一致、24 件が異なります。[Unicode 正規表現の語境界と先読み](../differential/regexp-boundary.md) は 48 件中 32 件一致、16 件が異なります。再現には `--harness --node --case async-array-find --case regexp-boundary --json` を使います。差分が 1 件でもあれば失敗させるには `--strict` を付けます。
+
 ## 任意の入力を一括検証する
 
 ```sh
@@ -56,7 +58,7 @@ target/release/ts-verify --batch --project --require-ecma --require-unique --req
 | `coverage.expected_claims`、`coverage.claims`、`coverage.unaccounted` | 登録された明示仕様数、集計できた仕様数、集計から漏れた仕様数です。既定の検証モードで最後の値と `unknown` がともに 0 件であることを要求します |
 | `coverage.proved` と `coverage.refuted` | 正しさを示せた仕様数と、違反する入力を検査した仕様数です。プロジェクト内の同一モジュールは入口ごとに数えます |
 | `coverage.quality_checked` | 一意性と全域性を検査した仕様数です。これを分母に `unique` と `total` を確認します。固定の動作を証明したケースは `coverage.cases.operational` で別に数えます |
-| `coverage.ambiguous` と `coverage.partial` | 許容する結果が複数ある仕様数と、ある候補で真偽値を返さない仕様数です。同じ仕様が両方に入ることがあります |
+| `coverage.ambiguous` と `coverage.partial` | 許容する結果が複数ある仕様数と、ある候補で真偽値を返さない仕様数です。[ambiguousPartial.ts](../ambiguousPartial.ts) のように同じ仕様が両方に入ることがあります |
 | `coverage.cases.unsupported` | 型検査を通った後、純粋関数向けの変換器が指定の理由で拒否したケース数です。別の検証モードで扱える場合があります |
 | `coverage.node_matches`、`node_differences`、`node_unsupported`、`node_syntax_rejections` | 有限の実行例のうち完全一致、既知の差、モデルの対象外、両側が構文エラーとした件数です。証明数には加えません |
 | `syntax.groups` | 構文の分類別に AST、字句を含む総数、仕様を証明したケース・反例を得たケース・固定の動作を証明したケースに出現した AST の種類数を示します。重複があります |
@@ -89,6 +91,12 @@ target/release/ts-verify --harness --case valid --case invalid --case state/coun
 - `performance.memory` は OS の `getrusage` が返す実行プロセス自身と終了済み子プロセスの最大常駐メモリをバイトで示します。プロセス群の同時使用量の合計は計測しません。取得できない値は `null` です。
 - 基準から **p95、初回ビルド時間、子プロセスの最大常駐メモリが 15% 以上増加**、または **毎分の処理件数が 10% 以上低下** したら要調査とし、`--baseline` では終了コードを非ゼロにします。比率は初期の運用目標であり、絶対的な速度保証はありません。
 - 比較には成功した JSON を使います。入力の指紋、実行段階、反復回数、同時実行数、OS・CPU 構成、デバッグ設定、Lean の指定などが異なる基準は受け付けません。入力の指紋は測定対象を識別するためのもので、証明書の照合には元のテキストを使用します。
+
+### 全体計測の読み方
+
+macOS arm64 の固定版 477 ケースを release ビルド、`LEAN_NUM_THREADS=2`、`--jobs 2`、各 1 回で調べた例では、明示仕様 856 件のうち 610 件を証明し、246 件の違反を確認しました。未判定と集計漏れは各 0 件です。品質も検査した 405 件のうち 362 件は結果が一意で、396 件は全域でした。構文専用の 10 ケース、実行規則を検査した 21 ケースは仕様数に加えません。
+
+同時に他の試験を走らせたこの例では初回構築 117.83 秒、バッチ 980.81 秒、毎分 52.37 仕様、構築込みで毎分 46.75 仕様、1 ケースの p95 は 10.52 秒、子プロセスの最大常駐メモリは 2,013,626,368 バイトでした。負荷や対象集合の違う測定値は回帰判定の基準に使えません。性能変更の比較では同じファイル、同じ実行条件で基準を取り直します。
 
 ### 初回の計測例
 

@@ -23,7 +23,7 @@ def lengthOf (s : Promises.State) : Option JSNumber := do
   return n
 
 def Answer.length : Answer → Option JSNumber
-  | .snapshots .. | .aggregate .. => some (.fromBig 2)
+  | .snapshots .. | .aggregate .. | .values .. => some (.fromBig 2)
   | _ => none
 
 def snapshot (s : Promises.State) (a : Obj) (i : Nat) : Option Reply := do
@@ -39,13 +39,16 @@ def snapshot (s : Promises.State) (a : Obj) (i : Nat) : Option Reply := do
   let .prim (.big n) ← field o reasonKey | none
   return .rejected n
 
-def readErrors (s : Promises.State) (r : Ref) : Option (Int × Int) := do
-  _root_.guard (r == arena.aggregate)
-  let some ⟨.data (.ref p) true,false,true⟩ := (s.heap r).own errorsKey | none
+def readValues (s : Promises.State) (p : Ref) : Option (Int × Int) := do
   let a ← pairArray s p
   let .prim (.big x) ← field a (.index 0) | none
   let .prim (.big y) ← field a (.index 1) | none
   return (x,y)
+
+def readErrors (s : Promises.State) (r : Ref) : Option (Int × Int) := do
+  _root_.guard (r == arena.aggregate)
+  let some ⟨.data (.ref p) true,false,true⟩ := (s.heap r).own errorsKey | none
+  readValues s p
 
 def observe (m : Method) (s : Promises.State) : Option Answer := do
   match m,← s.promises arena.target with
@@ -53,7 +56,12 @@ def observe (m : Method) (s : Promises.State) : Option Answer := do
   | .allSettled,.fulfilled (.ref r) =>
     let a ← pairArray s r
     return .snapshots (← snapshot s a 0) (← snapshot s a 1)
-  | .any,.fulfilled (.prim (.big n)) => return .winner n
+  | .any,.fulfilled (.prim (.big n)) | .race,.fulfilled (.prim (.big n)) => return .winner n
+  | .race,.rejected (.thrown (.prim (.big n)))
+  | .all,.rejected (.thrown (.prim (.big n))) => return .rejection n
+  | .all,.fulfilled (.ref r) =>
+    let (x,y) ← readValues s r
+    return .values x y
   | .any,.rejected (.thrown (.ref r)) =>
     let (x,y) ← readErrors s r
     return .aggregate x y

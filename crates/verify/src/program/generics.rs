@@ -9,7 +9,16 @@ pub(super) type Bindings = BTreeMap<&'static str, Sort>;
 pub(crate) fn builtin(name: &str) -> bool {
     matches!(
         name,
-        "ReadonlyArray" | "Pick" | "Omit" | "Record" | "Readonly" | "Required"
+        "ReadonlyArray"
+            | "Pick"
+            | "Omit"
+            | "Record"
+            | "Readonly"
+            | "Required"
+            | "ReturnType"
+            | "InstanceType"
+            | "Parameters"
+            | "ConstructorParameters"
     )
 }
 
@@ -64,7 +73,11 @@ impl Domains {
         params: Option<NodeArrayId>,
         body: NodeId,
     ) -> Result<()> {
-        if self.aliases.contains_key(name) || self.templates.contains_key(name) {
+        if self.aliases.contains_key(name)
+            || self.templates.contains_key(name)
+            || self.tuples.contains_key(name)
+            || self.callables.contains_key(name)
+        {
             return Err(format!("duplicate type declaration {name}"));
         }
         if builtin(name) {
@@ -72,6 +85,18 @@ impl Domains {
         }
         let params = parameters(a, params)?;
         if params.is_empty() {
+            if let Some(shape) = self.callable(a, body)? {
+                self.callables.insert(name, shape);
+                return Ok(());
+            }
+            if let Some(sort) = self.projection(a, body, true)? {
+                self.aliases.insert(name, sort);
+                return Ok(());
+            }
+            if let Some(layout) = super::tuple::Layout::parse(a, body)? {
+                self.tuples.insert(name, layout);
+                return Ok(());
+            }
             let sort = self.resolve(a, body)?;
             self.aliases.insert(name, sort);
         } else {
@@ -83,6 +108,16 @@ impl Domains {
     pub(super) fn apply(&mut self, a: &NodeArena, name: &str, args: NodeArrayId) -> Result<Sort> {
         if builtin(name) && name != "ReadonlyArray" {
             return self.utility(a, name, a.node_array(args).nodes);
+        }
+        if let Some(t) = self.templates.get(name) {
+            if a.node(t.body).kind == K::ConditionalType {
+                let ([param], &[arg]) = (t.params.as_slice(), a.node_array(args).nodes) else {
+                    return Err(format!("{name}: expected one array inference argument"));
+                };
+                let (param, body) = (*param, t.body);
+                let ty = self.resolve(a, arg)?;
+                return self.element_condition(a, body, &Bindings::from([(param, ty)]));
+            }
         }
         let args = a
             .node_array(args)

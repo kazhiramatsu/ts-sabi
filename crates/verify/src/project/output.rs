@@ -61,30 +61,61 @@ fn parse(module: &Module, text: String) -> Result<Output> {
     let mut offset = 0;
     let mut imports = Vec::new();
     let mut bodies = 0;
+    let mut listed = BTreeSet::new();
+    let mut direct = BTreeSet::new();
+    let mut declarations = false;
     for &id in statements {
         let stmt = a.node(id);
         if stmt.as_import_declaration().is_some() {
-            if bodies != 0 {
+            if declarations {
                 return Err(format!("{filename}: import after a declaration").into());
             }
             imports.push(import(a, id, &text)?);
             offset = stmt.end as usize;
         } else if stmt.as_function_declaration().is_some() || stmt.as_variable_statement().is_some()
         {
-            bodies += 1;
-        } else {
-            // The emitter can add a final `export {};` module marker.
-            let empty_marker = stmt
-                .as_export_declaration()
-                .filter(|e| e.module_specifier.is_none() && !e.is_type_only)
-                .and_then(|e| e.export_clause)
-                .and_then(|clause| a.node(clause).as_named_exports())
-                .and_then(|names| names.elements)
-                .is_some_and(|ids| a.node_array(ids).nodes.is_empty());
-            if !empty_marker || statements.last() != Some(&id) {
-                return Err(format!("{filename}: unexpected top-level statement").into());
+            let (mods, name) = if let Some(f) = stmt.as_function_declaration() {
+                (f.modifiers, f.name)
+            } else {
+                let var = stmt.as_variable_statement().ok_or("expected variable")?;
+                let decl = var
+                    .declaration_list
+                    .and_then(|l| a.node(l).as_variable_declaration_list())
+                    .and_then(|list| list.declarations)
+                    .ok_or("missing binding list")?;
+                let &[one] = a.node_array(decl).nodes else {
+                    return Err("expected one closure per statement".into());
+                };
+                (
+                    var.modifiers,
+                    a.node(one).as_variable_declaration().and_then(|d| d.name),
+                )
+            };
+            if mods.is_some_and(|items| {
+                a.node_array(items)
+                    .nodes
+                    .iter()
+                    .any(|&m| a.node(m).kind == tsc_syntax::SyntaxKind::ExportKeyword)
+            }) {
+                direct.insert(crate::program::ident(a, name)?);
             }
+            bodies += 1;
+            declarations = true;
+        } else if stmt.as_export_declaration().is_some() {
+            crate::program::declarations::export_list(a, id, &mut listed)?;
+            declarations = true;
+        } else {
+            return Err(format!("{filename}: unexpected top-level statement").into());
         }
+    }
+    let expected = module
+        .values
+        .iter()
+        .filter(|v| v.exported)
+        .map(|v| v.name.as_str())
+        .collect::<BTreeSet<_>>();
+    if !direct.is_disjoint(&listed) || direct.union(&listed).copied().ne(expected) {
+        return Err(format!("{filename}: emitted exports differ from TypeScript").into());
     }
     if bodies != module.values.len() || !text.is_char_boundary(offset) {
         return Err(format!("{filename}: JavaScript declaration mismatch").into());
@@ -178,6 +209,16 @@ mod tests {
         let output = parse(&module, format!("{prefix}{body}"))?;
         assert_eq!(output.offset, prefix.len());
         assert_eq!(&output.text[output.offset..], body);
+        let listed = body.replace("export const", "const");
+        parse(&module, format!("{prefix} export {{ step }}; {listed}"))?;
+        for changed in [
+            format!("{prefix} export {{ step_ensures }}; {listed}"),
+            format!("{prefix} export {{ hidden }}; {listed}"),
+            format!("{prefix} export {{}}; {listed}"),
+            format!("export {{ step }}; {prefix} {listed}"),
+        ] {
+            assert!(parse(&module, changed.clone()).is_err(), "{changed}");
+        }
         for changed in [
             "",
             "import { add } from './math.js';",

@@ -1,4 +1,4 @@
-import PromiseDeferredLaws
+import PromiseDeferredMixed
 import AsyncRead
 
 namespace ECMA.Promises.Deferred
@@ -41,12 +41,16 @@ inductive Contract where
   | snapshots (left right : Payload)
   | winner (value : Arithmetic)
   | aggregate (left right : Arithmetic)
+  | rejection (reason : Arithmetic)
+  | values (left right : Arithmetic)
   deriving DecidableEq
 
 def Contract.eval (s : Effect.Store) : Contract → Answer
   | .snapshots a b => .snapshots (a.eval s) (b.eval s)
   | .winner v => .winner (v.eval s)
   | .aggregate a b => .aggregate (a.eval s) (b.eval s)
+  | .rejection r => .rejection (r.eval s)
+  | .values a b => .values (a.eval s) (b.eval s)
 
 theorem Contract.terminates (s : Effect.Store) (post : Contract) :
     post.eval s ≠ .pending := by cases post <;> simp [eval]
@@ -62,9 +66,16 @@ structure File where
   postParam : Ident
   result : Ident
   post : Contract
+  prior : List Statement := []
   deriving DecidableEq
 
-def File.commands (f : File) (x : Int) := f.statements.map (Statement.eval (environment f.param x))
+def File.early (f : File) (x : Int) := f.prior.map (Statement.eval (environment f.param x))
+
+def File.late (f : File) (x : Int) := f.statements.map (Statement.eval (environment f.param x))
+
+-- This replay is in reaction order. The actual source execution uses
+-- early and late separately and preserves the original chronology.
+def File.commands (f : File) (x : Int) := reactionOrder (f.early x) (f.late x)
 
 def File.output (f : File) (x : Int) := expected f.method (history (f.commands x))
 
@@ -75,6 +86,11 @@ def File.judge (f : File) (x : Int) := decide (f.output x = f.required x)
 theorem File.judge_iff (f : File) (x : Int) :
     f.judge x = true ↔ Execution f.method (f.commands x) (f.required x) := by
   rw [File.judge,decide_eq_true_eq,execution_iff,eq_comm]
+  rfl
+
+theorem File.judge_mixed (f : File) (x : Int) :
+    f.judge x = true ↔ MixedExecution f.method (f.early x) (f.late x) (f.required x) := by
+  rw [File.judge,decide_eq_true_eq,mixed_execution_iff,eq_comm]
   rfl
 
 theorem File.pending_fails (f : File) (x : Int)

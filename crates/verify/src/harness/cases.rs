@@ -18,6 +18,14 @@ fn boundary_differences() -> Vec<Value> {
             rows.push(json!({"name":name,"lean":format!("{name} {lean}"),"node":format!("{name} {node}")}));
         }
     }
+    for (i, expected, observed) in [(0, 4, 2), (1, 4, 2), (2, 4, 2), (3, 3, 2), (7, 2, 1)] {
+        let name = format!("ahead-{i}");
+        rows.push(json!({
+            "name": name,
+            "lean": format!("{name} true {expected} true"),
+            "node": format!("{name} true {observed} true")
+        }));
+    }
     rows
 }
 
@@ -236,7 +244,13 @@ impl Observed {
         Ok(())
     }
 
-    fn project(&mut self, run: &Run<'_>, input: &Project, good: bool) -> Result<()> {
+    fn project(
+        &mut self,
+        run: &Run<'_>,
+        input: &Project,
+        goal: super::catalog::ProjectGoal,
+    ) -> Result<()> {
+        let good = goal.violation.is_none();
         let program = input.translate()?;
         let expected = if good {
             Expected::Specifications(0, 0)
@@ -245,8 +259,14 @@ impl Observed {
         };
         let report =
             proof::check_project(run.work, &program, input, expected.mode(), true, run.model)?;
-        self.audit(&input.entry, expected, 4, program.claims.len(), &report)?;
-        if input.modules.len() != 4 {
+        self.audit(
+            &input.entry,
+            expected,
+            goal.claims,
+            program.claims.len(),
+            &report,
+        )?;
+        if input.modules.len() != goal.modules {
             return Err("unexpected project size".into());
         }
         let goals = if good {
@@ -261,13 +281,10 @@ impl Observed {
         }) {
             return Err("incomplete project emission checks".into());
         }
-        if !good
-            && !report
-                .messages
-                .iter()
-                .any(|m| m == "fee: counterexample (0n), postcondition false")
-        {
-            return Err("missing project counterexample for fee".into());
+        if let Some(witness) = goal.violation {
+            if !report.messages.iter().any(|m| m == witness) {
+                return Err(format!("missing project counterexample for {}", goal.name).into());
+            }
         }
         self.evidence = Some("project-independent-js");
         if run.verbose && verdict(&program, report) != expected.exit_code() {
@@ -537,8 +554,8 @@ impl Run<'_> {
             Suite::Effect { heap, count, bad } => {
                 obs.effects(self.work, &source, heap, count, bad, self.model)
             }
-            Suite::Project(good) => {
-                obs.project(self, project.as_ref().ok_or("missing project")?, good)
+            Suite::Project(goal) => {
+                obs.project(self, project.as_ref().ok_or("missing project")?, goal)
             }
             Suite::Operation(f, expected) => {
                 let (name, js) = f.emit(self.work, &source)?;

@@ -1,9 +1,11 @@
 import PromiseCombinatorsProperties
 
-/- ECMA-262 2025 §§27.2.4.2, 27.2.4.3, 27.2.4.9. Construct two
+/- ECMA-262 2025 §§27.2.4.1–3, 27.2.4.5, 27.2.4.9. Construct two
    independent Promise.withResolvers capabilities. Install the combinator
-   while both are pending. Evaluate any finite sequence of synchronous
-   resolve/reject calls before the host dispatches jobs. The holder
+   while both are pending in this module. PromiseDeferredEarly also
+   permits registration after one or both have settled. Evaluate any
+   finite sequence of synchronous resolve/reject calls before the host
+   dispatches jobs. The holder
    objects are fresh and never escape. No mutations, inherited lookups,
    species changes, user thenables, external jobs or later settlement
    sources. Only primitive bigint settlements are admitted. -/
@@ -12,12 +14,14 @@ open Objects
 open Combinators (Kind Session Arena Frame data)
 
 inductive Method where
-  | allSettled | any
+  | allSettled | any | race | all
   deriving DecidableEq
 
 def Method.kind : Method → Kind
   | .allSettled => .allSettled
   | .any => .any
+  | .race => .race
+  | .all => .all
 
 inductive Side where
   | left | right
@@ -126,6 +130,8 @@ inductive Answer where
   | winner (x : Int)
   | snapshots (left right : Reply)
   | aggregate (left right : Int)
+  | rejection (reason : Int)
+  | values (left right : Int)
   deriving DecidableEq
 
 def expected : Method → History → Answer
@@ -134,6 +140,12 @@ def expected : Method → History → Answer
   | .any,.both .left (.rejected a) (.rejected b)
   | .any,.both .right (.rejected b) (.rejected a) => .aggregate a b
   | .allSettled,.both .left a b | .allSettled,.both .right b a => .snapshots a b
+  | .race,.first _ (.fulfilled x) | .race,.both _ (.fulfilled x) _ => .winner x
+  | .race,.first _ (.rejected e) | .race,.both _ (.rejected e) _ => .rejection e
+  | .all,.first _ (.rejected e) | .all,.both _ (.rejected e) _ => .rejection e
+  | .all,.both _ (.fulfilled _) (.rejected e) => .rejection e
+  | .all,.both .left (.fulfilled x) (.fulfilled y)
+  | .all,.both .right (.fulfilled y) (.fulfilled x) => .values x y
   | _,_ => .pending
 
 end ECMA.Promises.Deferred

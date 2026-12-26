@@ -5,9 +5,15 @@ import SourceTemplate
    field name that happens to spell a parameter remains a field name. -/
 namespace Source
 
+structure CallableType where
+  construct : Bool
+  params : List (List Item)
+  result : List Item
+
 structure TypeDefinition where
   params : List (List Nat)
   terms : List Item
+  callable : Option CallableType := none
 
 abbrev TypeBindings := List (List Nat × TypeDefinition)
 

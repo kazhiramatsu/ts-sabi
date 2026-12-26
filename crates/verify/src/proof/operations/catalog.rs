@@ -40,6 +40,8 @@ macro_rules! features {
 
 features! {
     // Explicit contracts
+    RegExpPosition("--regexp-position", "ECMA.RegExp.Position", "RegExpPositionExact", "regexp_position",
+        "first match offsets for every UTF-16 string, including no match and unpaired surrogates"),
     RegExpIndex("--regexp-index", "ECMA.RegExp.Index", "RegExpIndexProgram", "regexp_index",
         "all UTF-16 strings and binary64 starting positions, repeated tests and lastIndex bounds on the same object"),
     RegExp("--regexp", "ECMA.RegExp", "RegExpExact", "regexp",
@@ -74,6 +76,8 @@ features! {
         "private static fields after initialization and every response in every admitted call history"),
     Closure("--closure", "ECMA.Closures", "ClosureLaws", "closure",
         "all bigint inputs, lexical cells, strict receivers, call traces and a true _ensures"),
+    AsyncQueue("--async-queue", "ECMA.AsyncGenerators.Queued", "AsyncGeneratorQueueContract", "async_queue",
+        "all bigint inputs, ordered generator request promises, pending prefixes and the declared _responses after settlement"),
     Consume("--consume", "ECMA.AsyncGenerators.Consumer", "AsyncGeneratorConsumerLaws", "consume",
         "a terminating for-await consumer, fulfilled bigint and a true _ensures for every bigint input"),
     AssignSpec("--assign-spec", "ECMA.Objects.Assign.Spec", "ObjectAssignSpecRead", "assign_spec",
@@ -130,6 +134,8 @@ features! {
         "all stable dense bigint arrays, for-await jobs and the stated fold result on fulfillment"),
     AsyncIteration("--async-iteration", "ECMA.AsyncIteration", "AsyncIterationLaws", "async_iteration",
         "one async iterator pull, early exit, close effects and the specified completion for every bigint input"),
+    Deferred("--deferred", "ECMA.Promises.Deferred.Entry", "PromiseDeferredDispatch", "deferred",
+        "two Promise.withResolvers instances, first settlement, reaction order and the declared completion for every bigint input"),
     Adoption("--adoption", "ECMA.PromiseAdoption", "PromiseAdoptionLaws", "promise_adoption",
         "finite promise chains with nested fulfillment, rejection and job ordering for every bigint input"),
     Thenable("--thenable", "ECMA.Thenables", "ThenableLaws", "thenable",
@@ -173,8 +179,10 @@ features! {
 }
 
 pub(super) const CONTRACTS: &[Feature] = &[
+    Feature::RegExpPosition,
     Feature::RegExpIndex,
     Feature::RegExp,
+    Feature::AsyncQueue,
     Feature::Consume,
     Feature::Factory,
     Feature::Receiver,
@@ -218,6 +226,7 @@ pub(super) const CONTRACTS: &[Feature] = &[
     Feature::ProxySpec,
     Feature::ArrayRead,
     Feature::Thenable,
+    Feature::Deferred,
     Feature::Adoption,
     Feature::Promise,
     Feature::ForOf,

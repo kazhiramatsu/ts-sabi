@@ -1,5 +1,6 @@
 import ScalarSequence
 import RecordFlow
+import RecordKeys
 import Effects
 
 /- Property initializers run in source order. Only the resulting values
@@ -53,6 +54,44 @@ theorem field_read_tag {s : Schema} {v : s.Payload} {k : Key} {x : Value}
     (ok : fieldDomain rows k = some d) (read : (getField Term.ret s k v).execute = .ok x) :
     x.tag ∈ d.tags :=
   (field_domain_iff ok _).mpr ⟨_, mem, Schema.property_tag nd ((field_read_exact ..).mp read)⟩
+
+/-- Computed property access evaluates the receiver before the key. Only
+    ordinary, stable data properties are modeled in the scalar reader. -/
+def atKey (s : Schema) (v : s.Payload) (k : Key) : Term Value :=
+  getField Term.ret s k v
+
+def indexValue (s : Schema) (v : Term s.Payload) (k : Term Key) : Term Value :=
+  Term.bind v fun row => Term.bind k (atKey s row)
+
+def readIndex (s : Schema) (v : ρ → Term s.Payload) (k : ρ → Term Key) :
+    Option (Typed ρ) := do
+  let keys ← s.keys
+  let domain ← s.indexedDomain keys
+  return Typed.fromValue domain (fun p => indexValue s (v p) (k p))
+
+theorem index_order (s : Schema) (v : Term s.Payload) (k : Term Key) :
+    (indexValue s v k).execute = v.execute.bind (fun row =>
+      k.execute.bind (fun key => (atKey s row key).execute)) := by
+  simp only [indexValue,Term.execute_bind]
+
+theorem index_exact {s : Schema} {v : Term s.Payload} {k : Term Key}
+    {row : s.Payload} {key : Key} (receiver : v.execute = .ok row)
+    (argument : k.execute = .ok key) (x : Value) :
+    (indexValue s v k).execute = .ok x ↔ s.object row key = some x := by
+  rw [index_order,receiver,argument]
+  exact field_read_exact ..
+
+theorem index_total {s : Schema} {v : Term s.Payload} {k : Term Key}
+    {row : s.Payload} {key : Key} {keys : Labels} {domain : Domain}
+    (nd : s.distinct = true) (common : s.keys = some keys)
+    (tags : s.indexedDomain keys = some domain)
+    (receiver : v.execute = .ok row) (valid : s.Valid row)
+    (argument : k.execute = .ok key) (member : key ∈ keys.values) :
+    ∃ x, (indexValue s v k).execute = .ok x ∧ x.tag ∈ domain.tags := by
+  obtain ⟨x,found⟩ := (Schema.keys_iff nd common key).mp member row valid
+  exact ⟨x,(index_exact receiver argument x).mpr found,
+    (Schema.indexedDomain_iff nd tags x.tag).mpr
+      ⟨key,member,row,valid,(s.view_keys row).1,x,found,rfl⟩⟩
 
 structure Initializer (ρ : Type) where
   key : Key

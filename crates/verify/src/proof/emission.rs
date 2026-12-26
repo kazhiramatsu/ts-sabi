@@ -3,11 +3,20 @@ use super::{encode_text, Result};
 
 pub(super) fn correspondence(code: &mut String, audits: &mut Vec<String>, js: &str) -> Result<()> {
     encode_text(code, "emittedText", js)?;
+    // One kernel computation lets the source and emitted checks share
+    // reductions of the two readers. Keep the individual conclusions and
+    // their audits for callers that use them independently.
     code.push_str(
-        "theorem javascript_bindings : Source.JavaScript.bindings emittedText =
-    Source.JavaScript.expectedBindings sourceText := by decide +kernel
+        "theorem module_readings :
+    Source.Scalar.library sourceText declarations = some functions ∧
+    Source.JavaScript.bindings emittedText = Source.JavaScript.expectedBindings sourceText ∧
+    Source.JavaScript.library sourceText emittedText declarations = some functions := by decide +kernel
+theorem source_library : Source.Scalar.library sourceText declarations = some functions :=
+  module_readings.1
+theorem javascript_bindings : Source.JavaScript.bindings emittedText =
+    Source.JavaScript.expectedBindings sourceText := module_readings.2.1
 theorem javascript_library : Source.JavaScript.library sourceText emittedText declarations =
-    some functions := by decide +kernel
+    some functions := module_readings.2.2
 theorem javascript_agrees : Source.JavaScript.Agrees sourceText emittedText declarations :=
   ⟨canonical, javascript_bindings,
     ⟨functions, source_library, javascript_library, by decide +kernel⟩, by decide +kernel⟩
@@ -21,6 +30,7 @@ theorem javascript_verdict (i j : Nat) (args : List Source.Scalar.Datum) :
   javascript_agrees.judge_eq i j args\n",
     );
     audits.extend([
+        "module_readings".into(),
         "javascript_bindings".into(),
         "javascript_library".into(),
         "javascript_agrees".into(),

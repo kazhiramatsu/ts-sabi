@@ -144,6 +144,7 @@ impl Module {
         // An ambient TypeScript name (e.g. Date) could be captured by a
         // different module's private alias after concatenation. This
         // fragment only admits references to aliases in the current file.
+        let functions = program::declarations::collect(a, statements)?;
         let mut nonlocal_types = BTreeSet::new();
         for &statement in statements {
             let parent = a.node(statement);
@@ -156,9 +157,15 @@ impl Module {
                         .and_then(|t| t.type_parameters)
                 });
             let formals = program::type_parameters(a, params)?;
-            let mut pending = vec![statement];
-            while let Some(id) = pending.pop() {
+            let mut pending = vec![(statement, formals)];
+            while let Some((id, bound)) = pending.pop() {
                 let node = a.node(id);
+                if let Some(query) = node.as_type_query() {
+                    let name = program::ident(a, query.expr_name)?;
+                    if !functions.iter().any(|f| f.name == name) {
+                        return Err(format!("typeof {name} needs a local function").into());
+                    }
+                }
                 if let Some(reference) =
                     node.as_type_reference().map(|r| r.type_name).or_else(|| {
                         node.as_expression_with_type_arguments()
@@ -167,19 +174,38 @@ impl Module {
                 {
                     let name = program::ident(a, reference)?;
                     if !types.iter().any(|ty| ty == name)
-                        && !formals.contains(&name)
+                        && !bound.contains(&name)
                         && !program::builtin_type(name)
                     {
                         nonlocal_types.insert(name.to_owned());
                     }
                 }
+                // A mapped key belongs to the value type. An inferred
+                // element belongs to the true arm, never to the fallback.
+                let binding = if let Some(m) = node.as_mapped_type() {
+                    m.type_parameter
+                        .and_then(|p| a.node(p).as_type_parameter())
+                        .and_then(|p| program::ident(a, p.name).ok())
+                        .zip(m.r#type)
+                } else if let Some(test) = node.as_conditional_type() {
+                    test.extends_type
+                        .and_then(|t| program::inferred_element(a, t).ok())
+                        .zip(test.true_type)
+                } else {
+                    None
+                };
                 tsc_syntax::for_each_child(a, node, |child| {
-                    pending.push(child);
+                    let mut scope = bound.clone();
+                    if let Some((binder, body)) = binding {
+                        if body == child {
+                            scope.push(binder);
+                        }
+                    }
+                    pending.push((child, scope));
                     false
                 });
             }
         }
-        let functions = program::declarations::collect(a, statements)?;
         if functions.is_empty() {
             return Err("each module must implement a function or a guard".into());
         }

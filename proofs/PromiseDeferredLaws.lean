@@ -131,4 +131,57 @@ theorem any_pending (cmds : List Signal) :
   | first side x => cases x <;> simp [expected]
   | both side x y => cases side <;> cases x <;> cases y <;> simp [expected]
 
+def Reply.raceAnswer : Reply → Answer
+  | .fulfilled x => .winner x
+  | .rejected e => .rejection e
+
+theorem race_first (side : Side) (x : Reply) (later : List Signal) :
+    Execution .race (⟨side,x⟩ :: later) x.raceAnswer := by
+  rw [execution_iff,history,List.foldl_cons]
+  change _ = expected .race (later.foldl History.add (.first side x))
+  induction later with
+  | nil => cases x <;> rfl
+  | cons cmd tail ih =>
+    rw [List.foldl_cons,History.add]
+    split
+    · exact ih
+    · rw [saturated]
+      cases x <;> rfl
+
+theorem race_pending (cmds : List Signal) : Execution .race cmds .pending ↔ cmds = [] := by
+  cases cmds with
+  | nil => rw [execution_iff]; simp [history,expected]
+  | cons cmd tail =>
+    obtain ⟨side,x⟩ := cmd
+    rw [execution_iff,← execution_iff.mp (race_first side x tail)]
+    cases x <;> simp [Reply.raceAnswer]
+
+theorem all_first_rejection (side : Side) (e : Int) (later : List Signal) :
+    Execution .all (⟨side,.rejected e⟩ :: later) (.rejection e) := by
+  rw [execution_iff,history,List.foldl_cons]
+  change _ = expected .all (later.foldl History.add (.first side (.rejected e)))
+  induction later with
+  | nil => rfl
+  | cons cmd tail ih =>
+    rw [List.foldl_cons,History.add]
+    split
+    · exact ih
+    · rw [saturated]
+      rfl
+
+theorem all_order (side : Side) (x y : Int) (later : List Signal) :
+    Execution .all (⟨side,.fulfilled x⟩ :: ⟨side.other,.fulfilled y⟩ :: later)
+      (if side = .left then .values x y else .values y x) := by
+  rw [execution_iff,full_history]
+  cases side <;> rfl
+
+theorem all_pending (cmds : List Signal) :
+    Execution .all cmds .pending ↔
+      history cmds = .empty ∨ ∃ side x, history cmds = .first side (.fulfilled x) := by
+  rw [execution_iff]
+  cases history cmds with
+  | empty => simp [expected]
+  | first side x => cases x <;> simp [expected]
+  | both side x y => cases side <;> cases x <;> cases y <;> simp [expected]
+
 end ECMA.Promises.Deferred

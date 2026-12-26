@@ -270,8 +270,11 @@ pub(super) fn emit(
                 }
                 for (j, sort) in params.iter().enumerate() {
                     if let Sort::Labels(idx) = sort {
-                        let patterns = vec!["rfl"; program.labels[*idx].len()].join(" | ");
-                        writeln!(code,"  all_goals simp only [List.mem_cons, List.not_mem_nil, or_false] at domain{j}\n  all_goals rcases domain{j} with {patterns}")?;
+                        typing::split_labels(
+                            code,
+                            program.labels[*idx].len(),
+                            &format!("domain{j}"),
+                        )?;
                     }
                     if let Sort::Record(id) = sort {
                         writeln!(code, "  all_goals cases x{j} using Record{id}.split")?;

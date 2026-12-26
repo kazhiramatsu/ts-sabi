@@ -330,6 +330,41 @@ fn a_dependency_type_alias_is_not_in_scope_in_the_entry() -> Result<()> {
 }
 
 #[test]
+fn local_type_binders_do_not_leak_to_other_branches_or_files() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let main = dir.path().join("main.ts");
+    fs::write(
+        dir.path().join("lib.ts"),
+        format!("type U = bigint; type K = string;\n{ID}"),
+    )?;
+    let prefix =
+        "type Row = { x: bigint }; type Extract<T> = T extends readonly (infer U)[] ? U : never;";
+    let good = format!("{IMPORT}\n{prefix} type Copy = {{ [K in keyof Row]: Row[K] }};\n{ENTRY}");
+    fs::write(&main, &good)?;
+    Project::load(&main)?.translate()?;
+    for (bad, missing) in [
+        (good.replace(": never;", ": U;"), "U"),
+        (good.replace("keyof Row", "K"), "K"),
+        (
+            good.replace("type Row =", "type Outside = K; type Row ="),
+            "K",
+        ),
+    ] {
+        fs::write(&main, bad)?;
+        let error = Project::load(&main)?
+            .translate()
+            .err()
+            .expect("free type was captured")
+            .to_string();
+        assert!(
+            error.contains(&format!("type {missing} is not a local alias")),
+            "{error}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn javascript_directory_options_require_project_mode() -> Result<()> {
     use javascript::Target;
     use std::ffi::OsString;
@@ -532,5 +567,29 @@ fn type_parameters_only_bind_in_their_own_declaration() -> Result<()> {
         err.to_string().contains("type T is not a local alias"),
         "{err}"
     );
+    Ok(())
+}
+
+#[test]
+fn type_queries_resolve_only_module_local_functions() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let main = dir.path().join("main.ts");
+    fs::write(
+        dir.path().join("lib.ts"),
+        format!(
+            "{}\n{ID}",
+            ID.replace("export ", "").replace("id", "hidden")
+        ),
+    )?;
+    fs::write(
+        &main,
+        format!("{IMPORT}\ntype Local = typeof run;\n{ENTRY}"),
+    )?;
+    Project::load(&main)?.translate()?;
+    fs::write(
+        &main,
+        format!("{IMPORT}\ntype Captured = typeof hidden;\n{ENTRY}"),
+    )?;
+    load_error(&main, "typeof hidden needs a local function");
     Ok(())
 }

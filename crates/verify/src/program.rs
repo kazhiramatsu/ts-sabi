@@ -5,6 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use tsc_syntax::{parse_source_file, NodeArena, NodeId, ParseOptions, SyntaxKind as K};
 use tsc_types::NodeFlags;
 mod array;
+mod callable;
+mod conditional;
+pub(crate) use conditional::binder as inferred_element;
 mod countdown;
 pub(super) mod declarations;
 mod flow;
@@ -19,10 +22,12 @@ mod records;
 mod search;
 mod slice;
 pub(crate) mod stateful;
+mod template_keys;
 mod text_concat;
 mod text_search;
 mod text_unit;
 mod tokens;
+mod tuple;
 mod unions;
 pub use iteration::{Element, Loop};
 use records::Record;
@@ -87,6 +92,9 @@ struct Domains {
     records: Vec<Record>,
     aliases: BTreeMap<&'static str, Sort>,
     templates: BTreeMap<&'static str, generics::Template>,
+    functions: BTreeMap<&'static str, callable::Shape>,
+    callables: BTreeMap<&'static str, callable::Shape>,
+    tuples: BTreeMap<&'static str, tuple::Layout>,
     labels: Vec<Vec<Vec<u16>>>,
 }
 
@@ -99,8 +107,12 @@ fn string_literals(a: &NodeArena, id: NodeId, out: &mut BTreeSet<Vec<u16>>) -> O
             string_literals(a, item, out)?;
         }
     } else {
-        let literal = a.node(n.as_literal_type()?.literal?).as_string_literal()?;
-        out.insert(a.text_js(literal.text).to_utf16());
+        let value = a.node(n.as_literal_type()?.literal?);
+        let text = value
+            .as_string_literal()
+            .map(|l| l.text)
+            .or_else(|| value.as_no_substitution_template_literal().map(|l| l.text))?;
+        out.insert(a.text_js(text).to_utf16());
     }
     Some(())
 }
@@ -147,7 +159,26 @@ impl Domains {
         if let Some(paren) = a.node(id).as_parenthesized_type() {
             return self.resolve_with(a, required(paren.r#type)?, slots);
         }
+        if a.node(id).kind == K::ConditionalType {
+            return self.element_condition(a, id, slots);
+        }
+        if a.node(id).kind == K::TemplateLiteralType {
+            return self.template_keys(a, id, slots);
+        }
+        if slots.is_empty() {
+            if let Some(sort) = self.projection(a, id, false)? {
+                return Ok(sort);
+            }
+        }
         if let Some(access) = a.node(id).as_indexed_access_type() {
+            if let Some(base) = a.node(required(access.object_type)?).as_type_reference() {
+                let name = ident(a, base.type_name)?;
+                if base.type_arguments.is_none() && !slots.contains_key(name) {
+                    if let Some(layout) = self.tuples.get(name) {
+                        return layout.project(a, required(access.index_type)?);
+                    }
+                }
+            }
             let object = self.resolve_with(a, required(access.object_type)?, slots)?;
             let index = self.resolve_with(a, required(access.index_type)?, slots)?;
             return self.indexed(object, index);
@@ -252,6 +283,18 @@ pub(super) fn ident(a: &NodeArena, id: Option<NodeId>) -> Result<&'static str> {
     Ok(name)
 }
 
+fn required_parameter(a: &NodeArena, id: NodeId) -> Result<(&'static str, NodeId)> {
+    let p = required(a.node(id).as_parameter())?;
+    if p.modifiers.is_some()
+        || p.question_token.is_some()
+        || p.dot_dot_dot_token.is_some()
+        || p.initializer.is_some()
+    {
+        return Err("parameters must be required and have no defaults".into());
+    }
+    Ok((ident(a, p.name)?, required(p.r#type)?))
+}
+
 fn signature(
     a: &NodeArena,
     f: &declarations::Function,
@@ -260,19 +303,11 @@ fn signature(
 ) -> Result<Signature> {
     let mut params = Vec::new();
     for &arg in a.node_array(f.params).nodes {
-        let p = required(a.node(arg).as_parameter())?;
-        if p.modifiers.is_some()
-            || p.question_token.is_some()
-            || p.dot_dot_dot_token.is_some()
-            || p.initializer.is_some()
-        {
-            return Err("parameters must be required and have no defaults".into());
-        }
-        let name = ident(a, p.name)?;
+        let (name, ty) = required_parameter(a, arg)?;
         if params.iter().any(|&(s, _)| s == name) {
             return Err(format!("duplicate parameter {name}"));
         }
-        params.push((name, domains.resolve(a, required(p.r#type)?)?));
+        params.push((name, domains.resolve(a, ty)?));
     }
     let result = domains.resolve(a, f.result)?;
     Ok(Signature {
@@ -1099,6 +1134,13 @@ pub(super) fn translate_file(file: &tsc_syntax::SourceFile, source: &str) -> Res
         .map(|f| f.manifest_entry(a))
         .collect::<Result<_>>()?;
     let mut domains = Domains::default();
+    for f in &functions {
+        if !f.predicate {
+            domains
+                .functions
+                .insert(f.name, callable::Shape::from_function(f));
+        }
+    }
     for &id in statements {
         let node = a.node(id);
         let (name, params, mods, target) = if let Some(alias) = node.as_type_alias_declaration() {
@@ -1328,6 +1370,9 @@ theorem lower{id}{args} : (src{id}{call}).out = f{id}{call} := rfl\n"
         }
         callees.insert(id, reachable);
         definitions.push_str(&format!("-- declaration {id}\n{def}\n-- end declaration\n"));
+    }
+    for (index, record) in domains.records.iter().enumerate() {
+        record.index_equations(index, &mut definitions);
     }
     Ok(Program {
         locations,

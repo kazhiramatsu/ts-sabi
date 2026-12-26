@@ -7,12 +7,12 @@ cargo build --locked --release -j 2 -p tsc-rs-cli -p tsc-rs-verify
 export LEAN_NUM_THREADS=2
 target/release/ts-verify --harness --node --json > target/node-comparison.json
 target/release/ts-verify --harness --node --strict --json > target/node-strict.json
-target/release/ts-verify --harness --node --case for-await --case spread-order --json
+target/release/ts-verify --harness --node --case for-await --case spread-order --case async-array-find --case regexp-boundary --json
 ```
 
 The catalog covers primitive calculations, UTF-16 strings, optional chains, templates, lexical boundaries, loops, properties, classes, proxies, promises, iterators and generators. Each suite uses fixed inputs or a fixed generator. Run only in a trusted checkout. Regular verification and `--batch` never send a submitted program to Node.
 
-The [KPI report](../harness/README.ja.md) separates exact model comparisons (`node_matches`), known differences (`node_differences`), syntax rejected by both sides (`node_syntax_rejections`) and unsupported inputs (`node_unsupported`). Some suites compare contract judgments or event traces. These finite observations do not add to proved contracts. All suites reject unexpected observations. In addition, `--strict` returns nonzero for any remaining known difference. See [async iterator cleanup](for-await.md) and [spread getter order](spread-order.md) for complete reproductions.
+The [KPI report](../harness/README.ja.md) separates exact model comparisons (`node_matches`), known differences (`node_differences`), syntax rejected by both sides (`node_syntax_rejections`) and unsupported inputs (`node_unsupported`). Some suites compare contract judgments or event traces. These finite observations do not add to proved contracts. All suites reject unexpected observations. In addition, `--strict` returns nonzero for any remaining known difference. See [async iterator cleanup](for-await.md), [spread getter order](spread-order.md), [early exit in a search](async-array-find.md) and [Unicode word boundaries](regexp-boundary.md) for reproductions.
 
 ## Checking effects and completion order
 
@@ -20,9 +20,9 @@ Run a subset with `--harness --node --case receivers --case factory --case block
 
 [graphs](graphs.mjs) checks object and array identity, initial and final heaps, detached references, descriptors, key order and return values. [async-iteration](async-iteration.mjs) covers early exits from a single iterator pull. [async-using](async-using.mjs) adds disposal before close, the pending state between jobs and suppressed errors. Run these with `--harness --node --case graphs --case async-iteration --case async-using`.
 
-[async-array-fold](async-array-fold.mjs) checks the return value, predicate and timing of iterator steps and fulfillment with both plain arrays and instrumented iterators. [disposable-stacks](disposable-stacks.mjs) exercises synchronous and asynchronous disposal, transfer and errors.
+[promise-deferred](promise-deferred.mjs) compares reaction order and settlement with two promise capabilities. [async-array-find](async-array-find.mjs) checks early exit and iterator cleanup. [async-array-fold](async-array-fold.mjs) checks the return value, predicate and timing of iterator steps and fulfillment with both plain arrays and instrumented iterators. [disposable-stacks](disposable-stacks.mjs) exercises synchronous and asynchronous disposal, transfer and errors.
 
-[array-decisions](array-decisions.mjs) replays callback witnesses and checks additional arrays. [regexp](regexp.mjs) compares Boolean results and shortest counterexamples using UTF-16 code units, including lone surrogates. These runtime observations supplement the Lean proofs.
+[array-decisions](array-decisions.mjs) replays callback witnesses and checks additional arrays. [regexp](regexp.mjs) compares Boolean results and shortest counterexamples using UTF-16 code units, including lone surrogates. [regexp-index](regexp-index.mjs) checks repeated calls with a shared `lastIndex`. [regexp-boundary](regexp-boundary.mjs) isolates matches at a surrogate boundary. These runtime observations supplement the Lean proofs.
 
 ## Primitive expression suite
 

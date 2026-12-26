@@ -52,9 +52,21 @@ def power (a b : Term Int) : Term Int :=
     else Term.power (.ret x) (.ret n)
 end Probe
 
+-- Same lexicographic prefix as flatMap followed by take. Stop constructing
+-- the product at the last row that can be visited.
+private def extendRows (rows : List (List Int)) (domain : List Int) :
+    List (List Int) := Id.run do
+  let mut count := 0
+  let mut result := []
+  for row in rows do
+    for x in domain do
+      result := (row ++ [x]) :: result
+      count := count + 1
+      if count == 512 then return result.reverse
+  return result.reverse
+
 private def probeRows (domains : List (List Int)) : List (List Int) :=
-  domains.foldl (fun acc domain =>
-    (acc.flatMap fun row => domain.map fun x => row ++ [x]).take 512) [[]]
+  domains.foldl extendRows [[]]
 
 def probe (domains : List (List Int)) (judge : List Int → Verdict) : String :=
   let failed := fun row => match judge row with
@@ -92,20 +104,36 @@ instance (s : Schema) : DecidableEq s.Payload := payloadEq _
 
 end Source.Scalar.Schema
 
-def probeUnique {α : Type} [DecidableEq α] (i : Nat) (domains : List (List Int))
-    (outputs : List Int) (read : Int → α) (post : List Int → α → Term Bool) : IO Unit := do
+-- An output is independent of the implementation. Share its decoded
+-- value and the evaluation of the postcondition across both searches.
+-- Each diagnosis keeps its own first witness in the original row order.
+def probeSpec {α : Type} [DecidableEq α] (i : Nat) (unique total : Bool)
+    (domains : List (List Int)) (outputs : List Int) (read : Int → α)
+    (post : List Int → α → Term Bool) : IO Unit := do
+  let candidates := outputs.map fun k => (k,read k)
+  let mut wantPair := unique
+  let mut wantFault := total
   for row in probeRows domains do
     let mut first : Option (Int × α) := none
-    for key in outputs do
-      let value := read key
-      if (post row value).out.run == some true then
-        match first with
-        | none => first := some (key, value)
-        | some (k, v) =>
-          if value ≠ v then
-            let pair := row ++ [k, key]
-            IO.println ("ambiguous " ++ toString i ++ String.join (pair.map fun x => " " ++ toString x))
-            return
+    let test := post row
+    for (key,value) in candidates do
+      let result := (test value).out
+      if result.ok then
+        if wantPair && result.value then
+          match first with
+          | none => first := some (key,value)
+          | some (k,v) =>
+            if value ≠ v then
+              let pair := row ++ [k,key]
+              IO.println ("ambiguous " ++ toString i ++ String.join (pair.map fun x => " " ++ toString x))
+              wantPair := false
+              if !wantFault then return
+      else if wantFault && result.fault != .probeLimit then
+        let values := row ++ [key]
+        IO.println ("partial " ++ toString i ++ " " ++ result.fault.key ++
+          String.join (values.map fun x => " " ++ toString x))
+        wantFault := false
+        if !wantPair then return
 
 namespace Source.Scalar
 open Primitive
@@ -119,21 +147,6 @@ def suggest (text : List Nat) (ds : List Coverage.Decl) : IO Unit := do
       IO.println (tag ++ toString d.id ++ " " ++ String.intercalate ";" rows)
 
 end Source.Scalar
-
--- To test totality the result is an independent final argument. False
--- answers are valid here. Only the first actual fault per declaration
--- is proposed and all its arguments are checked again by the kernel.
-def probePost (i : Nat) (domains : List (List Int)) (outputs : List Int)
-    (post : List Int → Int → Term Bool) : IO Unit := do
-  for row in probeRows domains do
-    for key in outputs do
-      if let some fault := (post row key).out.failure then
-        if fault == .probeLimit then continue
-        let values := row ++ [key]
-        IO.println ("partial " ++ toString i ++ " " ++ fault.key ++
-          String.join (values.map fun x => " " ++ toString x))
-        return
-
 
 -- A sample can propose a difference between two verified programs.
 -- Absence of a sample provides no evidence of equivalence.

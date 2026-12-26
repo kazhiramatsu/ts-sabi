@@ -1,4 +1,4 @@
-//! Only lower exact array indices and exact length comparisons. JavaScript
+//! Data-property reads, exact array indices and length comparisons. JavaScript
 //! array lengths are integers in [0, 2^32 - 1], so these operations never
 //! require floating-point rounding.
 use super::{ident, required, Locals, Lower, NodeFlags, NodeId, Result, Sort, Term, K};
@@ -25,6 +25,27 @@ impl Lower<'_> {
         }
         let input = self.expr(access.expression, env)?;
         let key = a.node(required(access.argument_expression)?);
+        if let Sort::Record(schema) = input.0 {
+            let record = &self.records[schema];
+            if let Some(literal) = key.as_string_literal() {
+                let name = String::from_utf16(&a.text_js(literal.text).to_utf16())
+                    .map_err(|_| "invalid record field name")?;
+                let (index, sort) = record.property(&name)?;
+                let value = Term(
+                    sort,
+                    format!("(Term.bind {} read{schema}_{index})", input.1),
+                );
+                return Ok(record.narrow_field(env, a, access.expression, &name, value));
+            }
+            let mask = record.index_mask()?;
+            let argument = self
+                .expr(access.argument_expression, env)?
+                .expect(Sort::Text)?;
+            return Ok(Term::from_value(mask, format!(
+                "(Term.bind {} (fun row => Term.bind {argument} (Source.Scalar.atKey layout{schema} row)))",
+                input.1
+            )));
+        }
         let position = ident(a, access.argument_expression)
             .ok()
             .and_then(|name| self.position(name));

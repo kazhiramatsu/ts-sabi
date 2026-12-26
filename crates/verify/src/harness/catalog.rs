@@ -32,6 +32,7 @@ pub(super) const CONTRACTS: &[(&str, usize, Expected)] = &[
     ("runtime/quality", 2, Specifications(1, 1)),
     ("uniqueData", 4, Specifications(0, 0)),
     ("uniqueArrays", 5, Specifications(0, 0)),
+    ("ambiguousPartial", 2, Specifications(2, 2)),
     ("partialSpec", 4, Specifications(0, 3)),
     ("partialLimits", 4, Specifications(0, 3)),
     ("ambiguousLimits", 4, Specifications(3, 0)),
@@ -87,6 +88,16 @@ pub(super) const CONTRACTS: &[(&str, usize, Expected)] = &[
     ("concat", 5, Specifications(3, 1)),
     ("switch", 2, Specifications(0, 0)),
     ("interfaces", 2, Specifications(0, 0)),
+    ("callableTypes", 4, Specifications(0, 0)),
+    ("callableTypeFault", 1, Violations(1)),
+    ("tupleTypes", 4, Specifications(0, 0)),
+    ("tupleTypeFault", 1, Violations(1)),
+    ("inferElement", 3, Specifications(0, 0)),
+    ("inferElementFault", 1, Violations(1)),
+    ("templateKeys", 4, Specifications(0, 0)),
+    ("templateKeyFault", 1, Violations(1)),
+    ("recordIndex", 4, Specifications(0, 0)),
+    ("recordIndexFault", 1, Violations(1)),
     ("mappedTypes", 4, Specifications(0, 0)),
     ("mappedTypeFault", 1, Violations(1)),
     ("indexedTypes", 5, Specifications(0, 0)),
@@ -170,7 +181,40 @@ pub(super) const EFFECTS: &[(&str, usize, usize)] = &[
     ("objects/transfer", 1, 0),
     ("objects/aliasBug", 1, 1),
 ];
-pub(super) const PROJECTS: &[(&str, bool)] = &[("main", true), ("broken", false)];
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ProjectGoal {
+    pub(super) name: &'static str,
+    pub(super) modules: usize,
+    pub(super) claims: usize,
+    pub(super) violation: Option<&'static str>,
+}
+
+pub(super) const PROJECTS: &[ProjectGoal] = &[
+    ProjectGoal {
+        name: "main",
+        modules: 4,
+        claims: 4,
+        violation: None,
+    },
+    ProjectGoal {
+        name: "broken",
+        modules: 4,
+        claims: 4,
+        violation: Some("fee: counterexample (0n), postcondition false"),
+    },
+    ProjectGoal {
+        name: "listed",
+        modules: 2,
+        claims: 3,
+        violation: None,
+    },
+    ProjectGoal {
+        name: "listedBroken",
+        modules: 2,
+        claims: 3,
+        violation: Some("receipt: counterexample (0n), postcondition false"),
+    },
+];
 
 pub(super) fn runtime(name: &str) -> bool {
     matches!(
@@ -287,6 +331,7 @@ pub(super) const EXECUTABLE: &[(&str, &str, usize, usize)] = &[
     ("generator-yields", "GeneratorYieldCases", 14640, 0),
     ("combinators", "PromiseCombinatorCases", 22, 0),
     ("combinator-source", "CombinatorSourceCases", 119, 0),
+    ("async-generator-queue", "AsyncGeneratorQueueCases", 272, 0),
     ("async-generators", "AsyncGeneratorCases", 6987, 0),
     ("objects", "ObjectCases", 2331, 0),
     ("define", "DefineCases", 15360, 0),
@@ -301,12 +346,14 @@ pub(super) const EXECUTABLE: &[(&str, &str, usize, usize)] = &[
     ("bitwise", "Execute", 9811, 0),
     ("blocks", "BlockCases", 693, 0),
     ("decorators", "DecoratorCases", 128, 0),
+    ("promise-race", "PromiseRaceCases", 112, 0),
     ("promise-adoptions", "PromiseAdoptionCases", 128, 0),
     ("array-decisions", "ArrayDecisionCases", 2640, 0),
-    ("regexp-boundary", "RegExpBoundaryCases", 36, 0),
-    ("regexp-index", "RegExpIndexCases", 33768, 0),
-    ("regexp", "RegExpCases", 60750, 0),
-    ("graphs", "GraphCases", 12546, 0),
+    ("regexp-boundary", "RegExpBoundaryCases", 48, 0),
+    ("regexp-position", "RegExpPositionCases", 8540, 0),
+    ("regexp-index", "RegExpIndexCases", 54432, 0),
+    ("regexp", "RegExpCases", 95832, 0),
+    ("graphs", "GraphCases", 17993, 0),
     ("disposable-stacks", "DisposableStackCases", 192, 0),
     ("async-array-fold", "AsyncArrayFoldCases", 234, 0),
     ("async-using", "AsyncUsingCases", 320, 0),
@@ -356,6 +403,7 @@ pub(super) const EXECUTABLE: &[(&str, &str, usize, usize)] = &[
     // The async-from-sync comparison validates every case and reports exact
     // known engine differences separately. Here 53 is the total, not matches.
     ("for-await", "ForAwaitCases", 53, 0),
+    ("promise-deferred", "PromiseDeferredCases", 984, 0),
     ("async-array-find", "AsyncArrayFindCases", 528, 0),
     ("delegate-source", "DelegateSourceCases", 15309, 0),
 ];

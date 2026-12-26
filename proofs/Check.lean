@@ -701,6 +701,72 @@ import MappedKeys
 import ObjectGraphPatternReadTests
 import RegExpBoundary
 import RegExpBoundaryTests
+import ObjectGraphRange
+import ObjectGraphRangeReadTests
+import PromiseDeferred
+import PromiseDeferredHistory
+import PromiseDeferredRun
+import PromiseDeferredLaws
+import PromiseDeferredSource
+import PromiseDeferredRead
+import PromiseDeferredContract
+import PromiseDeferredTests
+import PromiseDeferredReadTests
+import RegExpTracker
+import RegExpTrackerLaws
+import RegExpLook
+import RegExpLookRead
+import RegExpLookTests
+import ObjectGraphArrayCopy
+import ObjectGraphArrayCopyReadTests
+import PromiseDeferredEarly
+import PromiseDeferredMixed
+import TemplateKeys
+import RegExpIndexAhead
+import RegExpIndexAheadTests
+import ObjectGraphJoin
+import ObjectGraphJoinReadTests
+import ElementPattern
+import ObjectGraphPatch
+import ObjectGraphPatchReadTests
+import TupleIndex
+import RegExpBehind
+import RegExpBehindTests
+import RegExpIndexBehindTests
+import ObjectGraphMap
+import ObjectGraphMapReadTests
+import PromiseRaceChain
+import PromiseRaceQueue
+import PromiseRaceRun
+import PromiseRaceLaws
+import PromiseRaceRead
+import PromiseDeferredDispatch
+import PromiseRaceTests
+import PromiseRaceReadTests
+import CallableTypes
+import RegExpGroups
+import RegExpPositionRuntime
+import RegExpPositionOrigin
+import RegExpPositionCondition
+import RegExpPositionRead
+import RegExpPositionProgram
+import RegExpPositionExact
+import RegExpPositionTests
+import RegExpPositionUnicodeTests
+import RegExpPositionReadTests
+import AsyncGeneratorQueue
+import AsyncGeneratorQueueRun
+import AsyncGeneratorQueueLaws
+import AsyncGeneratorQueueRead
+import AsyncGeneratorQueueContract
+import LocalExports
+import AsyncGeneratorQueueTests
+import ObjectGraphEach
+import ObjectGraphEachReadTests
+import ObjectGraphFold
+import ObjectGraphFoldReadTests
+import ObjectGraphFilter
+import ObjectGraphFilterReadTests
 
 open Primitive
 
@@ -5935,6 +6001,408 @@ open Primitive
 #print axioms ECMA.RegExp.non_ascii_not_word
 #print axioms ECMA.RegExp.decoded_word
 #print axioms ECMA.RegExp.boundary_flag_independent
+#print axioms ECMA.Objects.Graph.ArrayOps.Edit.exact
+#print axioms ECMA.Objects.Graph.ArrayOps.edits_exact
+#print axioms ECMA.Objects.Graph.ArrayOps.Edit.logged
+#print axioms ECMA.Objects.Graph.ArrayOps.perform_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.Mutation.clipped
+#print axioms ECMA.Objects.Graph.ArrayOps.Mutation.exact
+#print axioms ECMA.Objects.Graph.ArrayOps.read_write
+#print axioms ECMA.Objects.Graph.ArrayOps.Edit.at_index
+#print axioms ECMA.Objects.Graph.ArrayOps.trace_exact
+#print axioms ECMA.Objects.Graph.ArrayOps.trace_append
+#print axioms ECMA.Objects.Graph.ArrayOps.trace_snoc
+#print axioms ECMA.Objects.Graph.ArrayOps.origin_moves
+#print axioms ECMA.Objects.Graph.ArrayOps.origin_fill
+#print axioms ECMA.Objects.Graph.ArrayOps.origin_swaps
+#print axioms ECMA.Objects.Graph.ArrayOps.Mutation.origin_exact
+#print axioms ECMA.Objects.Graph.ArrayOps.Mutation.at_index
+#print axioms ECMA.Objects.Graph.ArrayOps.Edit.writes
+#print axioms ECMA.Objects.Graph.ArrayOps.writes
+#print axioms ECMA.Objects.Graph.ArrayOps.Mutation.writes
+#print axioms ECMA.Promises.Deferred.registered_pending
+#print axioms ECMA.Promises.Deferred.exposed
+#print axioms ECMA.Promises.Deferred.notified
+#print axioms ECMA.Promises.Deferred.submit_normalizes
+#print axioms ECMA.Promises.Deferred.registration
+#print axioms ECMA.Promises.Deferred.first_wins
+#print axioms ECMA.Promises.Deferred.both_locked
+#print axioms ECMA.Promises.Deferred.queued
+#print axioms ECMA.Promises.Deferred.fifo
+#print axioms ECMA.Promises.Deferred.executes
+#print axioms ECMA.Promises.Deferred.before
+#print axioms ECMA.Promises.Deferred.one_signal
+#print axioms ECMA.Promises.Deferred.two_signals
+#print axioms ECMA.Promises.Deferred.checkpoints
+#print axioms ECMA.Promises.Deferred.History.take_count
+#print axioms ECMA.Promises.Deferred.observation
+#print axioms ECMA.Promises.Deferred.observation_pending
+#print axioms ECMA.Promises.Deferred.forever
+#print axioms ECMA.Promises.Deferred.total
+#print axioms ECMA.Promises.Deferred.execution_iff
+#print axioms ECMA.Promises.Deferred.saturated
+#print axioms ECMA.Promises.Deferred.full_history
+#print axioms ECMA.Promises.Deferred.allSettled_order
+#print axioms ECMA.Promises.Deferred.any_errors_order
+#print axioms ECMA.Promises.Deferred.any_first
+#print axioms ECMA.Promises.Deferred.allSettled_pending
+#print axioms ECMA.Promises.Deferred.any_pending
+#print axioms ECMA.Promises.Deferred.Payload.evaluates
+#print axioms ECMA.Promises.Deferred.Contract.terminates
+#print axioms ECMA.Promises.Deferred.File.judge_iff
+#print axioms ECMA.Promises.Deferred.File.pending_fails
+#print axioms ECMA.Promises.Deferred.readPair_iff
+#print axioms ECMA.Promises.Deferred.File.calculates
+#print axioms ECMA.Promises.Deferred.Corresponds.execution
+#print axioms ECMA.Promises.Deferred.Corresponds.witness
+#print axioms ECMA.Promises.Deferred.Corresponds.correct
+#print axioms ECMA.Promises.Deferred.verify
+#print axioms ECMA.Promises.Deferred.program_iff
+#print axioms ECMA.Promises.Deferred.failed_at
+#print axioms ECMA.Promises.Deferred.counterexample
+#print axioms ECMA.Promises.Deferred.wrong_result
+#print axioms ECMA.Promises.Deferred.pending_result
+#print axioms ECMA.Objects.Graph.ArrayOps.Mutation.logged
+#print axioms Source.Scalar.index_order
+#print axioms Source.Scalar.index_exact
+#print axioms Source.Scalar.index_total
+#print axioms ECMA.RegExp.ready_iff
+#print axioms ECMA.RegExp.split_empty
+#print axioms ECMA.RegExp.split_step
+#print axioms ECMA.RegExp.Tracker.dead_false
+#print axioms ECMA.RegExp.Pending.insertUnique_iff
+#print axioms ECMA.RegExp.Pending.insert_iff
+#print axioms ECMA.RegExp.Tracker.empty_iff
+#print axioms ECMA.RegExp.Tracker.step_iff
+#print axioms ECMA.RegExp.anySuffix_holds
+#print axioms ECMA.RegExp.link_iff
+#print axioms ECMA.RegExp.Look.compile_iff
+#print axioms ECMA.RegExp.Look.search_iff
+#print axioms ECMA.RegExp.Look.testWith_iff
+#print axioms ECMA.RegExp.regular_test
+#print axioms ECMA.RegExp.Core.step_residuals
+#print axioms ECMA.RegExp.advance_congr
+#print axioms ECMA.RegExp.Tracker.step_congr
+#print axioms ECMA.Objects.Graph.ArrayOps.Copy.clipped
+#print axioms ECMA.Objects.Graph.ArrayOps.reversed_at
+#print axioms ECMA.Objects.Graph.ArrayOps.window_at
+#print axioms ECMA.Objects.Graph.ArrayOps.replacing_at
+#print axioms ECMA.Objects.Graph.ArrayOps.invalid_with_iff
+#print axioms ECMA.Objects.Graph.ArrayOps.pick_exact
+#print axioms ECMA.Objects.Graph.ArrayOps.collect_exact
+#print axioms ECMA.Objects.Graph.ArrayOps.chosen_length
+#print axioms ECMA.Objects.Graph.ArrayOps.chosen_at
+#print axioms ECMA.Objects.Graph.ArrayOps.collect_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.Copy.exact
+#print axioms ECMA.Objects.Graph.ArrayOps.Copy.fresh
+#print axioms ECMA.Objects.Graph.ArrayOps.Copy.at_index
+#print axioms ECMA.Objects.Graph.ArrayOps.with_range_error
+#print axioms ECMA.Objects.Graph.ArrayOps.Copy.logged
+#print axioms ECMA.Promises.Deferred.prepared
+#print axioms ECMA.Promises.Deferred.early_signal
+#print axioms ECMA.Promises.Deferred.early_submit
+#print axioms ECMA.Promises.Deferred.early_log
+#print axioms ECMA.Promises.Deferred.enrolled_ok
+#print axioms ECMA.Promises.Deferred.enrollment_layout
+#print axioms ECMA.Promises.Deferred.enrollment_tables
+#print axioms ECMA.Promises.Deferred.enrollment_eq
+#print axioms ECMA.Promises.Deferred.replay_history
+#print axioms ECMA.Promises.Deferred.history_order
+#print axioms ECMA.Promises.Deferred.locked_early
+#print axioms ECMA.Promises.Deferred.later_submissions
+#print axioms ECMA.Promises.Deferred.mixed_registration
+#print axioms ECMA.Promises.Deferred.replay_checkpoints
+#print axioms ECMA.Promises.Deferred.reversed_checkpoints
+#print axioms ECMA.Promises.Deferred.mixed_checkpoints
+#print axioms ECMA.Promises.Deferred.mixed_observation
+#print axioms ECMA.Promises.Deferred.mixed_total
+#print axioms ECMA.Promises.Deferred.mixed_execution_iff
+#print axioms ECMA.Promises.Deferred.any_registration_order
+#print axioms ECMA.Promises.Deferred.File.judge_mixed
+#print axioms ECMA.Promises.Deferred.mixed_pending_result
+#print axioms Source.Scalar.TemplateKeys.extend_mem
+#print axioms Source.Scalar.TemplateKeys.collect_iff
+#print axioms Source.Scalar.TemplateKeys.exact_domain
+#print axioms ECMA.RegExp.Index.probe_iff
+#print axioms ECMA.RegExp.Index.Ordered.ends_iff
+#print axioms ECMA.RegExp.Index.Path.suffix
+#print axioms ECMA.RegExp.Index.Ordered.attempt_none
+#print axioms ECMA.RegExp.Index.Ordered.scan_none
+#print axioms ECMA.RegExp.Index.Ordered.priority
+#print axioms ECMA.RegExp.Index.Ordered.scan_sound
+#print axioms ECMA.RegExp.Index.Ordered.scan_iff
+#print axioms ECMA.RegExp.Index.Ordered.scan_hit
+#print axioms ECMA.RegExp.Index.Matcher.assertion_empty
+#print axioms ECMA.RegExp.Index.Matcher.sticky_empty
+#print axioms ECMA.RegExp.Index.endAssertion_attempt
+#print axioms ECMA.RegExp.Index.endAssertion_scan
+#print axioms ECMA.RegExp.Index.endMatcher_test
+#print axioms ECMA.Objects.Graph.ArrayOps.branch_exact
+#print axioms ECMA.Objects.Graph.ArrayOps.inspect_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.walk_exact
+#print axioms ECMA.Objects.Graph.ArrayOps.traverse_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.expand_exact
+#print axioms ECMA.Objects.Graph.ArrayOps.flatten_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.args_exact
+#print axioms ECMA.Objects.Graph.ArrayOps.Join.clipped
+#print axioms ECMA.Objects.Graph.ArrayOps.Join.items_exact
+#print axioms ECMA.Objects.Graph.ArrayOps.Join.exact
+#print axioms ECMA.Objects.Graph.ArrayOps.Join.fresh
+#print axioms ECMA.Objects.Graph.ArrayOps.Join.at_index
+#print axioms ECMA.Objects.Graph.ArrayOps.walk_append
+#print axioms ECMA.Objects.Graph.ArrayOps.walk_zero
+#print axioms ECMA.Objects.Graph.ArrayOps.expand_once
+#print axioms ECMA.Objects.Graph.ArrayOps.expand_leaf
+#print axioms ECMA.Objects.Graph.ArrayOps.evaluateArgs_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.Join.logged
+#print axioms Source.ElementPattern.generic_scope
+#print axioms Source.Scalar.infer_array_kind
+#print axioms Source.Scalar.inferred_values
+#print axioms ECMA.Promises.Deferred.race_first
+#print axioms ECMA.Promises.Deferred.race_pending
+#print axioms ECMA.Promises.Deferred.all_first_rejection
+#print axioms ECMA.Promises.Deferred.all_order
+#print axioms ECMA.Promises.Deferred.all_pending
+#print axioms ECMA.Promises.Deferred.race_registration_order
+#print axioms ECMA.Promises.Deferred.race_mixed_pending
+#print axioms ECMA.Promises.Deferred.all_registration_order
+#print axioms ECMA.Objects.Graph.ArrayOps.Cut.clipped
+#print axioms ECMA.Objects.Graph.ArrayOps.Cut.fits
+#print axioms ECMA.Objects.Graph.ArrayOps.length_exact
+#print axioms ECMA.Objects.Graph.ArrayOps.materialize_rebase
+#print axioms ECMA.Objects.Graph.ArrayOps.rebase_at
+#print axioms ECMA.Objects.Graph.ArrayOps.section_exact
+#print axioms ECMA.Objects.Graph.ArrayOps.section_length
+#print axioms ECMA.Objects.Graph.ArrayOps.section_at
+#print axioms ECMA.Objects.Graph.ArrayOps.result_exact
+#print axioms ECMA.Objects.Graph.ArrayOps.result_length
+#print axioms ECMA.Objects.Graph.ArrayOps.result_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.aftermath_exact
+#print axioms ECMA.Objects.Graph.ArrayOps.length_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.commit_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.after_frame
+#print axioms ECMA.Objects.Graph.ArrayOps.rebase_keys
+#print axioms ECMA.Objects.Graph.ArrayOps.rebase_unique
+#print axioms ECMA.Objects.Graph.ArrayOps.after_inserted
+#print axioms ECMA.Objects.Graph.ArrayOps.after_outside
+#print axioms ECMA.Objects.Graph.ArrayOps.args_length
+#print axioms ECMA.Objects.Graph.ArrayOps.Patch.exact
+#print axioms ECMA.Objects.Graph.ArrayOps.Patch.effects
+#print axioms ECMA.Objects.Graph.ArrayOps.Patch.logged
+#print axioms Source.Scalar.TupleIndex.fixed_position
+#print axioms Source.Scalar.TupleIndex.rest_position
+#print axioms Source.Scalar.TupleIndex.all_positions
+#print axioms Source.Scalar.TupleIndex.slot_iff
+#print axioms ECMA.RegExp.Back.push
+#print axioms ECMA.RegExp.Run.push
+#print axioms ECMA.RegExp.back_iff
+#print axioms ECMA.RegExp.Back.found_iff
+#print axioms ECMA.RegExp.advance_iff
+#print axioms ECMA.RegExp.Tracker.remember_iff
+#print axioms ECMA.RegExp.check_polarity
+#print axioms ECMA.RegExp.Tracker.remember_congr
+#print axioms ECMA.RegExp.Tracker.prime_iff
+#print axioms ECMA.RegExp.Tracker.prime_basic
+#print axioms ECMA.RegExp.Look.positive_behind_iff
+#print axioms ECMA.RegExp.Look.test_behind
+#print axioms ECMA.RegExp.AheadReader.erase_capture
+#print axioms ECMA.RegExp.Reader.no_numeric_backref
+#print axioms ECMA.RegExp.Reader.no_named_backref
+#print axioms ECMA.RegExp.Index.valid_scheduled
+#print axioms ECMA.RegExp.Index.valid_located
+#print axioms ECMA.RegExp.Index.Matcher.behind_empty
+#print axioms ECMA.RegExp.Index.Parser.erase_capture
+#print axioms ECMA.RegExp.Index.Pos.Valid.advance
+#print axioms ECMA.RegExp.Index.probe_behind
+#print axioms ECMA.RegExp.Index.assertion_iff
+#print axioms ECMA.Objects.Graph.ArrayOps.Projection.exact
+#print axioms ECMA.Objects.Graph.ArrayOps.Mapper.call_at
+#print axioms ECMA.Objects.Graph.ArrayOps.Mapper.visit_at
+#print axioms ECMA.Objects.Graph.ArrayOps.Mapper.exact
+#print axioms ECMA.Objects.Graph.ArrayOps.Mapper.fresh
+#print axioms ECMA.Objects.Graph.ArrayOps.Mapper.split_at
+#print axioms ECMA.Objects.Graph.ArrayOps.Mapper.contribution
+#print axioms ECMA.Objects.Graph.ArrayOps.Mapper.map_length
+#print axioms ECMA.Objects.Graph.ArrayOps.Mapper.map_at
+#print axioms ECMA.PromiseRace.enrolled_ok
+#print axioms ECMA.PromiseRace.enroll_eq
+#print axioms ECMA.PromiseRace.normal
+#print axioms ECMA.PromiseRace.submitted
+#print axioms ECMA.PromiseRace.registration
+#print axioms ECMA.PromiseRace.installed
+#print axioms ECMA.PromiseRace.result_outcome
+#print axioms ECMA.PromiseRace.first_turn
+#print axioms ECMA.PromiseRace.second_turn
+#print axioms ECMA.PromiseRace.win_ready
+#print axioms ECMA.PromiseRace.drain
+#print axioms ECMA.PromiseRace.fifo
+#print axioms ECMA.PromiseRace.last_pending
+#print axioms ECMA.PromiseRace.stalled
+#print axioms ECMA.PromiseRace.aligned
+#print axioms ECMA.PromiseRace.finish_links
+#print axioms ECMA.PromiseRace.projected
+#print axioms ECMA.PromiseRace.fulfilled
+#print axioms ECMA.PromiseRace.rejected
+#print axioms ECMA.PromiseRace.first_signal
+#print axioms ECMA.PromiseRace.predicted_eq
+#print axioms ECMA.PromiseRace.total
+#print axioms ECMA.PromiseRace.execution_iff
+#print axioms ECMA.PromiseRace.pending_iff
+#print axioms ECMA.Promises.Deferred.Entry.direct_iff
+#print axioms ECMA.Promises.Deferred.Entry.race_only
+#print axioms ECMA.Promises.Deferred.Entry.readPair_iff
+#print axioms ECMA.Promises.Deferred.Entry.direct_pair
+#print axioms ECMA.Promises.Deferred.Entry.File.performs
+#print axioms ECMA.Promises.Deferred.Entry.Corresponds.execution
+#print axioms ECMA.Promises.Deferred.Entry.Corresponds.witness
+#print axioms ECMA.Promises.Deferred.Entry.Corresponds.correct
+#print axioms ECMA.Promises.Deferred.Entry.direct_program
+#print axioms ECMA.Promises.Deferred.Entry.verify
+#print axioms ECMA.Promises.Deferred.Entry.program_iff
+#print axioms ECMA.Promises.Deferred.Entry.failed_at
+#print axioms ECMA.Promises.Deferred.Entry.counterexample
+#print axioms ECMA.Promises.Deferred.Entry.wrong_result
+#print axioms ECMA.Promises.Deferred.Entry.pending_result
+#print axioms ECMA.Objects.Graph.ArrayOps.Projection.logged
+#print axioms ECMA.Objects.Graph.ArrayOps.Mapper.visit_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.Mapper.logged
+#print axioms ECMA.PromiseChains.install_ready
+#print axioms ECMA.PromiseChains.observe_fields
+#print axioms ECMA.PromiseChains.dispatch_input
+#print axioms Source.CallableType.selection_iff
+#print axioms Source.CallableType.parameter_origin
+#print axioms Source.callable_origin
+#print axioms ECMA.RegExp.Groups.allowed
+#print axioms ECMA.RegExp.Groups.escapes
+#print axioms ECMA.RegExp.Groups.in_bracket
+#print axioms ECMA.RegExp.Groups.opener
+#print axioms ECMA.RegExp.Position.Literal.call_eq
+#print axioms ECMA.RegExp.Position.Literal.exec_scan
+#print axioms ECMA.RegExp.Position.Literal.index_found
+#print axioms ECMA.RegExp.Position.Literal.exec_exists
+#print axioms ECMA.RegExp.Position.Literal.bounds
+#print axioms ECMA.RegExp.Position.Literal.exact_number
+#print axioms ECMA.RegExp.Position.first_success
+#print axioms ECMA.RegExp.Position.Literal.returns
+#print axioms ECMA.RegExp.Position.Literal.Returns.unique
+#print axioms ECMA.RegExp.Position.Literal.returns_iff
+#print axioms ECMA.RegExp.Position.Literal.matched_span
+#print axioms ECMA.RegExp.Position.atom_progress
+#print axioms ECMA.RegExp.Position.no_previous
+#print axioms ECMA.RegExp.Position.origin_match
+#print axioms ECMA.RegExp.Position.anchored
+#print axioms ECMA.RegExp.Position.units_zero
+#print axioms ECMA.RegExp.Position.Literal.starts_zero
+#print axioms ECMA.RegExp.Position.Literal.index_zero
+#print axioms ECMA.RegExp.Position.minus_one
+#print axioms ECMA.RegExp.Position.zero_rank
+#print axioms ECMA.RegExp.Position.Condition.miss
+#print axioms ECMA.RegExp.Position.Condition.hit
+#print axioms ECMA.RegExp.Position.Condition.exact
+#print axioms ECMA.RegExp.Position.Condition.observed
+#print axioms ECMA.RegExp.Position.readPair_iff
+#print axioms ECMA.RegExp.Position.File.earliest
+#print axioms ECMA.RegExp.Position.File.converted
+#print axioms ECMA.RegExp.Position.File.observation
+#print axioms ECMA.RegExp.Position.File.observed
+#print axioms ECMA.RegExp.Position.File.post_iff
+#print axioms ECMA.RegExp.Position.File.correct_iff
+#print axioms ECMA.RegExp.Position.Corresponds.execution
+#print axioms ECMA.RegExp.Position.Corresponds.correct
+#print axioms ECMA.RegExp.Position.Corresponds.check_iff
+#print axioms ECMA.RegExp.Position.program_iff
+#print axioms ECMA.RegExp.Position.File.fails_iff
+#print axioms ECMA.RegExp.Position.exact_none_iff
+#print axioms ECMA.RegExp.Position.decideAll_correct
+#print axioms ECMA.RegExp.Position.proved_all
+#print axioms ECMA.RegExp.Position.refuted_all
+#print axioms ECMA.RegExp.Position.ShortestFailure.refutes
+#print axioms ECMA.RegExp.Position.exact_failure
+#print axioms ECMA.RegExp.Position.decide_pair_iff
+#print axioms ECMA.RegExp.Position.failure_pair
+#print axioms ECMA.AsyncGenerators.Queued.Call.basic
+#print axioms ECMA.AsyncGenerators.Queued.readValue_iff
+#print axioms ECMA.AsyncGenerators.Queued.decode_iff
+#print axioms ECMA.AsyncGenerators.Queued.decoded_iff
+#print axioms ECMA.AsyncGenerators.Queued.array_index
+#print axioms ECMA.AsyncGenerators.Queued.array_length
+#print axioms ECMA.AsyncGenerators.Queued.submit_eq
+#print axioms ECMA.AsyncGenerators.Queued.submit_refs
+#print axioms ECMA.AsyncGenerators.Queued.append_run
+#print axioms ECMA.AsyncGenerators.Queued.jobs_refs
+#print axioms ECMA.AsyncGenerators.Queued.File.submission
+#print axioms ECMA.AsyncGenerators.Queued.File.later
+#print axioms ECMA.AsyncGenerators.Queued.File.requests_eq
+#print axioms ECMA.AsyncGenerators.Queued.File.basic
+#print axioms ECMA.AsyncGenerators.Queued.File.total
+#print axioms ECMA.AsyncGenerators.Queued.File.checked
+#print axioms ECMA.AsyncGenerators.Queued.File.submitted
+#print axioms ECMA.AsyncGenerators.Queued.bound
+#print axioms ECMA.AsyncGenerators.Queued.unique
+#print axioms ECMA.AsyncGenerators.Queued.history_prefix
+#print axioms ECMA.AsyncGenerators.Queued.exact_replies
+#print axioms ECMA.AsyncGenerators.Queued.answer_count
+#print axioms ECMA.AsyncGenerators.Queued.checkpoint_exists
+#print axioms ECMA.AsyncGenerators.Queued.prior_answers
+#print axioms ECMA.AsyncGenerators.Queued.checkpoint
+#print axioms ECMA.AsyncGenerators.Queued.final_observations
+#print axioms ECMA.AsyncGenerators.Queued.delivers_iff
+#print axioms ECMA.AsyncGenerators.Queued.Reader.shape
+#print axioms ECMA.AsyncGenerators.Queued.readPair_iff
+#print axioms ECMA.AsyncGenerators.Queued.Corresponds.execution
+#print axioms ECMA.AsyncGenerators.Queued.Corresponds.witness
+#print axioms ECMA.AsyncGenerators.Queued.Corresponds.correct
+#print axioms ECMA.AsyncGenerators.Queued.verify
+#print axioms ECMA.AsyncGenerators.Queued.program_iff
+#print axioms ECMA.AsyncGenerators.Queued.failed_at
+#print axioms ECMA.AsyncGenerators.Queued.Witness.visible
+#print axioms ECMA.AsyncGenerators.Queued.actual_visible
+#print axioms ECMA.AsyncGenerators.Queued.wrong_at
+#print axioms Source.LocalExports.nameList_ne
+#print axioms Source.LocalExports.valid_iff
+#print axioms Source.LocalExports.origin
+#print axioms Source.LocalExports.published_iff
+#print axioms ECMA.Objects.Graph.continue_env
+#print axioms ECMA.Objects.Graph.Update.exact
+#print axioms ECMA.Objects.Graph.Update.steps_exact
+#print axioms ECMA.Objects.Graph.concrete_restore
+#print axioms ECMA.Objects.Graph.ArrayOps.Each.visit_at
+#print axioms ECMA.Objects.Graph.ArrayOps.Each.invoked
+#print axioms ECMA.Objects.Graph.ArrayOps.Each.exact
+#print axioms ECMA.Objects.Graph.ArrayOps.Each.no_leak
+#print axioms ECMA.Objects.Graph.ArrayOps.Each.split_at
+#print axioms ECMA.Objects.Graph.ArrayOps.Each.live
+#print axioms ECMA.Objects.Graph.Update.kept
+#print axioms ECMA.Objects.Graph.ArrayOps.Each.kept
+#print axioms ECMA.Objects.Graph.ArrayOps.Fold.visit_at
+#print axioms ECMA.Objects.Graph.ArrayOps.Fold.exact
+#print axioms ECMA.Objects.Graph.ArrayOps.Fold.unseeded_empty
+#print axioms ECMA.Objects.Graph.ArrayOps.Fold.seeded_empty
+#print axioms ECMA.Objects.Graph.ArrayOps.Fold.singleton
+#print axioms ECMA.Objects.Graph.ArrayOps.Fold.first_left
+#print axioms ECMA.Objects.Graph.ArrayOps.Fold.first_right
+#print axioms ECMA.Objects.Graph.ArrayOps.Fold.append
+#print axioms ECMA.Objects.Graph.ArrayOps.Fold.by_values
+#print axioms ECMA.Objects.Graph.ArrayOps.Fold.bind_exact
+#print axioms ECMA.Objects.Graph.ArrayOps.Fold.frame
+#print axioms ECMA.Objects.Graph.ArrayOps.Comparison.shift
+#print axioms ECMA.Objects.Graph.ArrayOps.Comparison.exact
+#print axioms ECMA.Objects.Graph.ArrayOps.Predicate.call_at
+#print axioms ECMA.Objects.Graph.ArrayOps.Predicate.visit_at
+#print axioms ECMA.Objects.Graph.ArrayOps.Predicate.stable
+#print axioms ECMA.Objects.Graph.ArrayOps.Predicate.exact
+#print axioms ECMA.Objects.Graph.ArrayOps.Predicate.fresh
+#print axioms ECMA.Objects.Graph.ArrayOps.Predicate.output
+#print axioms ECMA.Objects.Graph.ArrayOps.Predicate.call_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.Predicate.visit_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.Predicate.logged
+#print axioms ECMA.Objects.Graph.Update.logged
+#print axioms ECMA.Objects.Graph.Update.run_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.Each.visit_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.Each.invoke_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.Each.logged
+#print axioms ECMA.Objects.Graph.ArrayOps.Fold.visit_logged
+#print axioms ECMA.Objects.Graph.ArrayOps.Fold.logged
 
 def atomName : Atom → String
   | .str => "string"

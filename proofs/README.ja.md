@@ -90,6 +90,8 @@ target/debug/ts-verify --project --require-js proofs/project/broken.ts
 
 各ファイルの先頭で `import { retail } from "./retail.js";` のように、同じディレクトリの `.ts` ファイルを `.js` 拡張子で指定します。末尾のセミコロンが必要です。ファイル名の拡張子以外の部分には半角英数字と `_`、2文字目以降には `-` も使えます。通常ファイルのみを扱い、循環、別名、既定の取り込み、型専用や副作用だけの取り込み、再エクスポート、外部パッケージ、独自のモジュール解決設定は対象外です。実装と対応する仕様は同じファイルに置き、値と型の名前はプロジェクト全体で一意にします。型エイリアスはファイル内だけで使えます。
 
+関数の宣言時に `export` を付ける方法と、同じファイルに `export { f, g };` と列挙する方法が使えます。[prices.ts](project/prices.ts) では宣言前に公開名をまとめ、[listed.ts](project/listed.ts) では宣言後に公開しています。[LocalExports.lean](LocalExports.lean) が各公開名に対応するローカル宣言を確認し、重複と未宣言の名前を拒否します。
+
 まず対象ファイル群をそのまま型検査し、結合後のソースも別に型検査します。[ProjectModule.lean](ProjectModule.lean) は原文から取り込み文を読み直し、[ProjectGraph.lean](ProjectGraph.lean) は入口から到達できるファイルだけが過不足なく含まれることを示します。[ProjectProgram.lean](ProjectProgram.lean) はファイルごとの型情報で読み取った関数と結合後の関数を照合します。別ファイルへの呼び出しには、相手が公開しており、呼び出し元が直接取り込んだ名前が必要です。これらを `project_checked` で確認し、`project_typed` で非公開の補助関数を含めた全関数を証明します。仕様の両オプションを付けて全件に成功した場合、`project_decision` が任意の候補に対して、実際の戻り値と一致するときに限り仕様が真を返すことを示します。
 
 [ProjectCoverage.lean](ProjectCoverage.lean) は全ての宣言を検証項目に対応付けます。検証に成功すると、証明書の `project_implementation` から、実装と同じファイルに対応する仕様があり、入力型の全ての値で戻り値が仕様を満たすことを導けます。
@@ -278,6 +280,18 @@ target/debug/ts-verify --refines proofs/versions/strictBounds.ts proofs/ambiguou
 ### 型注釈と実行時の値
 
 [indexedTypes.ts](indexedTypes.ts) の `keyof` は、タグ付き共用体を含むレコードの全ての入力で読めるキーを列挙します。[RecordKeys.lean](RecordKeys.lean) がこの集合の一致を証明します。`T[K]` は 1 個以上の既知のキーについて、文字列リテラルの集合またはプリミティブ型の集合を求めます。配列の型を `number` で引いた場合は要素型になります。[indexedTypeFaults.ts](indexedTypeFaults.ts) では、キーに関する誤った条件と参照するフィールドの取り違えを反証します。
+
+[inferElement.ts](inferElement.ts) は `T extends readonly (infer U)[] ? U : never` や `ReadonlyArray<infer U>` で配列の要素型を取り出します。[読み取り規則](ElementPattern.lean) は推論した変数を真の分岐だけで有効にします。偽の分岐には元の型やプリミティブ型を指定できます。結果が `never` になる引数は受け付けません。[inferElementFault.ts](inferElementFault.ts) では引数型と戻り値型を解決し、ゼロでの違反を検出します。
+
+[callableTypes.ts](callableTypes.ts) は単一の関数型やコンストラクター型から `Parameters<F>[i]`、`ReturnType<F>`、`ConstructorParameters<C>[i]`、`InstanceType<C>` で型を取り出します。トップレベルの型エイリアスでは、型を明記した同一モジュールの関数を `typeof` で参照できます。[CallableTypes.lean](CallableTypes.lean) で呼び出しと構築の区別、引数型の出所と添字の範囲を証明します。対象はプリミティブ型か名前の付いた型を使う必須引数です。オーバーロード、ジェネリックなシグネチャ、明示的な `this` は対象外です。この型注釈は出力時に消え、コンストラクターは実行しません。[callableTypeFault.ts](callableTypeFault.ts) は第 2 引数の型を取り出し、`0n` での違反を検出します。
+
+[tupleTypes.ts](tupleTypes.ts) はプリミティブ型からなる名前付き・名前なしタプルを型エイリアスで宣言し、添字で型を取り出します。[TupleIndex.lean](TupleIndex.lean) が固定位置、末尾の残余要素と `T[number]` の意味を証明します。[tupleTypeFault.ts](tupleTypeFault.ts) では省略可能な要素に含まれる `undefined` が反例になります。これは型注釈の処理です。実行時に配列の添字が範囲内かどうかは別途検証します。
+
+[templateKeys.ts](templateKeys.ts) はテンプレートリテラル型で複数の文字列集合を組み合わせます。[TemplateKeys.lean](TemplateKeys.lean) は各位置で値を独立に選んだ連結結果の集合が、重複を取り除いた候補集合と一致することを証明します。重複除去前に 128 通りを超える場合は受け付けません。[templateKeyFault.ts](templateKeyFault.ts) では `"moveY"` が反例になります。
+
+[mappedTypes.ts](mappedTypes.ts) では有限個のキーを指定する Mapped Types を扱います。[読み取り規則](MappedKeys.lean) は全フィールドに同じ型を指定する場合と、`[P in keyof T]: T[P]` で各フィールドの型を保つ場合に対応します。単一のレコードに対する `Record`、`Pick`、`Omit`、`Readonly`、`Required` も扱います。キーの変更や省略可能なフィールドは対象外です。[フィールドを取り違えた例](mappedTypeFault.ts) は反例が得られます。
+
+[recordIndex.ts](recordIndex.ts) は安定したデータプロパティを文字列リテラルまたは計算したキーで読み取ります。[ScalarRecords.lean](ScalarRecords.lean) は評価順と、全ての有効な入力と共通キーで読み出しが成功して許された型の値が得られることを証明します。フィールドがなければ射影に失敗します。getter や Proxy による副作用は[実行規則](Operations.ja.md)で扱います。[recordIndexFault.ts](recordIndexFault.ts) は選んだ座標軸を無視した仕様を反証します。
 
 [genericData.ts](genericData.ts) では型エイリアスや `interface` に `bigint`、`boolean`、`string`、`number` を渡します。`Pair<bigint, boolean>`、`ReadonlyArray<bigint>`、`T | undefined`、`readonly T[]` のようなデータ型が対象です。[型引数の読み取り](TypeApplication.lean)では各宣言内でだけ置換し、`{ T: T }` のキーを保ちます。制約や既定値、入れ子の型適用、ジェネリック関数は対象外です。[キーと値を取り違えた例](genericDataFault.ts) は具体的なオブジェクトで反証します。
 

@@ -2,7 +2,7 @@ import TotalSpecification
 import SourceTemplate
 
 /- Read the text emitted by the compiler. An ES module contains only
-   functions, const arrows and an optional final empty export. The type
+   functions, const arrows and local export lists. The type
    environment comes from TypeScript. The executable bodies *all* come
    from the JavaScript text, including those of guards and contracts. -/
 namespace Source.JavaScript
@@ -39,14 +39,14 @@ private def arrow : List Item → Option (List (List Nat) × List Item × List I
     some (names, body, tail)
   | _ => none
 
-private def collect : Nat → List Item → Option (List Definition)
-  | _, [] => some []
-  | _, [.word marker, .group 123 [], .punct 59] => do
-    guard (marker == letters "export")
-    some []
+private def collect : Nat → List Item → Option (List Definition × LocalExports.Names)
+  | _, [] => some ([],[])
   | 0, _ => none
   | fuel + 1, .punct 59 :: ts => collect fuel ts
   | fuel + 1, t :: ts => do
+    if let some (names,tail) := LocalExports.clause (t :: ts) then
+      let (decls,listed) ← collect fuel tail
+      return (decls,names ++ listed)
     let exported := t.named "export"
     let .word k :: .word name :: rest := if exported then ts else t :: ts | none
     let form ← keyword k
@@ -56,11 +56,16 @@ private def collect : Nat → List Item → Option (List Definition)
         some (← parameters args, [.group 123 inner], tail)
       | .arrow => arrow rest
     let decl : Definition := ⟨⟨exported, form, name, names⟩, body⟩
-    some (decl :: (← collect fuel tail))
+    let (decls,listed) ← collect fuel tail
+    some (decl :: decls,listed)
 
 def definitions (js : List Nat) : Option (List Definition) := do
   let items ← group [] [] (← Template.lex js)
-  collect items.length items
+  let (decls,listed) ← collect items.length items
+  if listed.isEmpty then return decls
+  guard (LocalExports.valid (decls.map fun d => (d.binding.name,d.binding.exported)) listed)
+  return decls.map fun d => { d with binding := { d.binding with
+    exported := LocalExports.published d.binding.exported listed d.binding.name } }
 
 def expected (e : Entry) : Binding :=
   ⟨e.exported, e.head.binding, e.head.name, e.head.parameters⟩

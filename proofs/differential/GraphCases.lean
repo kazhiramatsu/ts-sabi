@@ -68,7 +68,9 @@ private def evaluate (f : File) (reading : Option File) (ids : List Ref) (x : In
 -- remains an alias until that specific variable is overwritten.
 private def context (f : File) (x : Int) (s : Heap) : IO (List Ref × String × String) := do
   let dynamic := f.program.stmts.any fun stmt => match stmt with
-    | .bind .. | .spread .. | .merge .. | .init .. | .assignResult .. | .recordSource .. => true
+    | .bind .. | .spread .. | .merge .. | .init .. | .assignResult .. | .recordSource ..
+    | .mutate .. | .copyArray .. | .joinArray .. | .patchArray .. | .mapArray ..
+    | .forEach .. | .foldArray .. | .filterArray .. => true
     | _ => false
   let roots := f.bindings.map (fun p => Val.ref p.2)
   let (values, state) ← if dynamic then do
@@ -91,6 +93,47 @@ private def context (f : File) (x : Int) (s : Heap) : IO (List Ref × String × 
   let before ← if dynamic then pure "locals" else snapshot ids s
   return (ids, String.intercalate "," names, before)
 
+-- Exercise the actual RangeError path outside normal-return files.
+-- These arrays contain only bigints, so no reference labels are needed.
+private def withCases : IO Unit := do
+  for n in [0:6] do
+    for k in [0:15] do
+      let pos := Int.ofNat k - 7
+      if h : pos.natAbs ≤ ECMA.Arrays.Sparse.maxLength then
+        let op := ArrayOps.Copy.replace ⟨pos,h⟩ (.arith (.lit 99))
+        let values := (List.range n).map fun i => Point.value (Locals.Expr.lit (Int.ofNat i))
+        let s := allocate [Graph.array values, ArrayOps.reserve n] 0
+        let some out := op.exec 0 empty 2 3 n s | throw (IO.userError "unsupported with index")
+        let result ← match out.result with
+          | .ok (.ref 3) => do
+            unless out.events.length == n do throw (IO.userError "unexpected write count")
+            row [] (out.heap 3)
+          | .error (.error .rangeError) => do
+            unless out.events.isEmpty do throw (IO.userError "writes before RangeError")
+            pure "RangeError"
+          | _ => throw (IO.userError "unexpected with completion")
+        IO.println s!"with {n} {pos} {← row [] (out.heap 2)} {result}"
+      else throw (IO.userError "unexpected large index")
+
+-- Compare omitted and explicit initial values independently of
+-- normal-return program acceptance, including the empty-array error.
+private def foldCases : IO Unit := do
+  for right in [false, true] do
+    for seeded in [false, true] do
+      for n in [0:5] do
+        let seed := if seeded then some (Term.arith (.lit 7)) else none
+        let callback := Term.arith (.add (.scale 2 (.read (.slot 0))) (.read (.slot 1)))
+        let op : ArrayOps.Fold := ⟨right, 0, callback, seed⟩
+        let values := (List.range n).map fun i => Point.value (Locals.Expr.lit (Int.ofNat (i + 1)))
+        let s := allocate [Graph.array values] 0
+        let some out := op.exec 0 empty 2 n s | throw (IO.userError "unsupported fold")
+        unless out.events.isEmpty do throw (IO.userError "unexpected fold write")
+        let value ← match out.result with
+          | .ok (.prim (.big v)) => pure (toString v)
+          | .error (.error .typeError) => pure "TypeError"
+          | _ => throw (IO.userError "unexpected reduce completion")
+        IO.println s!"fold {right} {seeded} {n} {value} {← row [] (out.heap 2)}"
+
 def run (stems : List String) : IO Unit := do
   if stems.isEmpty then throw (IO.userError "expected module paths")
   for stem in stems do
@@ -108,6 +151,9 @@ def run (stems : List String) : IO Unit := do
       unless actual == (value, after) && (f.observe x).result == value do
         throw (IO.userError "graph evaluation mismatch")
       IO.println s!"{stem} {x} {value} {f.holds ⟨x,value⟩} {names} {before} {after}"
+
+  withCases
+  foldCases
 
 end GraphCases
 

@@ -188,7 +188,8 @@ private def signature (mode : Mode) (typed localProducer : Bool) (params : List 
   let [.group 123 body] := tail | none
   some (x, body)
 
-private def decode (mode : Mode) (typed localProducer : Bool) (text : List Nat) : Option File := do
+private def decode (mode : Mode) (typed localProducer : Bool) (text : List Nat)
+    (acceptSent : Bool := false) : Option File := do
   _root_.guard (text.all fun c => c < 128 && ![34,35,39,47,92,96].contains c)
   _root_.guard ((text.splitOnP lineEnd).all safeLine)
   let tokens ← lex text
@@ -205,7 +206,7 @@ private def decode (mode : Mode) (typed localProducer : Bool) (text : List Nat) 
     else some header
   let .word fn :: .punct 42 :: .word name :: .group 40 raw :: tail := header | none
   _root_.guard (fn == letters "function" && Effect.Reader.binding name)
-  let (x, body) ← signature mode typed localProducer raw tail
+  let (x, body) ← signature mode typed (localProducer && !acceptSent) raw tail
   _root_.guard (Effect.Reader.binding x)
   let code ← block x (text.length + 1) none body
   _root_.guard code.exits
@@ -219,6 +220,10 @@ def readAs (mode : Mode) (typed : Bool) (text : List Nat) : Option File := do
 -- at each next call. Requiring bigint here would cause TS2763.
 def readPrivateAsync (typed : Bool) (text : List Nat) : Option File :=
   decode .async typed true text
+
+-- Explicit next(bigint) calls use the generator's bigint input type.
+def readPrivateQueue (typed : Bool) (text : List Nat) : Option File :=
+  decode .async typed true text true
 
 def read := readAs .sync
 

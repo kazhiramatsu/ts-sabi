@@ -2,7 +2,8 @@ import PromiseDeferredSource
 
 /- A strict two-capability module with no escaping holder, timer,
    rebinding, thenable, or intervening await. Both Promise.withResolvers
-   calls precede registration, followed by synchronous member calls.
+   calls precede registration. Member calls may occur synchronously
+   before and after the combinator is registered.
    The paired postcondition names every checked field explicitly. -/
 namespace ECMA.Promises.Deferred
 open _root_.Source
@@ -41,7 +42,9 @@ def registration (left right : Ident) (items : List Item) :
   _root_.guard (decl == letters "const" && binding target && cls == letters "Promise" &&
     a == left && b == right && pa == letters "promise" && pb == letters "promise")
   let m ← if method == letters "allSettled" then some Method.allSettled
-    else if method == letters "any" then some Method.any else none
+    else if method == letters "any" then some Method.any
+    else if method == letters "all" then some Method.all
+    else if method == letters "race" then some Method.race else none
   return (target,m,tail)
 
 def arithmetic (param : Ident) (fuel : Nat) (items : List Item) :
@@ -58,27 +61,46 @@ def request (left right param : Ident) (fuel : Nat) (items : List Item) :
   let side := if holder == left then Side.left else Side.right
   return (⟨side,method == letters "reject",← arithmetic param fuel arg⟩,rest)
 
-def program (left right target param : Ident) (fuel : Nat) :
-    Nat → List Item → Option (List Statement)
-  | 0,_ => none
-  | _+1,[.word ret,.word out,.punct 59] => do
-    _root_.guard (ret == letters "return" && out == target)
-    return []
-  | n+1,.word kw :: .group 40 check :: .group 123 yes :: .word other :: .group 123 no :: tail => do
+def statement (left right param : Ident) (fuel : Nat) :
+    List Item → Option (Statement × List Item)
+  | .word kw :: .group 40 check :: .group 123 yes :: .word other :: .group 123 no :: tail => do
     _root_.guard (kw == letters "if" && other == letters "else")
     let (expr,[]) ← Scalar.parse fuel 1 check | none
     let cond ← AsyncFunctions.Reader.condition [param] expr
     let (a,[]) ← request left right param fuel yes | none
     let (b,[]) ← request left right param fuel no | none
-    return .branch cond a b :: (← program left right target param fuel n tail)
-  | n+1,items => do
+    return (.branch cond a b,tail)
+  | items => do
     let (r,rest) ← request left right param fuel items
-    return .call r :: (← program left right target param fuel n rest)
+    return (.call r,rest)
+
+def calls (left right param : Ident) (fuel : Nat) :
+    Nat → List Item → Option (List Statement × List Item)
+  | 0,_ => none
+  | n+1,.word name :: tail => do
+    if name == letters "const" || name == letters "return" then return ([],.word name :: tail)
+    let (cmd,next) ← statement left right param fuel (.word name :: tail)
+    let (more,rest) ← calls left right param fuel n next
+    return (cmd :: more,rest)
+  | _,_ => none
+
+def returning (left right target param : Ident) (fuel n : Nat) (body : List Item) :
+    Option (List Statement × List Item) := do
+  let (cmds,.word ret :: .word out :: tail) ← calls left right param fuel n body | none
+  _root_.guard (ret == letters "return" && out == target)
+  return (cmds,tail)
+
+def program (left right target param : Ident) (fuel n : Nat) (body : List Item) :
+    Option (List Statement) := do
+  let (cmds,[.punct 59]) ← returning left right target param fuel n body | none
+  return cmds
 
 def annotation (m : Method) (typed : Bool) (tail : List Item) : Bool :=
   if !typed then tail.isEmpty else
   match m,tail with
-  | .any,[.punct 58,.word p,.punct 60,.word b,.punct 62] =>
+  | .any,[.punct 58,.word p,.punct 60,.word b,.punct 62]
+  | .race,[.punct 58,.word p,.punct 60,.word b,.punct 62]
+  | .all,[.punct 58,.word p,.punct 60,.word b,.group 91 [],.punct 62] =>
     p == letters "Promise" && b == letters "bigint"
   | .allSettled,[.punct 58,.word p,.punct 60,.word s,.punct 60,.word b,.punct 62,
       .group 91 [],.punct 62] =>
@@ -89,7 +111,9 @@ def postAnnotation (m : Method) (reject typed : Bool) (tail : List Item) : Bool 
   if !typed then tail.isEmpty else
   match m,reject,tail with
   | .any,true,[.punct 58,.word ty] => ty == letters "AggregateError"
-  | .any,false,[.punct 58,.word ty] => ty == letters "bigint"
+  | .any,false,[.punct 58,.word ty] | .race,_,[.punct 58,.word ty]
+  | .all,true,[.punct 58,.word ty] | .all,false,[.punct 58,.word ty,.group 91 []] =>
+    ty == letters "bigint"
   | .allSettled,false,[.punct 58,.word s,.punct 60,.word b,.punct 62,.group 91 []] =>
     s == letters "PromiseSettledResult" && b == letters "bigint"
   | _,_,_ => false
@@ -113,6 +137,12 @@ def reason (param result : Ident) (index fuel : Nat) (clause : List Item) :
   _root_.guard (obj == result && key == letters "errors" && i == index)
   arithmetic param fuel expr
 
+def valueAt (param result : Ident) (index fuel : Nat) (clause : List Item) :
+    Option AsyncFunctions.Arithmetic := do
+  let .word obj :: .group 91 [.word [i]] :: .equal true true :: expr := clause | none
+  _root_.guard (obj == result && i == index)
+  arithmetic param fuel expr
+
 def contract (m : Method) (reject : Bool) (param result : Ident) (fuel : Nat)
     (body : List Item) : Option Contract := do
   let .word ret :: rest := body | none
@@ -124,12 +154,20 @@ def contract (m : Method) (reject : Bool) (param result : Ident) (fuel : Nat)
     return .snapshots (← snapshot param result 48 fuel p x) (← snapshot param result 49 fuel q y)
   | .any,true,[x,y] =>
     return .aggregate (← reason param result 48 fuel x) (← reason param result 49 fuel y)
-  | .any,false,[.word out :: .equal true true :: rhs] =>
+  | .all,false,[x,y] =>
+    return .values (← valueAt param result 48 fuel x) (← valueAt param result 49 fuel y)
+  | .any,false,[.word out :: .equal true true :: rhs]
+  | .race,false,[.word out :: .equal true true :: rhs] =>
     _root_.guard (out == result)
     return .winner (← arithmetic param fuel rhs)
+  | .race,true,[.word out :: .equal true true :: rhs]
+  | .all,true,[.word out :: .equal true true :: rhs] =>
+    _root_.guard (out == result)
+    return .rejection (← arithmetic param fuel rhs)
   | _,_,_ => none
 
-def read (typed : Bool) (text : List Nat) : Option File := do
+-- The direct and chained readers must each consume the entire suffix.
+def readParts (typed : Bool) (text : List Nat) : Option (File × List Item) := do
   let .word pub :: .word fn :: .word name :: .group 40 params :: after ← items text | none
   _root_.guard (pub == letters "export" && fn == letters "function" && binding name &&
     !Effect.specName name && !(letters "_rejects").isSuffixOf name)
@@ -139,9 +177,10 @@ def read (typed : Bool) (text : List Nat) : Option File := do
   let .group 123 body :: .word postFn :: .word postName :: .group 40 args :: tail := main | none
   let (left,rest) ← allocation typed body
   let (right,rest) ← allocation typed rest
+  let (prior,rest) ← calls left right param text.length rest.length rest
   let (target,method,rest) ← registration left right rest
   _root_.guard ([param,left,right,target].eraseDups.length == 4 && annotation method typed ann)
-  let commands ← program left right target param text.length rest.length rest
+  let (commands,suffix) ← returning left right target param text.length rest.length rest
   let reject := postName == name ++ letters "_rejects"
   _root_.guard (postFn == letters "function" && (reject || postName == name ++ Effect.ensures))
   let [arg,.word result :: ty] := args.splitOnP (Item.atCode 44) | none
@@ -149,8 +188,12 @@ def read (typed : Bool) (text : List Nat) : Option File := do
   _root_.guard (Effect.Reader.binding result && result != postParam &&
     postAnnotation method reject typed ty)
   let [.group 123 post] ← AsyncFunctions.Reader.annotation typed false tail | none
-  return ⟨name,param,left,right,target,method,commands,postParam,result,
-    ← contract method reject postParam result text.length post⟩
+  return (⟨name,param,left,right,target,method,commands,postParam,result,
+    ← contract method reject postParam result text.length post,prior⟩,suffix)
+
+def read (typed : Bool) (text : List Nat) : Option File := do
+  let (f,[.punct 59]) ← readParts typed text | none
+  return f
 
 end Reader
 

@@ -79,7 +79,7 @@ def Pending : Nat → List Link → World → Prop
     s.promises (promise (i+1)) = some (.pending (front (i+1) tail)) ∧
     Pending (i+1) tail s
 
-private structure Fresh (i : Nat) (source : Option Result) (s : World) : Prop where
+structure Fresh (i : Nat) (source : Option Result) (s : World) : Prop where
   current : s.promises (promise i) = some (frontStatus i [] source)
   next : s.next = i+1
   refs : ∀ j, i < j → s.promises (promise j) = none
@@ -94,7 +94,7 @@ private def attached (i : Nat) (source : Option Result) (l : Link) (s : World) :
   | some input =>
     {allocated i s with jobs := s.jobs ++ [.reaction (reaction i l) input.outcome]}
 
-private structure Earlier (i : Nat) (s t : World) : Prop where
+structure Earlier (i : Nat) (s t : World) : Prop where
   promises : ∀ j, j < i → t.promises (promise j) = s.promises (promise j)
   cells : ∀ j, j ≤ i → t.cells j = s.cells j
 
@@ -152,7 +152,7 @@ private theorem unchanged (i : Nat) (s : World) (source : Option Result) (l : Li
     cases source <;> simp [attached, allocated, Promises.State.putStatus, Promises.State.mark,
       resolver, diff]
 
-private theorem install_ready (env : Effect.Store) (links tail : List Link) (ready : Fresh i source s) :
+theorem install_ready (env : Effect.Store) (links tail : List Link) (ready : Fresh i source s) :
     ∃ t, install (host env links) i tail s = some t ∧ Earlier i s t ∧
       t.promises (promise i) = some (frontStatus i tail source) ∧
       t.jobs = s.jobs ++ enqueued i tail source ∧ Pending i tail t ∧

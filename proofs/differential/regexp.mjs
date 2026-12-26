@@ -153,6 +153,91 @@ add("/a\\bb/", "/[]/");
 add("/(?:\\b)*a/", "/a/");
 add("/^\\b(?:(?:a|b)+)\\b$/u", "/^[ab]+$/u");
 
+// Each assertion and its continuation inspect exactly the same suffix.
+add("/a(?=bc)b/", "/abc/");
+add("/^(?!.*x)[a-z]*$/", "/^[a-wy-z]*$/");
+add("/a(?=b(?!c))b/", "/ab(?:[^c]|$)/");
+add("/^(?=.*a)(?=.*b)[ab]+$/", "/^(?:a+b|b+a)[ab]*$/");
+add("/^(?!ab)a/", "/^a/", 2);
+add("/a(?=b)c/", "/ac/", 2);
+add("/(?=)/", "/(?:)/");
+add("/(?!)/", "/[]/");
+add("/(?=ab)/", "/ab/");
+add("/(?=a|b)b/", "/b/");
+add("/(?=a|b)c/", "/[]/");
+add("/(?=x)|(?=y)/", "/x|y/");
+add("/(?=x|y)/", "/[xy]/");
+add("/(?!a)/", "/(?:)/");
+add("/(?!$)/", "/[^]/");
+add("/(?=^)(?=$)/m", "/^$/m");
+add("/(?=[^])$/m", "/[\\n\\r\\u2028\\u2029]/");
+add("/(?=.)$/s", "/[]/");
+add("/a(?!b)/", "/a(?:[^b]|$)/");
+add("/a(?!b)/", "/a/", 2);
+add("/(?=a(?!b))a/", "/a(?!b)/");
+add("/^(?!.*a).*$/s", "/^[^a]*$/");
+add("/^(?=\\w+$)(?!\\d+$).+$/", "/^\\w*[a-zA-Z_]\\w*$/");
+add("/(?!(?!a))/", "/a/");
+add("/(?=(?=a)b)/", "/[]/");
+add("/(?!(?=a))a/", "/[]/");
+add("/^((?=a)a|b)$/", "/^[ab]$/");
+add("/(?=a)b/", "/(?=b)b/", 1);
+add("/ab(?=$)/m", "/ab$/m");
+add("/(?=😀)./u", "/😀/u");
+add("/(?=😀).$/u", "/😀$/u");
+add("/(?=😀).$/", "/😀$/", 2);
+add("/\\b(?=abc)/", "/\\babc/");
+add("/\\B(?=a)/", "/\\wa/");
+add("/a(?=\\b) /", "/a /");
+add("/(?!foo)foobar/", "/[]/");
+add("/^a*(?=ab)ab$/", "/^a+b$/");
+add("/^(?=a)(?=b)/", "/[]/");
+add("/a(?=b)b(?=c)c/", "/abc/");
+add("/^a(?=b)$/m", "/[]/");
+
+// Variable-length lookbehind sees the whole left context. Parentheses
+// may capture without affecting test, as no capture is ever read here.
+add("/(?<=(ab|a)+)c/", "/ab?c/");
+add("/(?<!a)b/", "/(?:^|[^a])b/");
+add("/a(?=b(?<=ab)c)b/", "/abc/");
+add("/(?<=^a+)b$/m", "/^a+b$/m");
+add("/(?<!a)b/", "/b/", 2);
+add("/(?<=^.)x/u", "/(?<=^.)x/", 3);
+add("/(?<=)/", "/(?:)/");
+add("/(?<!)/", "/[]/");
+add("/(?<=a)b/", "/ab/");
+add("/(?<=a|bc)d/", "/(?:a|bc)d/");
+add("/(?<=a+)b/", "/ab/");
+add("/(?<=(a?)+)b/", "/b/");
+add("/(?<=^a{2,4})b/", "/^a{2,4}b/");
+add("/(?<=a{2,})b/", "/aab/");
+add("/(?<=a{2,})b/", "/(?<=a)b/", 2);
+add("/(?<=a*)b/", "/b/");
+add("/(?<!a*)b/", "/[]/");
+add("/(?<!a+)b/", "/(?<!a)b/");
+add("/(?<=a|b)(?<!a)c/", "/bc/");
+add("/(?<=a)b(?=c)/", "/abc/");
+add("/(?<=^a)b/m", "/^ab/m");
+add("/(?<=a$)b/m", "/[]/");
+add("/(?<=a$)\\n/m", "/a\\n/");
+add("/(?<=a\\b) /", "/a /");
+add("/(?<=a\\B)b/", "/ab/");
+add("/(a)(?<=^a)(b)/", "/^ab/");
+add("/a(?<=b)c/", "/[]/");
+add("/a(?<!a)b/", "/[]/");
+add("/(?<=a)b|(?<!a)c/", "/ab|(?:^|[^a])c/");
+add("/(?=a(?<=a)b)/", "/ab/");
+add("/(?=a(?<!a)b)/", "/[]/");
+add("/(?<=😀)x/u", "/😀x/u");
+add("/(?<=😀)x/", "/😀x/");
+add("/(?<=.)x/us", "/.x/us");
+add("/(?<!.)x/su", "/^x/u");
+add("/(?<=(ab)+)c/", "/abc/");
+add("/(?<=(ab)+)c/", "/(?<=b)c/", 2);
+add("/(?<=((a)|(b))+)c/", "/[ab]c/");
+add("/(?:a|(b))(?<=b)c/", "/bc/");
+add("/(?<=a)b(?<=b)c/", "/abc/");
+
 const inputs = [[]];
 for (const n of [0, 1, 7, 8, 9, 10, 11, 12, 13, 14, 26, 32, 33, 36, 45, 46, 47, 48, 49, 57,
     58, 64, 65, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 120, 121, 122, 123, 133, 160, 0x1680,
@@ -186,6 +271,10 @@ for (const s of ["cat", "cats", "acat", "a cat!", "!cat", "acatb", "_cat_", "_a"
     "é", "éaé", "a😀b", "😀a", "😀 ", "😀😀", "0😀0", "0\ud800\udc000", "\0cat\0", "A_3", "a0"])
   inputs.push(Array.from({ length: s.length }, (_, i) => s.charCodeAt(i)));
 
+for (const s of ["abc", "abc ", "abcx", "a b", "abcc", "abx", "aab", "xay", "12_3", "1a2", "xyz", "foobar"])
+  inputs.push(Array.from({ length: s.length }, (_, i) => s.charCodeAt(i)));
+for (const s of ["bc", "abcd", "aac", "aabc", "ababc", "😀x", "x😀x", "a\nb", "\naaab\n"])
+  inputs.push(Array.from({ length: s.length }, (_, i) => s.charCodeAt(i)));
 const dir = mkdtempSync(join(tmpdir(), "ts-verify-regexp-"));
 try {
   const empty = join(dir, "empty");

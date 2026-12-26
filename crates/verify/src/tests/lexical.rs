@@ -213,14 +213,45 @@ fn projection_domains_require_common_keys_and_preserve_key_scope() -> Result<()>
     for (source, n) in [
         (include_str!("../../../../proofs/indexedTypes.ts"), 5),
         (include_str!("../../../../proofs/mappedTypes.ts"), 4),
+        (include_str!("../../../../proofs/recordIndex.ts"), 4),
+        (include_str!("../../../../proofs/templateKeys.ts"), 4),
+        (include_str!("../../../../proofs/inferElement.ts"), 3),
+        (include_str!("../../../../proofs/tupleTypes.ts"), 4),
+        (include_str!("../../../../proofs/callableTypes.ts"), 4),
     ] {
         assert_eq!(program::translate(source)?.claims.len(), n);
     }
     let prefix = r#"
         type Either = { kind: "a", value: bigint, a: string } | { kind: "b", value: number };
         type Plain = { key: bigint, active: boolean };
+        type Call = (value: bigint) => boolean;
+        type Factory = new (value: bigint) => Plain;
     "#;
     for bad in [
+        "InstanceType<Call>",
+        "ReturnType<Factory>",
+        "Parameters<Call>[1]",
+        "Parameters<Factory>[0]",
+        "ConstructorParameters<Call>[0]",
+        "Parameters<Call>[number]",
+        "Parameters<typeof unknownFunction>[0]",
+        "typeof missing",
+        "(this: Plain, x: bigint) => bigint",
+        "(x?: bigint) => bigint",
+        "(...xs: bigint[]) => bigint",
+        "<T>(x: T) => T",
+        "{ (x: bigint): string; (x: string): bigint; }",
+        "`name${string}`",
+        "`name${number}`",
+        "Plain extends ReadonlyArray<infer U> ? U : never",
+        "Plain extends ReadonlyArray<infer U> ? U : U",
+        "Plain extends readonly (infer U)[] ? bigint : boolean",
+        "Plain extends readonly (infer U extends string)[] ? U : Plain",
+        "[bigint?, string]",
+        "[...string[], boolean]",
+        "[a?: bigint, b: string]",
+        "[...value: string[] | bigint[]]",
+        "[a: unknown]",
         "Either[\"a\"]",
         "Either[\"value\" | \"b\"]",
         "Plain[number]",
@@ -242,6 +273,10 @@ fn projection_domains_require_common_keys_and_preserve_key_scope() -> Result<()>
         "Readonly",
         "ReadonlyArray",
         "Required",
+        "Parameters",
+        "ReturnType",
+        "InstanceType",
+        "ConstructorParameters",
         "Pick",
         "Omit",
         "Record",

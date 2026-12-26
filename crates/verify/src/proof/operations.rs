@@ -12,6 +12,7 @@ mod collections;
 mod higher;
 mod inspect;
 mod observations;
+mod queue;
 mod ranges;
 mod regexp;
 mod resources;
@@ -159,6 +160,24 @@ impl Feature {
       xName, yName, logName, eName, ECMA.AsyncFunctions.Arithmetic.eval,
       ECMA.AsyncFunctions.Condition.eval, ECMA.AsyncFunctions.Comparison.eval",
             ),
+            Self::Deferred => Some(
+                "File.judge, File.output, File.required,
+      ECMA.Promises.Deferred.File.output, ECMA.Promises.Deferred.File.required,
+      ECMA.Promises.Deferred.File.commands, ECMA.Promises.Deferred.File.early, ECMA.Promises.Deferred.File.late,
+      ECMA.Promises.Deferred.reactionOrder, ECMA.Promises.Deferred.History.arrayOrder,
+      ECMA.Promises.Deferred.History.replay, ECMA.Promises.Deferred.history,
+      ECMA.Promises.Deferred.Statement.eval, ECMA.Promises.Deferred.Request.eval,
+      ECMA.Promises.Deferred.Payload.eval, ECMA.Promises.Deferred.environment,
+      ECMA.Promises.Deferred.Contract.eval, ECMA.Promises.Deferred.History.add, ECMA.Promises.Deferred.expected,
+      ECMA.PromiseRace.predicted, ECMA.PromiseRace.projected, ECMA.PromiseRace.answer, ECMA.PromiseRace.fulfilled, ECMA.PromiseRace.rejected,
+      ECMA.PromiseChains.Sequence.eval, ECMA.PromiseChains.Stage.eval, ECMA.PromiseChains.Cleanup.eval,
+      ECMA.PromiseChains.Cleanup.restore_empty, ECMA.PromiseChains.Cleanup.restore_success,
+      ECMA.PromiseChains.Cleanup.restore_failure, ECMA.PromiseChains.Cleanup.restore_branch,
+      ECMA.PromiseChains.Link.eval_success, ECMA.PromiseChains.Link.eval_failure, ECMA.PromiseChains.Link.eval_branch,
+      ECMA.PromiseChains.Link.ok, ECMA.PromiseChains.Link.err, ECMA.PromiseChains.Callback.apply,
+      ECMA.PromiseChains.ActionCode.eval, ECMA.AsyncFunctions.Arithmetic.eval,
+      ECMA.AsyncFunctions.Condition.eval, ECMA.AsyncFunctions.Comparison.eval",
+            ),
             Self::Adoption => Some(
                 "File.result, File.rejected, File.locals, evaluate, Stage.eval, Stage.future, Stage.link,
       Handler.registration, Handler.future, Future.output, ECMA.PromiseChains.Link.eval,
@@ -245,6 +264,8 @@ theorem {prefix}_export : {bindings} := by rfl'"
             .to_vec();
         let (message, bad) = if matches!(self, Self::Collections | Self::CollectionSpec) {
             collections::verify(self, &proposal, &name, &mut code, &mut names)?
+        } else if self == Self::RegExpPosition {
+            regexp::position(&proposal, &name, &mut code, &mut names)?
         } else if self == Self::RegExpIndex {
             regexp::index(source, &name, &mut code, &mut names)?
         } else if self == Self::RegExp {
@@ -255,6 +276,8 @@ theorem {prefix}_export : {bindings} := by rfl'"
             blocks::verify(&proposal, source, &name, &mut code, &mut names)?
         } else if self == Self::AsyncSpec {
             settlement::verify(&proposal, source, &name, &mut code, &mut names)?
+        } else if self == Self::AsyncQueue {
+            queue::verify(&proposal, source, &name, &mut code, &mut names)?
         } else if matches!(self, Self::Returns | Self::AsyncReturns) {
             returns::verify(self, &proposal, source, &name, &mut code, &mut names)?
         } else if matches!(self, Self::ArraySparse | Self::ArrayForEach) {
@@ -341,6 +364,30 @@ theorem {prefix}_program : ¬ {ns}.ProgramCorrect sourceText emittedText :=
   {ns}.failed_at ({x}) {prefix}_witness"
                 )?;
             }
+            if self == Self::Deferred {
+                writeln!(
+                    code,
+                    "
+theorem {prefix}_terminal : {ns}.terminal sourceText emittedText ({x}) = some ({result}) := by rfl'
+
+theorem {prefix}_execution :
+    ∃ f, {ns}.Corresponds sourceText emittedText f ∧
+      {ns}.Witness sourceText emittedText f ({x}) ({result}) ∧
+      ({result} : {ns}.Answer) ≠ f.required ({x}) :=
+  {ns}.wrong_result {prefix}_witness {prefix}_terminal"
+                )?;
+                names.extend([format!("{prefix}_terminal"), format!("{prefix}_execution")]);
+                if result == ".pending" {
+                    writeln!(
+                        code,
+                        "
+theorem {prefix}_pending :
+    ∃ f, {ns}.Corresponds sourceText emittedText f ∧ {ns}.PendingForever f ({x}) :=
+  ({ns}.pending_result {prefix}_terminal).2"
+                    )?;
+                    names.push(format!("{prefix}_pending"));
+                }
+            }
             if matches!(self, Self::Construct | Self::Decorators) {
                 writeln!(
                     code,
@@ -417,7 +464,7 @@ theorem {prefix}_execution :
                 ""
             };
             let definitions = match self {
-                Self::Loop | Self::ForOf => "",
+                Self::Loop | Self::ForOf | Self::Deferred => "",
                 Self::Yields | Self::AsyncYields | Self::Closure | Self::Construct | Self::Decorators | Self::Thenable | Self::Adoption | Self::AsyncIteration | Self::AsyncUsing | Self::Disposable => "File.judge, File.output, File.args,",
                 Self::AsyncChain => "File.judge, File.output, File.locals, File.args,
       Control.eval, Control.restore, Control.recover_success, Control.recover_failure, Control.recover_branch,",
@@ -578,6 +625,32 @@ fn parse_witness(feature: Feature, answer: &str) -> Result<Option<Witness>> {
             rejected = Some(*tag == "rejected");
             (format!("({y})"), format!("{tag} with {y}n, contract false"))
         }
+        (Feature::Deferred, ["pending"]) => {
+            (".pending".into(), "promise remains pending forever".into())
+        }
+        (Feature::Deferred, ["winner", y]) if integer(y) => (
+            format!(".winner ({y})"),
+            format!("fulfilled with {y}n, contract false"),
+        ),
+        (Feature::Deferred, ["rejection", y]) if integer(y) => (
+            format!(".rejection ({y})"),
+            format!("rejected with {y}n, contract false"),
+        ),
+        (Feature::Deferred, ["values", a, b]) if integer(a) && integer(b) => (
+            format!(".values ({a}) ({b})"),
+            format!("fulfilled with [{a}n, {b}n], contract false"),
+        ),
+        (Feature::Deferred, ["aggregate", a, b]) if integer(a) && integer(b) => (
+            format!(".aggregate ({a}) ({b})"),
+            format!("rejected with AggregateError [{a}n, {b}n], contract false"),
+        ),
+        (
+            Feature::Deferred,
+            ["snapshots", s @ ("fulfilled" | "rejected"), a, t @ ("fulfilled" | "rejected"), b],
+        ) if integer(a) && integer(b) => (
+            format!(".snapshots (.{s} ({a})) (.{t} ({b}))"),
+            format!("settled [{s} {a}n, {t} {b}n], contract false"),
+        ),
         (Feature::Consume, ["fulfilled", y]) if integer(y) => (
             format!("some (.ok ({y}))"),
             format!("fulfilled with {y}n, postcondition false"),
@@ -687,6 +760,19 @@ set_option maxHeartbeats 4000000
         Feature::Adoption | Feature::AsyncIteration | Feature::AsyncUsing | Feature::Disposable => {
             r#"(if f.rejected x then "rejected " else "fulfilled ") ++ toString (f.output x)"#
         }
+        Feature::Deferred => {
+            r#"match f.output x with
+        | .pending => "pending"
+        | .winner y => "winner " ++ toString y
+        | .rejection y => "rejection " ++ toString y
+        | .values a b => "values " ++ toString a ++ " " ++ toString b
+        | .aggregate a b => "aggregate " ++ toString a ++ " " ++ toString b
+        | .snapshots a b =>
+          let status : ECMA.Promises.Deferred.Reply → String
+            | .fulfilled y => "fulfilled " ++ toString y
+            | .rejected y => "rejected " ++ toString y
+          "snapshots " ++ status a ++ " " ++ status b"#
+        }
         Feature::Thenable => {
             r#"(if f.rejected then "rejected " else "fulfilled ") ++ toString (f.output x)"#
         }
@@ -736,6 +822,35 @@ set_option maxHeartbeats 4000000
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deferred_diagnostics_preserve_order_and_validate_payloads() -> Result<()> {
+        let answer = |text| parse_witness(Feature::Deferred, text);
+        assert_eq!(
+            answer("-1 snapshots rejected -2 fulfilled 0")?
+                .unwrap()
+                .completion,
+            ".snapshots (.rejected (-2)) (.fulfilled (0))"
+        );
+        assert_eq!(
+            answer("0 aggregate 2 -1")?.unwrap().completion,
+            ".aggregate (2) (-1)"
+        );
+        for broken in [
+            "0 snapshots 0 1",
+            "0 snapshots rejected 0 bad 2",
+            "0 aggregate 1",
+            "0 aggregate 1 +2",
+            "0 winner 01",
+            "0 pending 1",
+            "0 values -0 3",
+            "0 rejection 0 1",
+            "0 winner -0",
+        ] {
+            assert!(answer(broken).is_err(), "{broken}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn generator_diagnostics_must_be_observed_or_empty() -> Result<()> {

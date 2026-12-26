@@ -471,6 +471,452 @@ function forward_ensures(x: bigint, result: bigint): boolean {
     return result === 2n * x;
 }
 `, false],
+  ["graphRange", `export function rotate(x: bigint): bigint {
+    const rows = [{ n: x }, { n: 2n * x }, { n: 3n * x }, { n: 4n * x }];
+    const first = rows[0];
+    const out = rows.copyWithin(1, 0, 3).reverse();
+    out[1].n += first.n;
+    return out === rows ? rows[0].n + rows[1].n + rows[2].n + rows[3].n : 0n;
+}
+
+function rotate_ensures(x: bigint, result: bigint): boolean {
+    return result === 8n * x;
+}
+`, true],
+  ["graphRangeFill", `export function fill(x: bigint): bigint {
+    const rows = [{ n: x }, { n: 2n * x }, { n: 3n * x }];
+    const out = rows.reverse().fill({ n: rows[0].n + 1n }, 1);
+    out[1].n += x;
+    return out[1] === rows[2] ? out[0].n + rows[2].n : 0n;
+}
+
+function fill_ensures(x: bigint, result: bigint): boolean {
+    return result === 7n * x + 1n;
+}
+`, true],
+  ["graphRangeNegative", `export function clip(x: bigint): bigint {
+    const values = [x, 2n * x, 3n * x, 4n * x];
+    const copy = [...values].copyWithin(-4, -2).fill(1n, -1);
+    return copy !== values ? copy[0] + copy[1] + copy[3] + values[3] : 0n;
+}
+
+function clip_ensures(x: bigint, result: bigint): boolean {
+    return result === 11n * x + 1n;
+}
+`, true],
+  ["graphRangeFault", `export function move(x: bigint): bigint {
+    const values = [x, 2n * x, 3n * x, 4n * x];
+    values.copyWithin(1, 0, 3);
+    return values[3];
+}
+
+function move_ensures(x: bigint, result: bigint): boolean {
+    return result === x;
+}
+`, false],
+  ["graphRangeFillFault", `export function repeat(x: bigint): bigint {
+    const rows = [{ n: x }, { n: 2n * x }, { n: 3n * x }];
+    const out = rows.fill(rows[0]);
+    out[2].n += x;
+    return rows[1].n;
+}
+
+function repeat_ensures(x: bigint, result: bigint): boolean {
+    return result === x;
+}
+`, false],
+  ["graphArrayCopy", `export function view(x: bigint): bigint {
+    const rows = [{ n: x }, { n: 2n * x }, { n: 3n * x }];
+    const copy = rows.toReversed().slice(0, 2);
+    copy[0].n += x;
+    copy[1] = rows[0];
+    return copy !== rows ? rows[2].n + rows[1].n : 0n;
+}
+
+function view_ensures(x: bigint, result: bigint): boolean {
+    return result === 6n * x;
+}
+`, true],
+  ["graphArrayWith", `export function replaceLast(x: bigint): bigint {
+    const rows = [{ n: x }, { n: 2n * x }];
+    const copy = rows.with(-1, rows[0]);
+    copy[1].n += x;
+    return copy[0] === copy[1] ? rows[0].n + rows[1].n : 0n;
+}
+
+function replaceLast_ensures(x: bigint, result: bigint): boolean {
+    return result === 4n * x;
+}
+`, true],
+  ["graphArrayChain", `export function sequence(x: bigint): bigint {
+    const values = [x, 2n * x, 3n * x, 4n * x];
+    const current = values.reverse().slice(-3).copyWithin(1, 0, 2).with(-1, values[0]).reverse();
+    return current[0] + current[1] + values[3];
+}
+
+function sequence_ensures(x: bigint, result: bigint): boolean {
+    return result === 8n * x;
+}
+`, true],
+  ["graphArrayCopyFault", `export function shallow(x: bigint): bigint {
+    const rows = [{ n: x }, { n: 2n * x }];
+    const copy = rows.toReversed();
+    copy[0].n += x;
+    return rows[1].n;
+}
+
+function shallow_ensures(x: bigint, result: bigint): boolean {
+    return result === 2n * x;
+}
+`, false],
+  ["graphJoin", `export function append(x: bigint): bigint {
+    const rows = [{ n: x }, { n: 2n * x }];
+    const copy = rows.concat(rows, { n: x + 1n });
+    copy[2].n += copy[4].n;
+    copy[1] = copy[0];
+    return copy[0] === rows[0] ? rows[0].n + rows[1].n + copy[4].n : 0n;
+}
+
+function append_ensures(x: bigint, result: bigint): boolean {
+    return result === 5n * x + 2n;
+}
+`, true],
+  ["graphJoinFlat", `export function flatten(x: bigint): bigint {
+    const first = { n: x };
+    const second = { n: 2n * x };
+    const layers = [[[first]], [[second], [first]]];
+    const rows = layers.flat(2);
+    rows[2].n += rows[1].n;
+    return rows[0] === rows[2] ? first.n + second.n : 0n;
+}
+
+function flatten_ensures(x: bigint, result: bigint): boolean {
+    return result === 5n * x;
+}
+`, true],
+  ["graphJoinZero", `export function copyOuter(x: bigint): bigint {
+    const groups = [[x, 2n * x], [3n * x]];
+    const copy = groups.flat(0);
+    copy[0][0] += x;
+    copy[1] = copy[0];
+    return groups[0][0] + groups[1][0];
+}
+
+function copyOuter_ensures(x: bigint, result: bigint): boolean {
+    return result === 5n * x;
+}
+`, true],
+  ["graphJoinChain", `export function flattenTail(x: bigint): bigint {
+    const nested = [[x, 2n * x], [3n * x]];
+    const result = nested.concat([[4n * x]]).flat().toReversed().slice(1);
+    return result[0] + result[1] + result[2];
+}
+
+function flattenTail_ensures(x: bigint, result: bigint): boolean {
+    return result === 6n * x;
+}
+`, true],
+  ["graphJoinFault", `export function repeated(x: bigint): bigint {
+    const rows = [{ n: x }];
+    const copy = rows.concat(rows);
+    copy[1].n += x;
+    return rows[0].n;
+}
+
+function repeated_ensures(x: bigint, result: bigint): boolean {
+    return result === x;
+}
+`, false],
+  ["graphPatch", `export function insertRows(x: bigint): bigint {
+    const rows = [{ n: x }, { n: 2n * x }, { n: 3n * x }];
+    const copy = rows.toSpliced(1, 1, rows[0], { n: x + 1n });
+    copy[1].n += copy[2].n;
+    copy[3] = copy[0];
+    return copy[0] === rows[0] ? rows[0].n + rows[1].n + rows[2].n : 0n;
+}
+
+function insertRows_ensures(x: bigint, result: bigint): boolean {
+    return result === 7n * x + 1n;
+}
+`, true],
+  ["graphPatchMutating", `export function exchange(x: bigint): bigint {
+    const rows = [{ n: x }, { n: 2n * x }, { n: 3n * x }];
+    const middle = rows[1];
+    const removed = rows.splice(-2, 2, rows[2], rows[0]);
+    removed[0].n += rows[1].n;
+    removed[1].n += rows[2].n;
+    return removed[0] === middle ? middle.n + rows[1].n + rows[2].n : 0n;
+}
+
+function exchange_ensures(x: bigint, result: bigint): boolean {
+    return result === 10n * x;
+}
+`, true],
+  ["graphPatchChain", `export function replaceTail(x: bigint): bigint {
+    const values = [x, 2n * x, 3n * x];
+    const out = values.reverse().splice(1, 9, values[2], values[1]).toSpliced(-1, 0, x + 1n).toReversed();
+    return out[0] + out[1] + out[2] + values[0] + values[1];
+}
+
+function replaceTail_ensures(x: bigint, result: bigint): boolean {
+    return result === 8n * x + 1n;
+}
+`, true],
+  ["graphPatchFault", `export function retain(x: bigint): bigint {
+    const rows = [{ n: x }, { n: 2n * x }];
+    const copy = rows.toSpliced(1);
+    copy[0].n += x;
+    return rows[0].n;
+}
+
+function retain_ensures(x: bigint, result: bigint): boolean {
+    return result === x;
+}
+`, false],
+  ["graphMap", `export function prices(x: bigint): bigint {
+    let offset = x;
+    const values = [x, 2n * x, 3n * x];
+    offset += 1n;
+    const totals = values.map((item: bigint): bigint => 2n * item + offset);
+    offset += x;
+    return totals[0] + totals[1] + totals[2];
+}
+
+function prices_ensures(x: bigint, result: bigint): boolean {
+    return result === 15n * x + 3n;
+}
+`, true],
+  ["graphMapAlias", `export function select(x: bigint): bigint {
+    const first = { n: x };
+    const second = { n: 2n * x };
+    const rows = [first, second, first];
+    const selected = rows.map(row => row === first ? second : row);
+    selected[0].n += x;
+    selected[1] = first;
+    return selected[0] === selected[2] ? rows[1].n + selected[1].n : 0n;
+}
+
+function select_ensures(x: bigint, result: bigint): boolean {
+    return result === 4n * x;
+}
+`, true],
+  ["graphMapFlat", `export function collectItems(x: bigint): bigint {
+    const first = { n: x };
+    const second = { n: x + 1n };
+    const groups = [{ items: [first, second] }, { items: [] }, { items: [first] }];
+    const rows = groups.flatMap(group => group.items);
+    rows[2].n += rows[1].n;
+    return rows[0] === rows[2] ? first.n + second.n : 0n;
+}
+
+function collectItems_ensures(x: bigint, result: bigint): boolean {
+    return result === 3n * x + 2n;
+}
+`, true],
+  ["graphMapChain", `export function expandValues(x: bigint): bigint {
+    const values = [x, x + 1n];
+    const out = values.flatMap(v => [v, 2n * v]).reverse().map(x => x + 1n);
+    return out[0] + out[1] + out[2] + out[3] + x;
+}
+
+function expandValues_ensures(x: bigint, result: bigint): boolean {
+    return result === 7n * x + 7n;
+}
+`, true],
+  ["graphMapFault", `export function duplicate(x: bigint): bigint {
+    const rows = [{ n: x }];
+    const copies = rows.flatMap(row => [row, row]);
+    copies[1].n += x;
+    return copies[0].n;
+}
+
+function duplicate_ensures(x: bigint, result: bigint): boolean {
+    return result === x;
+}
+`, false],
+  ["graphEach", `export function accrue(x: bigint): bigint {
+    const first = { n: x };
+    const second = { n: 2n * x };
+    const rows = [first, second, first];
+    let total = 0n;
+    rows.forEach(row => {
+        total += row.n;
+        row.n += x;
+    });
+    return total + first.n + second.n;
+}
+
+function accrue_ensures(x: bigint, result: bigint): boolean {
+    return result === 11n * x;
+}
+`, true],
+  ["graphEachLive", `export function visitLive(x: bigint): bigint {
+    const rows = [x, 2n * x, 3n * x];
+    let total = 0n;
+    rows.forEach((v: bigint): void => {
+        total += v;
+        rows[1] += v;
+        rows[2] -= v;
+    });
+    return total + rows[1] + rows[2];
+}
+
+function visitLive_ensures(x: bigint, result: bigint): boolean {
+    return result === 8n * x;
+}
+`, true],
+  ["graphEachRedirect", `export function redirect(x: bigint): bigint {
+    const original = [x, 2n * x, 3n * x];
+    const other = [5n * x];
+    let rows = original;
+    let total = 0n;
+    rows.forEach(v => {
+        rows = other;
+        total += v;
+        rows[0] += x;
+    });
+    return total + rows[0] + original[0];
+}
+
+function redirect_ensures(x: bigint, result: bigint): boolean {
+    return result === 15n * x;
+}
+`, true],
+  ["graphEachChain", `export function sumCopies(x: bigint): bigint {
+    const values = [x, x + 1n];
+    let total = 0n;
+    values.flatMap(v => [v, 2n * v]).forEach(v => total += v);
+    return total;
+}
+
+function sumCopies_ensures(x: bigint, result: bigint): boolean {
+    return result === 6n * x + 3n;
+}
+`, true],
+  ["graphEachFault", `export function sumLive(x: bigint): bigint {
+    const rows = [x, x];
+    let total = 0n;
+    rows.forEach(v => {
+        rows[1] += v;
+        total += v;
+    });
+    return total;
+}
+
+function sumLive_ensures(x: bigint, result: bigint): boolean {
+    return result === 2n * x;
+}
+`, false],
+  ["graphFold", `export function total(x: bigint): bigint {
+    const rows = [{ n: x }, { n: 2n * x + 1n }, { n: 3n * x }];
+    return rows.map(row => row.n).reduce((sum: bigint, value: bigint): bigint => sum + value, x);
+}
+
+function total_ensures(x: bigint, result: bigint): boolean {
+    return result === 7n * x + 1n;
+}
+`, true],
+  ["graphFoldRight", `export function directions(x: bigint): bigint {
+    const values = [x, 2n * x, 4n * x];
+    const left = values.reduce((a, b) => a - b);
+    const right = values.reduceRight((a, b) => a - b);
+    return right - left;
+}
+
+function directions_ensures(x: bigint, result: bigint): boolean {
+    return result === 6n * x;
+}
+`, true],
+  ["graphFoldAlias", `export function selectRef(x: bigint): bigint {
+    const first = { n: x };
+    const second = { n: 2n * x };
+    const rows = [first, second, first];
+    const selected = rows.reduce((acc, row) => acc === first ? row : acc);
+    selected.n += x;
+    return selected === second ? second.n + first.n : 0n;
+}
+
+function selectRef_ensures(x: bigint, result: bigint): boolean {
+    return result === 4n * x;
+}
+`, true],
+  ["graphFoldEmpty", `export function emptySeed(x: bigint): bigint {
+    const values = [x, 2n * x];
+    return values.slice(2).reduceRight((acc, v) => acc + v, x + 1n);
+}
+
+function emptySeed_ensures(x: bigint, result: bigint): boolean {
+    return result === x + 1n;
+}
+`, true],
+  ["graphFoldFault", `export function weighted(x: bigint): bigint {
+    const values = [x, 2n * x, 3n * x];
+    return values.reduceRight((acc, v) => 2n * acc + v);
+}
+
+function weighted_ensures(x: bigint, result: bigint): boolean {
+    return result === 11n * x;
+}
+`, false],
+  ["graphFilter", `export function retained(x: bigint): bigint {
+    const first = { n: x };
+    const second = { n: 2n * x };
+    const rows = [first, second, first];
+    const matching = rows.filter(row => row === first);
+    matching[1].n += x;
+    matching[0] = second;
+    return rows[0].n + rows[1].n;
+}
+
+function retained_ensures(x: bigint, result: bigint): boolean {
+    return result === 4n * x;
+}
+`, true],
+  ["graphFilterNumbers", `export function above(x: bigint): bigint {
+    const values = [x - 1n, x, x + 1n, x + 2n];
+    return values.filter((v: bigint): boolean => v > x).reduce((sum, v) => sum + v, 0n);
+}
+
+function above_ensures(x: bigint, result: bigint): boolean {
+    return result === 2n * x + 3n;
+}
+`, true],
+  ["graphFilterChain", `export function selectedSum(x: bigint): bigint {
+    const first = { n: x };
+    const second = { n: x };
+    const third = { n: x + 1n };
+    const rows = [first, second, third, first];
+    const selected = rows.filter(row => row !== second).map(row => row.n);
+    return selected.reduceRight((a, b) => 2n * a + b, 0n);
+}
+
+function selectedSum_ensures(x: bigint, result: bigint): boolean {
+    return result === 7n * x + 2n;
+}
+`, true],
+  ["graphFilterEach", `export function repeatedUpdate(x: bigint): bigint {
+    const first = { n: x };
+    const rows = [first, { n: x + 1n }, first];
+    rows.filter(row => row.n === x).forEach(row => row.n += x);
+    return first.n;
+}
+
+function repeatedUpdate_ensures(x: bigint, result: bigint): boolean {
+    return result === 3n * x;
+}
+`, true],
+  ["graphFilterFault", `export function identicalFields(x: bigint): bigint {
+    const left = { n: x };
+    const right = { n: x };
+    const rows = [left, right];
+    rows.filter(row => row === left).forEach(row => row.n += x);
+    return right.n;
+}
+
+function identicalFields_ensures(x: bigint, result: bigint): boolean {
+    return result === 2n * x;
+}
+`, false],
 ];
 const modules = [];
 for (const [name, source] of fixtures) {
@@ -860,8 +1306,359 @@ function inspect_ensures(x: bigint, result: bigint): boolean {
   }
 }
 
+// Dense range methods operate on the live receiver. A fill argument
+// can observe an earlier call and one object value can fill many slots.
+for (const chain of [
+  "reverse()", "copyWithin(1, 0, 3)", "copyWithin(0, 1)", "copyWithin(-2, 0, 2)",
+  "copyWithin(-4, -2)", "copyWithin(2, 2)", "copyWithin(3, 2, 1)",
+  "copyWithin(4294967295, -4294967295)", "copyWithin(-0, -2, 4294967295)",
+  "fill(rows[0])", "fill(rows[3], 0, -1)", "fill(rows[1], -2, -3)",
+  "fill({ n: rows[0].n + 1n }, 1)", "reverse().fill(rows[0], 1, 3)",
+  "fill(rows[1], 2).reverse().copyWithin(1, 0, -1)",
+]) {
+  for (const base of ["rows", "alias", "[...rows]"]) {
+    for (const effect of ["out[1].n += rows[0].n;", "first.n += x;", "out[2] = first;"]) {
+      modules.push(`export function inspect(x: bigint): bigint {
+    const rows = [{ n: x }, { n: 2n * x }, { n: x + 1n }, { n: 5n }];
+    const first = rows[0];
+    const alias = rows;
+    const out = ${base}.${chain};
+    ${effect}
+    return out === rows ? out[0].n + rows[3].n : out[2].n - rows[0].n;
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+    }
+  }
+}
+
+for (const values of ["x", "x, 2n * x", "x, 2n * x, 3n * x", "x, 2n * x, 3n * x, 5n"]) {
+  for (const action of ["reverse()", "fill(x + 1n, -3, 2)", "copyWithin(1, 0, 3)", "reverse().fill(-x, 1)"]) {
+    modules.push(`export function inspect(x: bigint): bigint {
+    const input = { values: [${values}] };
+    input.values.${action};
+    return input.values[0];
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+  }
+}
+
+// A copying step changes the active receiver without cloning elements.
+for (const chain of [
+  "toReversed()", "slice()", "slice(-3, -1)", "slice(-4294967295, 4294967295)",
+  "with(1, rows[0])", "with(-4, rows[3])", "with(-1, { n: x + 1n })", "with(-0, rows[1])",
+  "reverse().toReversed().fill(rows[1], 0, 2)", "toReversed().slice(0, 2).copyWithin(1, 0)",
+  "slice(1).reverse().with(-1, rows[2])", "with(0, rows[2]).slice(1).reverse()",
+]) {
+  for (const effect of ["out[0].n += x;", "out[1] = rows[0];", "first.n += x;"]) {
+    modules.push(`export function inspect(x: bigint): bigint {
+    const rows = [{ n: x }, { n: 2n * x }, { n: x + 1n }, { n: 5n }];
+    const first = rows[0];
+    const out = rows.${chain};
+    ${effect}
+    return out[0] === first ? rows[0].n + out[1].n : rows[3].n - out[0].n;
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+  }
+}
+
+for (const chain of ["slice(1, 0)", "slice(4)", "slice(-1, -2)", "slice(1).slice(2)", "toReversed().slice(3)"]) {
+  modules.push(`export function inspect(x: bigint): bigint {
+    const values = [x, 2n * x, 3n * x];
+    const empty = values.${chain}.reverse();
+    return empty !== values ? values[0] : 0n;
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+}
+
+// Concat expands only array operands. Every additional flat level
+// reaches one more layer while preserving the leaf identities.
+for (const args of [
+  "", "rows", "other", "other, rows", "rows[0], other, rows[0]", "other, other",
+  "{ n: x + 3n }, [rows[1], rows[0]]", "[], rows, []", "[other[0]], rows[0]",
+]) {
+  for (const suffix of ["", ".reverse()", ".toReversed().slice(0, 2)"]) {
+    for (const effect of ["out[0].n += x;", "out[1] = first;"]) {
+      modules.push(`export function inspect(x: bigint): bigint {
+    const rows = [{ n: x }, { n: 2n * x }];
+    const first = rows[0];
+    const other = [{ n: x + 1n }];
+    const out = rows.concat(${args})${suffix};
+    ${effect}
+    return out[1] === rows[0] ? out[0].n + first.n : rows[1].n - other[0].n;
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+    }
+  }
+}
+
+for (const chain of [
+  "flat(2)", "flat().flat()", "flat(3)", "toReversed().flat(2)", "flat(0).flat(2)",
+  "flat(1).reverse().flat()", "concat(groups).flat(2)", "flat(2).copyWithin(1, 0)",
+]) {
+  for (const effect of ["out[0].n += x;", "out[1] = first;", "second.n -= first.n;"]) {
+    modules.push(`export function inspect(x: bigint): bigint {
+    const first = { n: x };
+    const second = { n: 2n * x + 1n };
+    const groups = [[[first]], [[second], [first]]];
+    const out = groups.${chain};
+    ${effect}
+    return out[0] === out[2] ? first.n : out[1].n - second.n;
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+  }
+}
+
+// Splice returns the deleted portion while toSpliced keeps the rest.
+// Both operations capture each argument before any receiver write.
+for (const chain of [
+  "splice(0, 1, rows[1])", "splice(-2, 2, rows[2], rows[1])",
+  "splice(-9, 9, rows[2], { n: x + 1n }, rows[0])", "splice(2, 9, first)",
+  "reverse().splice(0, 2, rows[1], rows[0])", "splice(0, 2, first, first).reverse()",
+  "toSpliced(0, 0)", "toSpliced(-1)", "toSpliced(1)", "toSpliced(3)",
+  "toSpliced(1, 1)", "toSpliced(-2, 2, first)", "toSpliced(1, -2, first)",
+  "toSpliced(-9, 4, rows[1])", "toSpliced(9, 0, first, first)",
+  "toSpliced(0, 1, { n: x + 2n }).toReversed()", "toSpliced(1, 1).concat(rows)",
+  "toSpliced(1, 0, rows[2]).splice(1, 2, rows[0], first)",
+]) {
+  for (const effect of ["out[0].n += x;", "out[0] = first;", "rows[0].n -= out[0].n;"]) {
+    modules.push(`export function inspect(x: bigint): bigint {
+    const rows = [{ n: x }, { n: 2n * x }, { n: 3n * x + 1n }];
+    const first = rows[0];
+    const out = rows.${chain};
+    ${effect}
+    return out[0] === rows[0] ? first.n + rows[1].n : rows[2].n - out[0].n;
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+  }
+}
+
+for (const chain of [
+  "splice(3)", "splice(0, 0)", "splice(-1, -1)", "toSpliced(0)", "toSpliced(-9, 9)",
+  "toSpliced(1).toSpliced(0)", "splice(1, 1, x).toSpliced(0)",
+]) {
+  modules.push(`export function inspect(x: bigint): bigint {
+    const rows = [x, 2n * x, 3n * x];
+    const out = rows.${chain}.reverse();
+    return out !== rows ? rows[1] : 0n;
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+}
+
+// Callback slots are lexical, even when they shadow the input.
+// The mapped array is new. A reference returned by a callback is shared.
+for (const chain of [
+  "map(row => row)", "map(() => first)", "map(x => x)", "map(first => first)",
+  "map(row => row === first ? second : row)", "map((row) => row !== second ? first : second)",
+  "flatMap(row => row)", "flatMap(row => [row])", "flatMap(row => [row, first])",
+  "flatMap(row => [first, row, row]).reverse()", "map(row => row).toReversed()",
+  "flatMap(() => rows)", "map(() => rows).flat()", "map(row => row).map(() => second)",
+  "toReversed().map(row => row).slice(1)", "flatMap(row => [row, row]).map(v => v)",
+]) {
+  for (const effect of ["out[0].n += x;", "out[1] = first;", "second.n += out[0].n;"]) {
+    modules.push(`export function inspect(x: bigint): bigint {
+    const first = { n: x };
+    const second = { n: 2n * x + 1n };
+    const rows = [first, second, first];
+    const out = rows.${chain};
+    ${effect}
+    return out[1] === rows[0] ? first.n + out[0].n : rows[1].n - out[1].n;
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+  }
+}
+
+for (const chain of [
+  "map(v => v + offset)", "map((v: bigint) => offset - v)",
+  "map((v: bigint): bigint => 3n * v - x)", "flatMap(v => [offset, v])",
+  "flatMap(v => [v + offset, v - x]).map(x => x + 1n)", "flatMap(v => 2n * v)",
+  "map(offset => offset - x).reverse()", "flatMap(() => [x, offset])",
+]) {
+  for (const effect of ["offset += x;", "offset = 3n;", "offset -= 1n;"]) {
+    modules.push(`export function inspect(x: bigint): bigint {
+    const rows = [x, 2n * x, 3n * x + 1n];
+    let offset = x + 1n;
+    ${effect}
+    const out = rows.${chain};
+    offset += x;
+    return out[0] - out[1] + out[2] + offset;
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+  }
+}
+
+for (const chain of [
+  "flatMap(g => g.items)", "map(g => g.items).flat()", "flatMap(g => [g.items]).flat()",
+  "flatMap(g => g.items).toReversed()", "flatMap(g => g.items).flatMap(row => [row, row])",
+]) {
+  modules.push(`export function inspect(x: bigint): bigint {
+    const first = { n: x };
+    const second = { n: 2n * x };
+    const groups = [{ items: [first] }, { items: [] }, { items: [second, first] }];
+    const out = groups.${chain};
+    out[0].n -= out[1].n;
+    return out[2].n + second.n;
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+}
+
+// The callback reads the current element, even if an earlier visit
+// changed it. Assignment to the parameter itself remains local.
+for (const receiver of ["rows", "rows.reverse()", "rows.toReversed()", "rows.map(v => v)"]) {
+  for (const body of [
+    "v => total += v", "v => { v += x; total += v; }",
+    "v => { rows[1] += v; total += v; }", "v => { total += v; rows[2] -= total; }",
+    "x => { total += x; x += total; }", "total => { total += x; rows[1] = total; }",
+    "() => { total += rows[0]; rows[0] += x; }", "(v: bigint) => { v = x; total += v; }",
+  ]) {
+    modules.push(`export function inspect(x: bigint): bigint {
+    const rows = [x, 2n * x, 3n * x + 1n];
+    let total = x;
+    ${receiver}.forEach(${body});
+    return total + rows[0] - rows[1] + rows[2];
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+  }
+}
+
+for (const receiver of ["rows", "rows.slice()", "rows.flatMap(v => [v, v])"]) {
+  for (const body of [
+    "v => v.n += x", "v => { total += v.n; v.n += x; }",
+    "v => { rows[1] = v; total += v.n; }", "v => { rows = other; total += v.n; rows[0].n += x; }",
+    "v => { v = first; v.n -= x; }", "v => { v.n += total; total -= v.n; }",
+  ]) {
+    modules.push(`export function inspect(x: bigint): bigint {
+    const first = { n: x };
+    const second = { n: 2n * x + 1n };
+    const other = [second];
+    let rows = [first, second, first];
+    let total = 0n;
+    ${receiver}.forEach(${body});
+    return total + first.n + second.n;
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+  }
+}
+
+// The unseeded accumulator starts at the first visited element.
+// Dot products would be nonlinear, so use non-commuting affine steps.
+for (const direction of ["reduce", "reduceRight"]) {
+  for (const source of ["rows", "rows.reverse()", "rows.map(v => v + 1n)"]) {
+    for (const args of [
+      "(a, b) => 2n * a + b", "(a, b) => a - b", "(a, b) => b - a, x",
+      "(a, b) => a + b + x, 0n", "(x, b) => x - 3n * b, rows[0]",
+      "(a: bigint, x: bigint): bigint => 2n * x - a, 7n",
+    ]) {
+      modules.push(`export function inspect(x: bigint): bigint {
+    const rows = [x, 2n * x, 3n * x + 1n];
+    return ${source}.${direction}(${args});
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+    }
+  }
+  for (const args of [
+    "(a, b) => a", "(a, b) => b", "(a, b) => a === first ? b : a",
+    "(a, b) => b !== first ? a : b, second", "(a, b) => a, { n: x + 1n }",
+  ]) {
+    modules.push(`export function inspect(x: bigint): bigint {
+    const first = { n: x };
+    const second = { n: 2n * x + 1n };
+    const rows = [first, second, first];
+    const chosen = rows.${direction}(${args});
+    chosen.n += x;
+    return chosen === rows[0] ? first.n + second.n : chosen.n - second.n;
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+  }
+}
+
+// Filtering preserves duplicate identities and order. Every numeric
+// offset is relative to x so each predicate is stable across inputs.
+for (const predicate of [
+  "v => v < x", "v => v <= x", "v => v === x", "v => v !== x",
+  "v => v > x", "v => v >= x", "v => v > x + 9n", "v => v < x + 9n",
+  "(v: bigint): boolean => v - 1n === x", "v => v + 1n !== x",
+]) {
+  for (const suffix of ["", ".reverse()", ".map(v => v - 1n)"]) {
+    modules.push(`export function inspect(x: bigint): bigint {
+    const rows = [x - 1n, x, x + 1n, x];
+    const out = rows.filter(${predicate})${suffix};
+    return out.reduce((a, v) => 2n * a + v, 0n);
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+  }
+}
+
+for (const predicate of [
+  "v => v === first", "v => v !== first", "v => v === second",
+  "v => v.n === first.n", "v => v.n !== second.n", "v => v.n >= x", "v => v.n < x",
+]) {
+  for (const suffix of ["", ".reverse()", ".flatMap(v => [v, v])"]) {
+    modules.push(`export function inspect(x: bigint): bigint {
+    const first = { n: x };
+    const second = { n: x };
+    const rows = [first, second, first, { n: x + 1n }];
+    const out = rows.filter(${predicate})${suffix};
+    out.forEach(v => v.n += x);
+    return first.n - second.n + rows[3].n;
+}
+function inspect_ensures(x: bigint, result: bigint): boolean {
+    return ${specs[modules.length % specs.length]};
+}
+`);
+  }
+}
+
 function usesLocals(code) {
   return /^    (?:let |const [\[{]|\[|\([\[{])/m.test(code) || code.includes("...") || code.includes(" = Object.assign(") ||
+    /\.(?:reverse|copyWithin|fill|toReversed|slice|with|concat|flat|splice|toSpliced|map|flatMap|forEach|reduce|reduceRight|filter)\(/.test(code) ||
     /^    (?:Object\.assign\([^;]*, |(?!const )[\w.[\]]+ = )[\[{]/m.test(code);
 }
 
@@ -953,6 +1750,38 @@ try {
     }
     if (i < fixtures.length && fixtures[i][2] !== every) throw Error("Unexpected graph verdict.");
     actual.push(stem + " verify " + every, ...lines);
+  }
+  for (let n = 0; n < 6; n++) {
+    for (let pos = -7; pos <= 7; pos++) {
+      const source = Array.from({ length: n }, (_, i) => BigInt(i));
+      let result;
+      try {
+        const copy = source.with(pos, 99n);
+        if (copy === source) throw Error("with returned the original array.");
+        result = observe([copy]).snapshot();
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        result = "RangeError";
+      }
+      actual.push(["with", n, pos, observe([source]).snapshot(), result].join(" "));
+    }
+  }
+  for (const right of [false, true]) {
+    for (const seeded of [false, true]) {
+      for (let n = 0; n < 5; n++) {
+        const source = Array.from({ length: n }, (_, i) => BigInt(i + 1));
+        const method = right ? "reduceRight" : "reduce";
+        const step = (acc, value) => 2n * acc + value;
+        let result;
+        try {
+          result = seeded ? source[method](step, 7n) : source[method](step);
+        } catch (error) {
+          if (!(error instanceof TypeError)) throw error;
+          result = "TypeError";
+        }
+        actual.push(["fold", right, seeded, n, result, observe([source]).snapshot()].join(" "));
+      }
+    }
   }
   compare(actual, modeled, "object graph observations");
 } finally {

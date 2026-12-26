@@ -180,7 +180,7 @@ impl Feature {
                 }
                 std::slice::from_ref(f)
             }
-            (Self::RegExp, [f, post]) => {
+            (Self::RegExp | Self::RegExpPosition, [f, post]) => {
                 check_post(*f, *post, &[2])?;
                 for item in [*f, *post] {
                     if !descendants(arena, item)
@@ -232,6 +232,22 @@ impl Feature {
                 });
                 if using != (self == Self::AsyncUsing) {
                     return Err("unexpected resource declaration for iterator mode".into());
+                }
+                std::slice::from_ref(f)
+            }
+            (Self::Deferred, [f, post]) => {
+                check_post(*f, *post, &[2])
+                    .or_else(|_| check_assertion(*f, *post, "rejects", &[2]))?;
+                if !descendants(arena, *f).any(|id| {
+                    arena
+                        .node(id)
+                        .as_property_access_expression()
+                        .is_some_and(|p| {
+                            program::ident(arena, p.expression) == Ok("Promise")
+                                && program::ident(arena, p.name) == Ok("withResolvers")
+                        })
+                }) {
+                    return Err("expected Promise.withResolvers".into());
                 }
                 std::slice::from_ref(f)
             }
@@ -562,7 +578,7 @@ impl Feature {
                 std::slice::from_ref(f)
             }
             (Self::Closure, _) => return Err("expected closure and postcondition".into()),
-            (Self::Consume, [producer, f, post]) => {
+            (Self::Consume | Self::AsyncQueue, [producer, f, post]) => {
                 let iter = arena
                     .node(*producer)
                     .as_function_declaration()
@@ -571,8 +587,15 @@ impl Feature {
                     || iter.asterisk_token.is_none() || iter.body.is_none() || iter.type_parameters.is_some() {
                     return Err("expected private async generator".into());
                 }
-                check_post(*f, *post, &[2])?;
+                if self == Self::AsyncQueue {
+                    check_assertion(*f, *post, "responses", &[2])?;
+                } else {
+                    check_post(*f, *post, &[2])?;
+                }
                 std::slice::from_ref(f)
+            }
+            (Self::AsyncQueue, _) => {
+                return Err("expected generator, queue builder and _responses contract".into())
             }
             (Self::Consume, _) => {
                 return Err("expected producer, consumer and postcondition".into())
@@ -995,6 +1018,15 @@ impl Feature {
             }
             let result = arena.node(f.r#type.ok_or("missing result type")?).kind;
             let valid = match self {
+                Self::AsyncQueue => {
+                    count == 1
+                        && result == K::ArrayType
+                        && arena
+                            .node(params[0])
+                            .as_parameter()
+                            .and_then(|p| p.r#type)
+                            .is_some_and(|ty| arena.node(ty).kind == K::BigIntKeyword)
+                }
                 Self::Collections | Self::CollectionSpec => {
                     count == 1 && matches!(result, K::ArrayType | K::TypeReference)
                 }
@@ -1012,9 +1044,14 @@ impl Feature {
                             })
                             .eq([Some(K::StringKeyword), Some(K::NumberKeyword)])
                 }
-                Self::RegExp => {
+                Self::RegExp | Self::RegExpPosition => {
+                    let wanted = if self == Self::RegExpPosition {
+                        K::NumberKeyword
+                    } else {
+                        K::BooleanKeyword
+                    };
                     matches!(params,[p] if arena.node(*p).as_parameter().and_then(|n| n.r#type).is_some_and(|t|arena.node(t).kind == K::StringKeyword))
-                        && result == K::BooleanKeyword
+                        && result == wanted
                 }
                 Self::Graph => count == 1 && result == K::BigIntKeyword,
                 Self::Local => count <= 1 && result == K::BigIntKeyword,

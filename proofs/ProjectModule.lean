@@ -50,10 +50,7 @@ theorem readPath_iff (raw name : List Nat) :
     rw [readPath, shape]
     simp [valid, guard]
 
-private def nameList : List Item → Option (List (List Nat))
-  | [.word n] | [.word n, .punct 44] => some [n]
-  | .word n :: .punct 44 :: rest => (nameList rest).map (n :: ·)
-  | _ => none
+open LocalExports
 
 -- No default bindings, namespace imports, aliases, type-only clauses,
 -- re-exports, import attributes or bare module specifiers.
@@ -66,10 +63,6 @@ def parseImports : List Item → Option (List Import)
     let file ← readPath raw
     some (⟨file, names⟩ :: (← parseImports tail))
   | _ => none
-
-private theorem nameList_ne {ids : List Item} {ns : List (List Nat)}
-    (h : nameList ids = some ns) : ns ≠ [] := by
-  induction ids using nameList.induct generalizing ns <;> simp_all [nameList] <;> grind
 
 -- Every parsed request names a sibling file and a nonempty set of
 -- identifiers. In particular its exact quoted path occurs in the prelude.

@@ -76,4 +76,21 @@ private def predicateSource :=
 example : same predicateSource "export function isBig(v){return v !== null;}" = true := by decide +kernel
 example : same predicateSource "export function isBig(v){return v === null;}" = false := by decide +kernel
 
+private def localTS := "function keep(x: bigint): bigint { return x; }"
+private def localJS := "function keep(x){ return x; }"
+private def listed := "export {keep,};"
+
+example : same (listed ++ localTS) (localJS ++ listed) = true := by decide +kernel
+example : same (localTS ++ listed) ("export " ++ localJS) = true := by decide +kernel
+example : same (localTS ++ listed) localJS = false := by decide +kernel
+example : same localTS (localJS ++ listed) = false := by decide +kernel
+
+private def ignoresNeither (clause : String) :=
+  (entries (letters (localTS ++ clause))).isNone &&
+  (JavaScript.definitions (letters (localJS ++ clause))).isNone
+
+example : ["export {missing};", "export {keep,keep};", "export {keep as renamed};",
+    "export {keep} from './other.js';", "export {keep}; run();", listed ++ listed].all
+    ignoresNeither = true := by decide +kernel
+
 end JavaScriptTests

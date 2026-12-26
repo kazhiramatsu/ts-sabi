@@ -161,6 +161,7 @@ pub(super) fn emit(
     program: &Program,
     plans: &BTreeMap<usize, Plan>,
     audits: &mut Vec<String>,
+    evidence: super::Evidence<'_>,
 ) -> Result<Vec<String>> {
     // Decode the complete library in source order. The independent pass
     // preserves each unsupported declaration as an explicit empty slot.
@@ -182,9 +183,13 @@ pub(super) fn emit(
             code.push_str("  (none, none),\n");
         }
     }
-    writeln!(code, "]
-theorem source_library : Source.Scalar.library sourceText declarations = some functions := by decide +kernel
-theorem source_available : Source.Scalar.available functions declarations = {available:?} := by decide +kernel")?;
+    code.push_str("]\n");
+    if let super::Evidence::JavaScript(js) = evidence {
+        super::emission::correspondence(code, audits, js)?;
+    } else {
+        code.push_str("theorem source_library : Source.Scalar.library sourceText declarations = some functions := by decide +kernel\n");
+    }
+    writeln!(code, "theorem source_available : Source.Scalar.available functions declarations = {available:?} := by decide +kernel")?;
     audits.extend(["source_library".to_owned(), "source_available".to_owned()]);
     let mut translated = Vec::new();
     for (i, (name, claim)) in program.claims.iter().enumerate() {

@@ -65,6 +65,12 @@ def interpretIn {ρ : Type} (ds : List Coverage.Decl) (resolver : Resolver) (env
       if let .var i := k then
         if let some item := env.current array i then return item
     let receiver ← interpretIn ds resolver env none x
+    if let .record s t := receiver then
+      if let .str raw := k then
+        guard (JSText.Valid raw)
+        return ← readField s t raw (env.remaining x s)
+      let .str key ← interpretIn ds resolver env none k | none
+      return ← readIndex s t key
     if let .var name := k then
       if let some i := env.position name then return ← accessPosition i receiver
     access x k receiver (← interpretIn ds resolver env none k)

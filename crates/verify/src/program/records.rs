@@ -106,6 +106,42 @@ impl Record {
             .map(|name| self.rows.iter().all(|row| row.contains_key(name)))
     }
 
+    /// A computed key ranges over the intersection of the row keys.
+    /// The corresponding result carries all tags that those keys reach.
+    pub fn index_mask(&self) -> Result<u8> {
+        let mut mask = 0;
+        for (&sort, present) in self.properties.values().zip(self.total_fields()) {
+            if present {
+                mask |= sort.mask()?;
+            }
+        }
+        if mask == 0 {
+            return Err("record has no common keys".into());
+        }
+        Ok(mask)
+    }
+
+    /// Supply reduction rules only for files using computed access. Each
+    /// equation is independently checked against the schema by Lean.
+    pub fn index_equations(&self, id: usize, text: &mut String) {
+        let reader = format!("Source.Scalar.atKey layout{id} ");
+        if !text.contains(&reader) {
+            return;
+        }
+        for (k, row) in self.rows.iter().enumerate() {
+            let pat = pattern(k, row);
+            let args = binders(row);
+            for (i, (&name, field)) in row.iter().enumerate() {
+                let key = name.encode_utf16().collect::<Vec<_>>();
+                let result = field.result(i, Sort::Union(field.mask()));
+                text.push_str(&format!(
+                    "@[local simp] theorem index_field{id}_{k}_{i}{args} :
+    {reader}({pat} : Record{id}) {key:?} = Term.ret {result} := by rfl\n"
+                ));
+            }
+        }
+    }
+
     pub fn property(&self, name: &str) -> Result<(usize, Sort)> {
         self.properties
             .iter()

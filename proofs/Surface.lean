@@ -1,4 +1,6 @@
-import TypeApplication
+import ElementPattern
+import CallableTypes
+import LocalExports
 
 namespace Source
 
@@ -75,6 +77,7 @@ private def typeAtom : Item → Bool
   | _ => false
 
 private def aliasTerms : List Item → Bool
+  | [.group 91 (_ :: _)] => true
   | [.word modifier, t, .group 91 []] => modifier == letters "readonly" && typeAtom t
   | [t, .group 91 (_ :: _)] => typeAtom t
   | [.word op, t] => op == letters "keyof" && typeAtom t
@@ -104,34 +107,63 @@ abbrev ModuleParts := List Entry × TypeBindings
 -- Consume the whole module, one declaration at a time. Merely searching
 -- for keywords could skip an executable block or statement between two
 -- otherwise supported functions.
-private def collect : Nat → List Item → Option ModuleParts
-  | _, [] => some ([], [])
+private def collect : Nat → List Item → Option (List Entry × TypeBindings × LocalExports.Names)
+  | _, [] => some ([], [], [])
   | 0, _ => none
   | fuel + 1, .punct 59 :: ts => collect fuel ts
   | fuel + 1, t :: ts => do
+    if let some (names,rest) := LocalExports.clause (t :: ts) then
+      let (es,types,listed) ← collect fuel rest
+      return (es,types,names ++ listed)
     let body := if t.named "export" then ts else t :: ts
     let .word k :: .word name :: tail := body | none
     if k == letters "type" || k == letters "interface" then
-      guard (name != letters "ReadonlyArray" && !TypeDefinition.utilityName name)
+      guard (name != letters "ReadonlyArray" && !TypeDefinition.utilityName name && !CallableType.builtin name)
       let (params, tail) ← TypeDefinition.header tail
       let (terms, rest) ← if k == letters "interface" then interfaceType tail else do
         let .punct 61 :: ty := tail | none
         let (terms, rest) := splitStatement false ty
-        guard (aliasTerms terms || (params.isEmpty &&
-          ((TypeDefinition.applied terms).isSome || (TypeDefinition.utility terms).isSome)))
+        guard (aliasTerms terms || (ElementPattern.parse terms).isSome || (params.isEmpty &&
+          ((CallableType.queryName terms).isSome || (CallableType.parse terms).isSome ||
+            (CallableType.projection terms).isSome ||
+            (TypeDefinition.applied terms).isSome || (TypeDefinition.utility terms).isSome ||
+            (ElementPattern.application terms).isSome)))
         some (terms, rest)
-      let (values, types) ← collect fuel rest
+      let (values, types, listed) ← collect fuel rest
       guard (!(types.any fun b => b.1 == name))
-      return (values, (name, ⟨params, terms⟩) :: types)
+      return (values, (name, ⟨params, terms, none⟩) :: types, listed)
     let b ← keyword k
     let (decl, rest) ← entry (t.named "export") b name tail
-    let (values, types) ← collect fuel rest
-    some (decl :: values, types)
+    let (values, types, listed) ← collect fuel rest
+    some (decl :: values, types, listed)
 
 private def hasOptional : List Token → Bool
   | .punct 63 :: .punct 46 :: _ => true
   | _ :: ts => hasOptional ts
   | [] => false
+
+def callableOf (es : List Entry) (name : List Nat) : Option CallableType := do
+  let e ← es.find? fun e => e.head.name == name
+  guard (!e.head.predicate && e.head.parameters.length == e.paramTypes.length)
+  return ⟨false,e.paramTypes,e.result⟩
+
+theorem callable_origin {es : List Entry} {name : List Nat} {t : CallableType}
+    (ok : callableOf es name = some t) :
+    ∃ e ∈ es, e.head.name = name ∧ t = ⟨false,e.paramTypes,e.result⟩ := by
+  obtain ⟨e,find,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨_,_,eq⟩ := Option.bind_eq_some_iff.mp ok
+  cases eq
+  exact ⟨e,List.mem_of_find?_eq_some find,beq_iff_eq.mp (show (e.head.name == name) = true from
+    List.find?_some (p := fun x : Entry => x.head.name == name) find),rfl⟩
+
+private def resolveCallable (es : List Entry) (d : TypeDefinition) : TypeDefinition := Id.run do
+  if !d.params.isEmpty then return d
+  if let some n := CallableType.queryName d.terms then
+    return { d with callable := callableOf es n }
+  if let some p := CallableType.projection d.terms then
+    if p.query then
+      if let some terms := (callableOf es p.name).bind p.select then return {d with terms}
+  return {d with callable := CallableType.parse d.terms}
 
 def moduleParts (text : List Nat) : Option ModuleParts := do
   let tokens ← programLex text
@@ -139,7 +171,11 @@ def moduleParts (text : List Nat) : Option ModuleParts := do
   -- separately so neither whitespace nor comments can manufacture '?.'.
   if hasOptional tokens then guard (Template.lex text).isSome
   let items ← group [] [] tokens
-  collect items.length items
+  let (es,types,listed) ← collect items.length items
+  let es ← if listed.isEmpty then some es else do
+    guard (LocalExports.valid (es.map fun e => (e.head.name,e.exported)) listed)
+    some (es.map fun e => {e with exported := LocalExports.published e.exported listed e.head.name})
+  return (es,types.map fun (name,d) => (name,resolveCallable es d))
 
 def entries (text : List Nat) := (moduleParts text).map Prod.fst
 

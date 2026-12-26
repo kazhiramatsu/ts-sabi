@@ -181,14 +181,13 @@ pub(super) fn emit(code: &mut String, program: &Program, mode: Mode) -> Result<(
                     } else {
                         output
                     };
+                    writeln!(code,
+                        "#eval probeSpec {i} {} {} [{keys}] {output} (fun key => {value}) (fun xs => src{contract}{args})",
+                        mode.unique(), mode.total())?;
                     if mode.unique() {
-                        writeln!(code,
-                            "#eval probeUnique {i} [{keys}] {output} (fun key => {value}) (fun xs => src{contract}{args})")?;
                         capacity::probe_post(code, program, i, super::Goal::Unique)?;
                     }
                     if mode.total() {
-                        writeln!(code,
-                            "#eval probePost {i} [{keys}] {output} (fun xs key => src{contract}{args} {value})")?;
                         capacity::probe_post(code, program, i, super::Goal::Total)?;
                     }
                 }

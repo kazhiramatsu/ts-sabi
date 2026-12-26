@@ -11,7 +11,7 @@ open JSText
    RegExp statics are modeled. Signed zero, NaN, fractional numbers and
    infinities are handled by the numeric part of ToLength. -/
 structure Matcher where
-  plan : Plan
+  plan : Ordered
   unicode : Bool
   multiline : Bool
   global : Bool
@@ -35,7 +35,7 @@ structure Reply where
   cell : Cell
 
 def Matcher.probe (r : Matcher) (xs : Units) (index : Nat) : Option Found :=
-  (locate r.multiline index outside (decode r.unicode xs)).bind (r.plan.scan r.multiline r.sticky)
+  (locate r.multiline index outside (decode r.unicode xs)).bind (r.plan.scan r.multiline r.sticky (decode r.unicode xs))
 
 def Matcher.offset (r : Matcher) (cell : Cell) : Nat :=
   if r.stateful then toLength cell.lastIndex else 0
@@ -63,13 +63,13 @@ theorem Matcher.probe_iff (r : Matcher) (xs : Units) (index : Nat) :
     (r.probe xs index).isSome = true ↔
       ∃ s, locate r.multiline index outside (decode r.unicode xs) = some s ∧
         ∃ mid ∈ schedule r.multiline r.sticky s, ∃ last,
-          Matches r.multiline r.plan.erase mid last := by
-  simp only [probe, ← Plan.scan_iff, Option.isSome_iff_exists, Option.bind_eq_some_iff]
-  constructor
-  · rintro ⟨hit,s,h,found⟩
-    exact ⟨s,h,hit,found⟩
-  · rintro ⟨s,h,hit,found⟩
-    exact ⟨hit,s,h,found⟩
+          Path r.multiline (decode r.unicode xs) r.plan.erase mid last := by
+  unfold probe
+  cases loc : locate r.multiline index outside (decode r.unicode xs) with
+  | none => simp
+  | some s =>
+      simp only [Option.bind_some,Option.some.injEq,exists_eq_left']
+      exact r.plan.scan_iff _ _ _ _ (valid_located loc)
 
 theorem Matcher.past_end (r : Matcher) (xs : Units) (index : Nat) (beyond : xs.length < index) :
     r.probe xs index = none := by
@@ -117,8 +117,8 @@ theorem Matcher.unshifted (r : Matcher) (xs : Units) (cell : Cell)
     (initial : r.offset cell = 0) (free : r.sticky = false) :
     (r.hit xs cell).isSome = r.plan.erase.testWith r.unicode r.multiline xs := by
   apply Bool.eq_iff_iff.mpr
-  rw [Pattern.testWith_iff, hit, initial, probe, locate_start, Option.bind_some, free,
-    Plan.scan_hit]
+  rw [Look.testWith_iff, hit, initial, probe, locate_start, Option.bind_some, free,
+    Ordered.scan_hit]
 
 
 theorem toLength_number (x : JSNumber) (n : Nat) (legal : n < limit)
@@ -164,8 +164,8 @@ theorem Matcher.span (r : Matcher) (xs : Units) (cell : Cell) (found : Found)
       r.updatedIndex xs cell = units head + units skipped + units consumed := by
   obtain ⟨s, start, scan⟩ := Option.bind_eq_some_iff.mp hit
   obtain ⟨head, full, _, le, pos⟩ := located _ _ _ _ _ start
-  obtain ⟨first, run⟩ := Plan.scan_sound scan
-  obtain ⟨consumed, matched, _⟩ := Run.suffix run
+  obtain ⟨first, run⟩ := Ordered.scan_sound scan (valid_located start)
+  obtain ⟨consumed, matched, _⟩ := Path.suffix run
   have skip : ∃ skipped, s.tail = skipped ++ found.first.tail ∧ (r.sticky = true → skipped = []) := by
     rw [schedule] at first
     split at first
@@ -183,5 +183,106 @@ theorem Matcher.span (r : Matcher) (xs : Units) (cell : Cell) (found : Found)
     rw [updatedIndex, hit]
     simp only
     omega
+
+
+theorem Matcher.assertion_empty {r : Matcher} {xs : Units} {cell : Cell} {found : Found}
+    {positive : Bool} {p : Look} (shape : r.plan = .ahead positive p)
+    (hit : r.hit xs cell = some found) : found.first = found.last := by
+  obtain ⟨_,start,selected⟩ := Option.bind_eq_some_iff.mp hit
+  obtain ⟨_,path⟩ := Ordered.scan_sound selected (valid_located start)
+  rw [shape, Path, Ordered.erase, Look.Matches] at path
+  exact Pos.ext path.2.1 path.2.2
+
+/- A sticky zero-width match does not advance lastIndex. In u mode it may
+   move back one code unit if the starting offset was inside a pair. -/
+theorem Matcher.sticky_empty {r : Matcher} {xs : Units} {cell : Cell} {found : Found}
+    (sticky : r.sticky = true) (hit : r.hit xs cell = some found)
+    (empty : found.first = found.last) :
+    r.updatedIndex xs cell ≤ r.offset cell ∧
+    r.offset cell ≤ r.updatedIndex xs cell + 1 ∧
+    (r.unicode = false → r.updatedIndex xs cell = r.offset cell) := by
+  obtain ⟨head,skip,taken,full,consumed,only,le,contains,eq⟩ := r.span xs cell found hit
+  obtain rfl := only sticky
+  rw [empty] at consumed contains
+  have length := congrArg List.length consumed
+  rw [List.length_append] at length
+  have nil : taken = [] := List.eq_nil_of_length_eq_zero (by omega)
+  subst taken
+  simp only [List.append_nil, List.nil_append, units, Nat.add_zero] at full contains eq
+  refine ⟨eq ▸ le, ?_, ?_⟩
+  · cases tail : found.last.tail with
+    | nil =>
+        rw [tail, containsOffset] at contains
+        omega
+    | cons u rest =>
+        rw [tail, containsOffset, width] at contains
+        split at contains <;> omega
+  · intro plain
+    cases tail : found.last.tail with
+    | nil =>
+        rw [tail, containsOffset] at contains
+        omega
+    | cons u rest =>
+        rw [tail, plain, decode_plain] at full
+        have member : u ∈ xs.map UInt16.toNat := by rw [full]; simp
+        obtain ⟨c,_,rfl⟩ := List.mem_map.mp member
+        rw [tail, containsOffset, unit_width] at contains
+        omega
+
+
+/- ECMA-262 (2025), §§22.2.7.2–4. In dotAll mode (?!.) can succeed
+   only after the last character. A Unicode search from zero cannot stop
+   between the high and low surrogates of a code point. -/
+def endAssertion : Ordered := .ahead false (.regular (.atom .any))
+
+theorem endAssertion_attempt (m : Bool) (full : Codes) (s : Pos) (ok : s.Valid m full) :
+    endAssertion.attempt m full s = if s.tail.isEmpty then some ⟨s,s⟩ else none := by
+  have hasNext : probe (.regular (.atom .any)) m full s = !s.tail.isEmpty := by
+    rw [Bool.eq_iff_iff, probe_iff _ _ _ _ ok]
+    cases s with
+    | mk a tail =>
+        cases tail with
+        | nil =>
+            constructor
+            · rintro ⟨b,t,h⟩
+              cases h
+            · simp
+        | cons u tail => exact ⟨fun _ => rfl, fun _ => ⟨_,_,Run.atom rfl⟩⟩
+  unfold Ordered.attempt endAssertion
+  rw [Ordered.ends, hasNext]
+  cases s.tail.isEmpty <;> rfl
+
+theorem endAssertion_scan (m : Bool) (full : Codes) (a : Context) (cs : Codes)
+    (ok : Pos.Valid m full ⟨a,cs⟩) :
+    endAssertion.scan m false full ⟨a,cs⟩ =
+      some ⟨⟨cursor m a cs,[]⟩, ⟨cursor m a cs,[]⟩⟩ := by
+  change (positions m a cs).findSome? (endAssertion.attempt m full) = _
+  induction cs generalizing a with
+  | nil =>
+      rw [positions, List.findSome?_cons, endAssertion_attempt _ _ _ ok]
+      rfl
+  | cons u tail ih =>
+      rw [positions, List.findSome?_cons, endAssertion_attempt _ _ _ ok]
+      exact ih (mark m u) (ok.advance ⟨[u],rfl,rfl⟩)
+
+def endMatcher : Matcher := ⟨endAssertion,true,false,true,false⟩
+
+theorem endMatcher_test (xs : Units) :
+    endMatcher.test xs ⟨.ord 0,true⟩ = ⟨.ok true, ⟨.fromBig xs.length,true⟩⟩ := by
+  have init : endMatcher.offset ⟨.ord 0,true⟩ = 0 := by decide +kernel
+  rw [endMatcher.writable xs _ rfl rfl, Matcher.updatedIndex, Matcher.hit, init, Matcher.probe,
+    locate_start, Option.bind_some]
+  change (⟨.ok (endAssertion.scan false false (decode true xs) ⟨outside,decode true xs⟩).isSome, _⟩ : Reply) = _
+  simp only [endMatcher, endAssertion_scan false (decode true xs) outside (decode true xs)
+    ⟨[],rfl,rfl⟩, Option.isSome_some, units, Nat.sub_zero]
+
+
+theorem Matcher.behind_empty {r : Matcher} {xs : Units} {cell : Cell} {found : Found}
+    {positive : Bool} {p : Pattern} (shape : r.plan = .behind positive p)
+    (hit : r.hit xs cell = some found) : found.first = found.last := by
+  obtain ⟨_,start,selected⟩ := Option.bind_eq_some_iff.mp hit
+  obtain ⟨_,path⟩ := Ordered.scan_sound selected (valid_located start)
+  rw [shape, Path, Ordered.erase, Look.Matches] at path
+  exact Pos.ext path.2.1 path.2.2
 
 end ECMA.RegExp.Index

@@ -1,4 +1,4 @@
-//! A proposal contains only two Boolean results and individual UTF-16
+//! A proposal contains only observations and individual UTF-16
 //! units. The verified search proves minimal length even for a lone
 //! surrogate, so no round trip through Rust's Unicode scalar type is used.
 use super::{natural, Feature, Proposal, Result};
@@ -27,19 +27,22 @@ fn parse(answer: &str) -> Result<Option<Witness>> {
         (Some("false"), Some("true")) => (false, true),
         _ => return Err("invalid regexp observation".into()),
     };
-    let input = fields
+    Ok(Some(Witness {
+        input: units(fields)?,
+        returned,
+        wanted,
+    }))
+}
+
+fn units<'a>(fields: impl Iterator<Item = &'a str>) -> Result<Vec<u16>> {
+    fields
         .map(|v| {
             if !natural(v) {
                 return Err("expected a decimal UTF-16 unit".into());
             }
             Ok(v.parse::<u16>()?)
         })
-        .collect::<Result<Vec<_>>>()?;
-    Ok(Some(Witness {
-        input,
-        returned,
-        wanted,
-    }))
+        .collect()
 }
 
 pub(super) fn verify(
@@ -176,6 +179,149 @@ fn only_utf16_units_and_opposite_results_enter_the_certificate() -> Result<()> {
         "true false 99\n#eval",
     ] {
         assert!(parse(s).is_err(), "{s}");
+    }
+    Ok(())
+}
+
+const POSITION_PROBE: &str = r#"  let f := regexp_position_file
+  match f.findExact with
+  | none => IO.println "none"
+  | some xs =>
+    IO.println (String.intercalate " " ([toString (f.returned xs), toString f.atStart, toString (f.wanted xs)] ++
+      xs.map (fun (u : UInt16) => toString u.toNat)))"#;
+
+#[derive(Debug, PartialEq, Eq)]
+struct Position {
+    input: Vec<u16>,
+    returned: i64,
+    at_start: bool,
+    wanted: bool,
+}
+
+fn parse_position(answer: &str) -> Result<Option<Position>> {
+    if answer.trim() == "none" {
+        return Ok(None);
+    }
+    let mut fields = answer.split_ascii_whitespace();
+    let returned = fields
+        .next()
+        .filter(|s| *s == "-1" || natural(s))
+        .ok_or("invalid first match offset")?
+        .parse::<i64>()?;
+    let at_start = fields
+        .next()
+        .ok_or("missing position condition")?
+        .parse::<bool>()?;
+    let wanted = fields
+        .next()
+        .ok_or("missing position postcondition")?
+        .parse::<bool>()?;
+    let input = units(fields)?;
+    let actual = if at_start {
+        returned == 0
+    } else {
+        returned >= 0
+    };
+    if returned > input.len() as i64 || actual == wanted {
+        return Err("invalid position witness".into());
+    }
+    Ok(Some(Position {
+        input,
+        returned,
+        at_start,
+        wanted,
+    }))
+}
+
+pub(super) fn position(
+    proposal: &Proposal<'_>,
+    name: &str,
+    code: &mut String,
+    audits: &mut Vec<String>,
+) -> Result<(String, usize)> {
+    writeln!(
+        code,
+        "
+open ECMA.RegExp.Position
+
+theorem regexp_position_execution (xs : JSText.Units) :
+    (readTS sourceText).map (fun source => source.number xs) =
+    (readJS emittedText).map (fun target => target.number xs) :=
+  regexp_position_pair.execution xs
+
+theorem regexp_position_earliest (xs : JSText.Units) (legal : JSText.Valid xs) :
+    regexp_position_file.literal.Returns xs (regexp_position_file.returned xs) ∧
+    (regexp_position_file.number xs).toBig? = some (regexp_position_file.returned xs) :=
+  ⟨regexp_position_file.earliest xs,regexp_position_file.converted xs legal⟩"
+    )?;
+    audits.extend([
+        "regexp_position_execution".into(),
+        "regexp_position_earliest".into(),
+    ]);
+    if let Some(Position {
+        input,
+        returned,
+        at_start,
+        wanted,
+    }) = parse_position(&proposal.run(POSITION_PROBE)?)?
+    {
+        writeln!(code,"
+def regexp_units : JSText.Units := {input:?}
+
+theorem regexp_position_witness : ShortestFailure sourceText emittedText regexp_position_file regexp_units :=
+  exact_failure (Option.some_get regexp_position_read).symm (by decide +kernel)
+
+theorem regexp_position_output :
+    regexp_position_file.returned regexp_units = ({returned}) ∧
+    regexp_position_file.atStart = {at_start} ∧
+    regexp_position_file.wanted regexp_units = {wanted} := by
+  decide +kernel
+
+theorem regexp_position_program : ¬ ProgramCorrect sourceText emittedText :=
+  regexp_position_witness.refutes")?;
+        audits.extend([
+            "regexp_position_witness".into(),
+            "regexp_position_output".into(),
+        ]);
+        let expected = match (at_start, wanted) {
+            (true, true) => "position 0",
+            (true, false) => "a result other than 0",
+            (false, true) => "a match",
+            (false, false) => "no match",
+        };
+        return Ok((format!("{name}: counterexample ({}), returned {returned}, expected {expected}, postcondition false",display_text(&input)),1));
+    }
+    writeln!(
+        code,
+        "
+theorem regexp_position_program : ProgramCorrect sourceText emittedText :=
+  proved_all (Option.some_get regexp_position_read).symm (by decide +kernel)"
+    )?;
+    Ok((format!("{name}: {}", Feature::RegExpPosition.note()), 0))
+}
+
+#[test]
+fn position_witnesses_validate_the_offset_and_the_observation() -> Result<()> {
+    assert_eq!(parse_position("none")?, None);
+    assert_eq!(parse_position("-1 false true")?.unwrap().returned, -1);
+    assert_eq!(
+        parse_position("1 true true 55296")?.unwrap().input,
+        [0xd800]
+    );
+    for bad in [
+        "",
+        "none 0",
+        "00 false false",
+        "-0 false false",
+        "-2 true true",
+        "+1 true true 9",
+        "0 true true",
+        "-1 false false",
+        "1 false false",
+        "0 true false 65536",
+        "1 true true 9\n#check",
+    ] {
+        assert!(parse_position(bad).is_err(), "{bad}");
     }
     Ok(())
 }

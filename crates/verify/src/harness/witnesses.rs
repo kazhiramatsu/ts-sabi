@@ -50,6 +50,27 @@ pub(super) fn check(
     {
         return Err("inherited property was lost from counterexample".into());
     }
+    if name == "tupleTypeFault"
+        && report.messages != ["labeled: counterexample (undefined), postcondition false"]
+    {
+        return Err("missing optional tuple alternative".into());
+    }
+    if matches!(name, "inferElementFault" | "callableTypeFault")
+        && report.messages != ["positive: counterexample (0n), postcondition false"]
+    {
+        return Err("incorrect inferred argument, projection or fallback".into());
+    }
+    if name == "templateKeyFault"
+        && report.messages != ["horizontal: counterexample (\"moveY\"), postcondition false"]
+    {
+        return Err("incorrect template literal type witness".into());
+    }
+    if name == "recordIndexFault"
+        && report.messages
+            != ["chosen: counterexample ({ x: 1n, y: 0n }, \"y\"), postcondition false"]
+    {
+        return Err("incorrect computed key or record argument".into());
+    }
     if name == "mappedTypeFault"
         && report.messages != ["swapped: counterexample ({ x: 1n, y: 0n }), postcondition false"]
     {

@@ -4,6 +4,16 @@ use super::numerals::{abstract_large, Goal};
 use super::{direct::constructor, input_condition, Obligation, Program, Result, Sort};
 use std::fmt::Write;
 
+pub(super) fn split_labels(code: &mut String, count: usize, evidence: &str) -> Result<()> {
+    let patterns = vec!["rfl"; count].join(" | ");
+    writeln!(
+        code,
+        "  all_goals simp only [List.mem_cons, List.not_mem_nil, or_false] at {evidence}
+  all_goals rcases {evidence} with {patterns}"
+    )?;
+    Ok(())
+}
+
 pub(super) fn result(
     code: &mut String,
     program: &Program,
@@ -97,6 +107,10 @@ theorem range{i} : Source.Scalar.Respects sourceText declarations {body} := by
         match sort {
             Sort::Record(id) => writeln!(code, "  all_goals cases x{j} using Record{id}.split")?,
             Sort::Union(_) => writeln!(code, "  all_goals cases x{j}")?,
+            // Specialize a computed key so its projection can reduce.
+            Sort::Labels(id) if super::uses(program, *body, "Source.Scalar.atKey") => {
+                split_labels(code, program.labels[*id].len(), &format!("valid{j}"))?;
+            }
             _ => {}
         }
     }

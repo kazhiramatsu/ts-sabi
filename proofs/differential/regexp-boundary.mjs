@@ -24,13 +24,19 @@ for (const label of ["sticky", "multi"]) {
   for (const i of [0, 1, 2, 3]) record(label + "-" + i, "false 0 true", "true 2 true");
 }
 
-const source = flags => "export function f(s: string, i: number): number {\n" +
-  "  const r = /\\B/" + flags + "; r.lastIndex = i; r.test(s); return r.lastIndex;\n}\n" +
+// A negative dotAll lookahead cannot succeed before the end in u mode.
+// The observed engines also probe the intervening low surrogate.
+for (const [i, length, observed] of [[0, 4, 2], [1, 4, 2], [2, 4, 2], [3, 3, 2], [7, 2, 1]]) {
+  record("ahead-" + i, "true " + length + " true", "true " + observed + " true");
+}
+
+const source = literal => "export function f(s: string, i: number): number {\n" +
+  "  const r = " + literal + "; r.lastIndex = i; r.test(s); return r.lastIndex;\n}\n" +
   "function f_ensures(s: string, i: number, y: number): boolean { return 0 <= y && y <= s.length; }\n";
 const programs = [
   "export function f(s: string): boolean { return /\\B/u.test(s); }\n" +
     "function f_ensures(s: string, y: boolean): boolean { return y === /\\B/.test(s); }\n",
-  source("uy"), source("uym"),
+  source("/\\B/uy"), source("/\\B/uym"), source("/(?!.)/gsu"),
 ];
 const dir = mkdtempSync(join(tmpdir(), "ts-verify-regexp-boundary-"));
 try {
@@ -49,23 +55,24 @@ try {
   for (const [k, stem] of stems.entries()) {
     const js = readFileSync(stem + ".js", "utf8") + "\nexport { f_ensures };\n";
     const { f, f_ensures } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
-    const label = ["check", "sticky", "multi"][k];
+    const label = ["check", "sticky", "multi", "ahead"][k];
     for (const [i, text] of samples.entries()) {
       const name = label + "-" + i;
       if (k === 0) {
         const got = f(text);
         actual.push([name, got, f_ensures(text, true), f_ensures(text, got)].join(" "));
       } else {
-        const r = k === 1 ? /\B/uy : /\B/uym;
-        r.lastIndex = 2;
+        const r = k === 1 ? /\B/uy : k === 2 ? /\B/uym : /(?!.)/gsu;
+        const start = k === 3 ? 0 : 2;
+        r.lastIndex = start;
         const hit = r.test(text);
-        const final = f(text, 2);
+        const final = f(text, start);
         if (final !== r.lastIndex) throw Error("instrumentation mismatch " + name);
-        actual.push([name, hit, final, f_ensures(text, 2, final)].join(" "));
+        actual.push([name, hit, final, f_ensures(text, start, final)].join(" "));
       }
     }
   }
-  if (actual.length !== 36 || actual.length !== modeled.length) throw Error("Unexpected case count");
+  if (actual.length !== 48 || actual.length !== modeled.length) throw Error("Unexpected case count");
   const differences = actual.map((node, i) => ({ name: node.split(" ", 1)[0], lean: modeled[i], node }))
     .filter(row => row.lean !== row.node);
   const unexpected = differences.filter(row => !known.some(k =>

@@ -95,9 +95,63 @@ theorem Pattern.derive_congr (p : Pattern) (a z : Context) (h : SameCell u v p.c
       rw [derive, derive, ih h.left, jh h.right]
   | star p ih => rw [derive, derive, ih h]
 
+theorem advance_congr (ps : List Pattern) (a z : Context)
+    (agree : SameCell u v (ps.flatMap Pattern.cuts)) :
+    advance ps a z u = advance ps a z v := by
+  unfold advance
+  congr 1
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+      rw [List.flatMap_cons] at agree
+      rw [List.flatMap_cons, List.flatMap_cons, p.derive_congr a z agree.left, ih agree.right]
+
+theorem Tracker.remember_congr (t : Tracker) (a z : Context) (h : SameCell u v t.cuts) :
+    t.remember a z u = t.remember a z v := by
+  induction t using Tracker.rec
+      (motive_2 := fun l => SameCell u v l.cuts → l.remember a z u = l.remember a z v) with
+  | basic | constant => rfl
+  | behind positive ps =>
+      rw [cuts] at h
+      rw [remember, remember, advance_congr ps a z h]
+  | both p q ih jh | either p q ih jh =>
+      rw [cuts] at h
+      rw [remember, remember, ih h.left, jh h.right]
+  | negate p ih => rw [remember, remember, ih h]
+  | split ps seed active ih jh =>
+      rw [cuts] at h
+      rw [remember, remember, ih h.left.right, jh h.right]
+  | nil => rfl
+  | cons head tail ih jh =>
+      rename_i h
+      rw [Pending.cuts] at h
+      rw [Pending.remember, Pending.remember, ih h.left, jh h.right]
+
+theorem Tracker.step_congr (t : Tracker) (a z : Context) (h : SameCell u v t.cuts) :
+    t.step a z u = t.step a z v := by
+  induction t using Tracker.rec
+      (motive_2 := fun l => SameCell u v l.cuts → l.step a z u = l.step a z v) with
+  | behind | constant => rfl
+  | basic ps =>
+      rw [cuts] at h
+      rw [step, step, advance_congr ps a z h]
+  | both p q ih jh | either p q ih jh =>
+      rw [cuts] at h
+      rw [step, step, ih h.left, jh h.right]
+  | negate p ih => rw [step, step, ih h]
+  | split ps seed active ih jh =>
+      rw [cuts] at h
+      simp only [step, advance_congr ps a z h.left.left, ih h.left.right, jh h.right,
+        seed.remember_congr a z h.left.right]
+  | nil => rfl
+  | cons head tail ih jh =>
+      rename_i h
+      rw [Pending.cuts] at h
+      rw [Pending.step, Pending.step, ih h.left, jh h.right]
+
 def Core.cuts (s : Core) : List Nat :=
   (if s.multiline then Class.terminator.cuts else []) ++
-    Class.word.cuts ++ s.residuals.flatMap Pattern.cuts
+    Class.word.cuts ++ s.tracker.cuts
 
 theorem Core.step_congr (s : Core) (h : SameCell u v s.cuts) : s.step u = s.step v := by
   rw [cuts] at h
@@ -109,13 +163,6 @@ theorem Core.step_congr (s : Core) (h : SameCell u v s.cuts) : s.step u = s.step
     | true =>
         rw [hm] at classes
         rw [Class.terminator.congr classes]
-  have all (ps : List Pattern) (agree : SameCell u v (ps.flatMap Pattern.cuts)) :
-      (ps.flatMap fun p => p.derive s.start (mark s.multiline v) u) = (ps.flatMap fun p => p.derive s.start (mark s.multiline v) v) := by
-    induction ps with
-    | nil => rfl
-    | cons p ps ih =>
-        rw [List.flatMap_cons] at agree
-        rw [List.flatMap_cons, List.flatMap_cons, p.derive_congr s.start _ agree.left, ih agree.right]
-  simp only [step, agreeMark, all _ h.right]
+  simp only [step, agreeMark, s.tracker.step_congr s.start _ h.right]
 
 end ECMA.RegExp

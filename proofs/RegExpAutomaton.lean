@@ -1,4 +1,4 @@
-import RegExpDerivative
+import RegExpTrackerLaws
 
 namespace ECMA.RegExp
 open JSText
@@ -7,40 +7,44 @@ open JSText
    special start-of-input position, then feeds characters in the selected input mode. -/
 structure Core where
   start : Context
-  residuals : List Pattern
+  tracker : Tracker
   multiline : Bool
   deriving DecidableEq, Repr
 
-def Pattern.core (p : Pattern) (m : Bool) : Core := ⟨outside, [p.search], m⟩
+def Pattern.core (p : Pattern) (m : Bool) : Core := ⟨outside, .basic [p.search], m⟩
+
+def Core.residuals (s : Core) : List Pattern :=
+  match s.tracker with
+  | .basic ps => ps
+  | _ => []
 
 def Core.step (s : Core) (u : Nat) : Core :=
-  let boundary := mark s.multiline u
-  ⟨boundary, (s.residuals.flatMap fun p => p.derive s.start boundary u).eraseDups, s.multiline⟩
+  let z := mark s.multiline u
+  ⟨z, s.tracker.step s.start z u, s.multiline⟩
 
-def Core.accept (s : Core) : Bool :=
-  s.residuals.any fun p => p.nullable s.start outside
+def Core.accept (s : Core) : Bool := s.tracker.accept s.start
+
+theorem Core.step_residuals (s : Core) (u : Nat) :
+    (s.step u).residuals = advance s.residuals s.start (mark s.multiline u) u := by
+  cases s with
+  | mk a tracker m => cases tracker <;> rfl
 
 def Core.walk (s : Core) (xs : Codes) : Core := xs.foldl step s
 
 def Pattern.testCodes (p : Pattern) (multi : Bool) (xs : Codes) : Bool := ((p.core multi).walk xs).accept
 
 theorem Core.walk_iff (s : Core) (xs : Codes) :
-    (s.walk xs).accept = true ↔ ∃ p ∈ s.residuals, Whole s.multiline p s.start xs := by
+    (s.walk xs).accept = true ↔ s.tracker.Holds s.multiline s.start xs s.start xs := by
   induction xs generalizing s with
-  | nil => simp only [walk, List.foldl_nil, accept, List.any_eq_true, whole_empty]
+  | nil => exact s.tracker.empty_iff _ _
   | cons u xs ih =>
       rw [show s.walk (u :: xs) = (s.step u).walk xs from rfl, ih]
-      simp only [step, List.mem_eraseDups, List.mem_flatMap, whole_cons]
-      constructor
-      · rintro ⟨e, ⟨p, m, n⟩, h⟩
-        exact ⟨p, m, e, n, h⟩
-      · rintro ⟨p, m, e, n, h⟩
-        exact ⟨e, ⟨p, m, n⟩, h⟩
+      exact s.tracker.step_iff ..
 
 theorem Pattern.testCodes_iff (p : Pattern) (multi : Bool) (xs : Codes) :
     p.testCodes multi xs = true ↔ Hit multi p xs := by
   rw [hit_iff, testCodes, Core.walk_iff]
-  simp [core]
+  simp [core,Tracker.Holds]
 
 /- All partial derivatives are drawn from a finite support. Each branch
    below contributes at most one residual per occurrence of an atom. -/
@@ -120,13 +124,13 @@ theorem Pattern.finite_residuals (p : Pattern) (multi : Bool) (xs : Codes) :
     | cons u xs ih =>
         apply ih (s.step u)
         intro e h
-        rw [Core.step] at h
+        rw [Core.step_residuals, advance] at h
         obtain ⟨q, m, n⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp h)
         have residual := q.derive_mem s.start (mark s.multiline u) u n
         apply List.mem_cons_of_mem
         rcases List.mem_cons.mp (sub m) with rfl | r
         · exact residual
         · exact p.search.support_closed q r residual
-  exact invariant (p.core multi) (by simp [core])
+  exact invariant (p.core multi) (by simp [core,Core.residuals])
 
 end ECMA.RegExp

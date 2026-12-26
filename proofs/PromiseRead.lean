@@ -112,7 +112,7 @@ private def link (typed : Bool) (fuel : Nat) (outer methodName : Ident) (raw : L
     return .action (.thenCall (← handler typed fuel outer ok) (some g))
   | _ => none
 
-private def links (typed : Bool) (fuel : Nat) (outer : Ident) : List Item → Option (List Stage)
+def links (typed : Bool) (fuel : Nat) (outer : Ident) : List Item → Option (List Stage)
   | [.punct 59] => some []
   | .punct 46 :: .word methodName :: .group 40 args :: tail => do
     return (← link typed fuel outer methodName args) :: (← links typed fuel outer tail)

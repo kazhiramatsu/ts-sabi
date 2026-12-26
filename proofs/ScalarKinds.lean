@@ -1,4 +1,6 @@
 import MappedKeys
+import TemplateKeys
+import TupleIndex
 
 namespace Source.Scalar
 
@@ -78,9 +80,38 @@ def Element.kind : Element → Kind
 
 theorem Element.of_kind (e : Element) : e.kind.element = some e := by cases e <;> rfl
 
+def inferArray (pattern : ElementPattern) (input : Kind) : Option Kind := do
+  if let .array e := input then return e.kind
+  if pattern.fallback == pattern.input then return input
+  if pattern.fallback == letters "bigint" then return .big
+  if pattern.fallback == letters "string" then return .str
+  if pattern.fallback == letters "number" then return .num
+  if pattern.fallback == letters "boolean" then return .bool
+  none
+
+theorem infer_array_kind (p : ElementPattern) (e : Element) :
+    inferArray p (.array e) = some e.kind ∧ e.kind.element = some e :=
+  ⟨rfl,e.of_kind⟩
+
+theorem inferred_values (p : ElementPattern) (e : Element) {out : Kind}
+    (ok : inferArray p (.array e) = some out) (x : e.carrier) :
+    out.element = some e ∧ (e.accepts [x] ↔ ∃ xs, e.accepts xs ∧ x ∈ xs) := by
+  have eq := Option.some.inj (ok.symm.trans (infer_array_kind p e).1)
+  refine ⟨eq ▸ e.of_kind,fun h => ⟨[x],h,by simp⟩,?_⟩
+  rintro ⟨xs,valid,mem⟩
+  cases e <;> simp_all [Element.accepts, NativeArray.limit] <;> grind
+
 abbrev Aliases := TypeBindings
 
 def aliases (text : List Nat) : Option Aliases := (moduleParts text).map Prod.snd
+
+private def valueKind (domain : Domain) : Kind :=
+  match domain.tags with
+  | [.str] => .str
+  | [.num] => .num
+  | [.big] => .big
+  | [.bool] => .bool
+  | _ => .union domain
 
 open Structural in
 private def indexedRecord (s : Schema) (d : Labels) : Option Kind := do
@@ -91,13 +122,7 @@ private def indexedRecord (s : Schema) (d : Labels) : Option Kind := do
   -- Preserve string literals exactly. A mixed literal and primitive
   -- domain or a single boolean literal requires a richer value type.
   guard (fields.all fun f => match f with | .flag _ | .label _ => false | _ => true)
-  let domain ← s.indexedDomain d
-  match domain.tags with
-  | [.str] => return .str
-  | [.num] => return .num
-  | [.big] => return .big
-  | [.bool] => return .bool
-  | _ => return .union domain
+  return valueKind (← s.indexedDomain d)
 
 private def dataField : Kind → Option Structural.Field
   | .bool => some .boolean
@@ -139,6 +164,11 @@ def readKind (types : Aliases) : Nat → List Item → Option Kind
   | 0, _ => none
   | fuel + 1, [.group 40 inner] => readKind types fuel inner
   | fuel + 1, ts => do
+    if let .quoted raw :: .punct 46 :: tail := ts then
+      let resolve := fun hole => do
+        let .labels labels ← readKind types fuel hole | none
+        some labels
+      return .labels (← TemplateKeys.read resolve raw (.punct 46 :: tail))
     if let .word op :: items := ts then
       if op == letters "keyof" then
         let .record schema ← readKind types fuel items | none
@@ -147,7 +177,17 @@ def readKind (types : Aliases) : Nat → List Item → Option Kind
         let some (.group 91 []) := items.getLast? | none
         let elem ← readKind types fuel items.dropLast
         return .array (← elem.element)
+    if let some p := CallableType.projection ts then
+      guard (!p.query)
+      let (_,d) ← types.find? fun b => b.1 == p.name
+      let ty ← p.select (← d.callable)
+      return ← readKind types fuel ty
     if let some (.group 91 index) := ts.getLast? then
+      if let [.word name] := ts.dropLast then
+        if let some (_, d) := types.find? (fun b => b.1 == name) then
+          if d.params.isEmpty then
+            if let some shape := TupleIndex.parse d.terms then
+              return valueKind (← TupleIndex.project shape index)
       let base ← readKind types fuel ts.dropLast
       let key ← readKind types fuel index
       match base, key with
@@ -159,6 +199,12 @@ def readKind (types : Aliases) : Nat → List Item → Option Kind
         return ← readMapped (readKind types fuel) m
     if let some (name,args) := TypeDefinition.utility ts then
       return ← utility (readKind types fuel) name args
+    if let some p := ElementPattern.parse ts then
+      return ← inferArray p (← readKind types fuel [.word p.input])
+    if let some (name, arg) := ElementPattern.application ts then
+      if let some (_, d) := types.find? (fun b => b.1 == name) then
+        if let some p := ElementPattern.generic d then
+          return ← inferArray p (← readKind types fuel arg)
     if let some (name, args) := TypeDefinition.applied ts then
       if let some (_, d) := types.find? (fun p => p.1 == name) then
         return ← readKind types fuel (← d.instantiate args)

@@ -206,3 +206,32 @@ fn public_comparison_detects_an_export_change_on_equal_functions() -> Result<()>
     ));
     Ok(())
 }
+
+#[test]
+fn export_lists_refer_to_distinct_local_value_declarations() -> Result<()> {
+    let source = include_str!("../../../../proofs/project/prices.ts");
+    let exports = program::translate(source)?.exports;
+    assert_eq!(
+        exports.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["addTax", "discount"]
+    );
+    for bad in [
+        "export { addTax, addTax };",
+        "export { addTax }; export { addTax };",
+        "export { missing };",
+        "export { addTax as renamed };",
+        "export { type addTax };",
+        "export { addTax } from './other.js';",
+        "export * as prices from './other.js';",
+        "type Name = bigint; export { Name };",
+    ] {
+        assert!(
+            program::translate(&source.replace("export { addTax, discount };", bad)).is_err(),
+            "{bad}"
+        );
+    }
+    assert!(
+        program::translate(&source.replace("function addTax(", "export function addTax(")).is_err()
+    );
+    Ok(())
+}

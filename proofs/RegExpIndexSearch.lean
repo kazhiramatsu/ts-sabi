@@ -1,4 +1,5 @@
 import RegExpIndexOffset
+import RegExpIndexAhead
 
 namespace ECMA.RegExp.Index
 open JSText
@@ -18,11 +19,11 @@ structure Found where
   last : Pos
   deriving DecidableEq, Repr
 
-def Plan.attempt (p : Plan) (m : Bool) (s : Pos) : Option Found :=
-  (p.ends m s).head?.map (Found.mk s)
+def Ordered.attempt (p : Ordered) (m : Bool) (full : Codes) (s : Pos) : Option Found :=
+  (p.ends m full s).head?.map (Found.mk s)
 
-def Plan.scan (p : Plan) (m sticky : Bool) (s : Pos) : Option Found :=
-  (schedule m sticky s).findSome? (p.attempt m)
+def Ordered.scan (p : Ordered) (m sticky : Bool) (full : Codes) (s : Pos) : Option Found :=
+  (schedule m sticky s).findSome? (p.attempt m full)
 
 theorem positions_iff (m : Bool) (a : Context) (xs : Codes) (t : Pos) :
     t ∈ positions m a xs ↔
@@ -52,53 +53,70 @@ theorem positions_iff (m : Bool) (a : Context) (xs : Codes) (t : Pos) :
             obtain ⟨rfl, rfl⟩ := List.cons.inj eq
             exact .inr ⟨head, rfl, h⟩
 
-theorem Plan.attempt_none (p : Plan) (m : Bool) (s : Pos) :
-    p.attempt m s = none ↔ ∀ t, ¬Matches m p.erase s t := by
+theorem valid_scheduled {m sticky : Bool} {full : Codes} {s t : Pos}
+    (ok : s.Valid m full) (mem : t ∈ schedule m sticky s) : t.Valid m full := by
+  unfold schedule at mem
+  split at mem
+  · exact List.mem_singleton.mp mem ▸ ok
+  · exact ok.advance ((positions_iff ..).mp mem)
+
+theorem valid_located {m : Bool} {full : Codes} {s : Pos} {i : Nat}
+    (h : locate m i outside full = some s) : s.Valid m full := by
+  obtain ⟨head,eq,ctx,_⟩ := located _ _ _ _ _ h
+  exact ⟨head,eq,ctx⟩
+
+theorem Ordered.attempt_none (p : Ordered) (m : Bool) (full : Codes) (s : Pos) (ok : s.Valid m full) :
+    p.attempt m full s = none ↔ ∀ t, ¬Path m full p.erase s t := by
   rw [attempt, Option.map_eq_none_iff, List.head?_eq_none_iff]
-  simp only [← Plan.ends_iff]
+  simp only [← Ordered.ends_iff _ _ _ _ _ ok]
   exact List.eq_nil_iff_forall_not_mem
 
-theorem Plan.scan_none (p : Plan) (m sticky : Bool) (s : Pos) :
-    p.scan m sticky s = none ↔
-      ∀ t ∈ schedule m sticky s, ∀ r, ¬ Matches m p.erase t r := by
-  simp only [scan, List.findSome?_eq_none_iff, attempt_none]
+theorem Ordered.scan_none (p : Ordered) (m sticky : Bool) (full : Codes) (s : Pos) (ok : s.Valid m full) :
+    p.scan m sticky full s = none ↔
+      ∀ t ∈ schedule m sticky s, ∀ r, ¬Path m full p.erase t r := by
+  rw [scan, List.findSome?_eq_none_iff]
+  exact forall_congr' fun _ => forall_congr' fun mem => p.attempt_none _ _ _ (valid_scheduled ok mem)
 
-theorem Plan.priority (p : Plan) (m sticky : Bool) (s : Pos) (hit : Found) :
-    p.scan m sticky s = some hit ↔
+theorem Ordered.priority (p : Ordered) (m sticky : Bool) (full : Codes) (s : Pos) (hit : Found) (ok : s.Valid m full) :
+    p.scan m sticky full s = some hit ↔
       ∃ before after, schedule m sticky s = before ++ hit.first :: after ∧
-        (∀ t ∈ before, ∀ r, ¬ Matches m p.erase t r) ∧
-        (p.ends m hit.first).head? = some hit.last := by
+        (∀ t ∈ before, ∀ r, ¬ Path m full p.erase t r) ∧
+        (p.ends m full hit.first).head? = some hit.last := by
+  have valid (before after : List Pos) (eq : schedule m sticky s = before ++ hit.first :: after)
+      (t : Pos) (mem : t ∈ before) : t.Valid m full :=
+    valid_scheduled ok (by rw [eq]; exact List.mem_append_left _ mem)
   rw [scan, List.findSome?_eq_some_iff]
   constructor
   · rintro ⟨before, a, after, sched, h, skipped⟩
     obtain ⟨last, first, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact ⟨before, after, sched, fun t mem => (p.attempt_none ..).mp (skipped t mem), first⟩
+    exact ⟨before, after, sched, fun t mem => (p.attempt_none _ _ _ (valid before after sched t mem)).mp (skipped t mem), first⟩
   · rintro ⟨before, after, sched, skipped, first⟩
     exact ⟨before, hit.first, after, sched, Option.map_eq_some_iff.mpr ⟨_, first, rfl⟩,
-      fun t mem => (p.attempt_none ..).mpr (skipped t mem)⟩
+      fun t mem => (p.attempt_none _ _ _ (valid before after sched t mem)).mpr (skipped t mem)⟩
 
-theorem Plan.scan_sound {p : Plan} {m sticky : Bool} {s : Pos} {hit : Found}
-    (h : p.scan m sticky s = some hit) :
-    hit.first ∈ schedule m sticky s ∧ Matches m p.erase hit.first hit.last := by
-  obtain ⟨before, after, sched, _, first⟩ := (p.priority ..).mp h
-  refine ⟨by rw [sched]; simp, (p.ends_iff ..).mp ?_⟩
+theorem Ordered.scan_sound {p : Ordered} {m sticky : Bool} {full : Codes} {s : Pos} {hit : Found}
+    (h : p.scan m sticky full s = some hit) (ok : s.Valid m full) :
+    hit.first ∈ schedule m sticky s ∧ Path m full p.erase hit.first hit.last := by
+  obtain ⟨before, after, sched, _, first⟩ := (p.priority _ _ _ _ _ ok).mp h
+  have mem : hit.first ∈ schedule m sticky s := by rw [sched]; simp
+  refine ⟨mem,(p.ends_iff _ _ _ _ (valid_scheduled ok mem)).mp ?_⟩
   exact List.mem_of_mem_head? first
 
-theorem Plan.scan_iff (p : Plan) (m sticky : Bool) (s : Pos) :
-    (p.scan m sticky s).isSome = true ↔
-      ∃ t ∈ schedule m sticky s, ∃ r, Matches m p.erase t r := by
+theorem Ordered.scan_iff (p : Ordered) (m sticky : Bool) (full : Codes) (s : Pos) (ok : s.Valid m full) :
+    (p.scan m sticky full s).isSome = true ↔
+      ∃ t ∈ schedule m sticky s, ∃ r, Path m full p.erase t r := by
   constructor
   · intro h
     obtain ⟨hit, found⟩ := Option.isSome_iff_exists.mp h
-    exact ⟨_, (scan_sound found).1, _, (scan_sound found).2⟩
+    exact ⟨_, (scan_sound found ok).1, _, (scan_sound found ok).2⟩
   · rintro ⟨t, mem, r, run⟩
-    cases h : p.scan m sticky s with
+    cases h : p.scan m sticky full s with
     | some => rfl
-    | none => exact False.elim ((p.scan_none ..).mp h t mem r run)
+    | none => exact False.elim ((p.scan_none _ _ _ _ ok).mp h t mem r run)
 
-theorem Plan.scan_hit (p : Plan) (m : Bool) (xs : Codes) :
-    (p.scan m false ⟨outside,xs⟩).isSome = true ↔ Hit m p.erase xs := by
-  rw [scan_iff]
+theorem Ordered.scan_hit (p : Ordered) (m : Bool) (xs : Codes) :
+    (p.scan m false xs ⟨outside,xs⟩).isSome = true ↔ p.erase.Hit m xs := by
+  rw [scan_iff p m false xs ⟨outside,xs⟩ ⟨[],rfl,rfl⟩]
   constructor
   · rintro ⟨t, mem, r, run⟩
     obtain ⟨head, eq, ctx⟩ := (positions_iff ..).mp mem

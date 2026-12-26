@@ -1,4 +1,4 @@
-import ObjectGraphFresh
+import ObjectGraphFilter
 
 /- Capture the reference of an assignment's left-hand side before its
    right-hand side. For Object.assign, evaluate all argument paths
@@ -32,19 +32,19 @@ inductive Stmt where
   | bind (id : Nat) (rhs : Term)
   | spread (id : Nat) (dst : Ref) (mode : Spread) (source : Path)
   | merge (id : Nat) (dst : Ref) (spec : Merge)
+  | mutate (receiver : Ref) (length : Nat) (op : ArrayOps.Mutation)
+  | copyArray (src dst : Ref) (length : Nat) (op : ArrayOps.Copy)
+  | patchArray (src dst : Ref) (length : Nat) (op : ArrayOps.Patch)
+  | foldArray (id : Nat) (src : Ref) (length : Nat) (op : ArrayOps.Fold)
+  | forEach (src : Ref) (length : Nat) (op : ArrayOps.Each)
+  | mapArray (src dst : Ref) (length : Nat) (op : ArrayOps.Mapper)
+  | filterArray (src dst : Ref) (length : Nat) (op : ArrayOps.Predicate)
+  | joinArray (src dst : Ref) (op : ArrayOps.Join)
   | init (dst : Ref) (spec : Merge)
   | set (target : Path) (k : Key) (rhs : Term)
   | assignResult (app : Application)
   | assign (target : Path) (sources : List Path)
   deriving DecidableEq, Repr
-
--- Lexical writes affect the environment only. A local binding of a
--- reference shares the same object until that binding is reassigned.
-structure Frame where
-  delta : Delta
-  vars : Symbols
-
-def Frame.out (d : Frame) (x : Int) := d.delta.out x (concrete x d.vars)
 
 def Application.reduce (s : Store) (env : Symbols) (a : Application) : Option Frame := do
   let dst ← a.target.base.address s env
@@ -114,20 +114,29 @@ theorem Application.from_empty {s : Store} {env : Symbols} {a : Application} {d 
 def Stmt.reduce (s : Store) (env : Symbols) : Stmt → Option Frame
   | .recordSource p addr =>
     if p.address s env = some addr then some ⟨.keep s, env⟩ else none
-  | .bind id rhs => do
-    let value ← rhs.reduce s env
-    return ⟨.keep s, bindVar env id value⟩
+  | .bind id rhs => (Update.bind id rhs).reduce s env
   | .spread id dst mode source => do
     let src ← source.address s env
     return ⟨← mode.reduce s dst src, bindVar env id (.ref dst)⟩
   | .merge id dst m => do
     return ⟨← m.reduce s env dst, bindVar env id (.ref dst)⟩
+  | .mutate dst n op => do
+    return ⟨← op.reduce s env dst n, env⟩
+  | .copyArray src dst n op => do
+    return ⟨← op.reduce s env src dst n, env⟩
+  | .patchArray src dst n op => do
+    return ⟨← op.reduce s env src dst n, env⟩
+  | .foldArray id src n op => op.bind s env src n id
+  | .forEach src n op => op.reduce s env src n
+  | .mapArray src dst n op => do
+    return ⟨← op.reduce s env src dst n, env⟩
+  | .filterArray src dst n op => do
+    return ⟨← op.filter s env src dst n, env⟩
+  | .joinArray src dst op => do
+    return ⟨← op.reduce s env src dst, env⟩
   | .init dst m => do
     return ⟨← m.reduce s env dst, env⟩
-  | .set target k rhs => do
-    let r ← target.address s env
-    let value ← rhs.reduce s env
-    return ⟨← write s r k value, env⟩
+  | .set target k rhs => (Update.set target k rhs).reduce s env
   | .assignResult a => a.reduce s env
   | .assign target sources => do
     let r ← target.address s env
@@ -138,9 +147,7 @@ def Stmt.exec (x : Int) (vars : Vars Val) : Stmt → Action (Vars Val)
   | .recordSource p addr => do
     let actual ← p.receiver vars
     if actual = addr then ret vars else unsupported
-  | .bind id rhs => do
-    let value ← rhs.eval x vars
-    ret (bindVar vars id value)
+  | .bind id rhs => (Update.bind id rhs).exec x vars
   | .spread id dst mode source => do
     let src ← source.receiver vars
     mode.exec dst src
@@ -148,14 +155,30 @@ def Stmt.exec (x : Int) (vars : Vars Val) : Stmt → Action (Vars Val)
   | .merge id dst m => do
     m.exec x vars dst
     ret (bindVar vars id (.ref dst))
+  | .mutate dst n op => do
+    let _ ← op.exec x vars dst n
+    ret vars
+  | .copyArray src dst n op => do
+    let _ ← op.exec x vars src dst n
+    ret vars
+  | .patchArray src dst n op => do
+    let _ ← op.exec x vars src dst n
+    ret vars
+  | .foldArray id src n op => op.assign x vars src n id
+  | .forEach src n op => op.exec x vars src n
+  | .mapArray src dst n op => do
+    let _ ← op.exec x vars src dst n
+    ret vars
+  | .filterArray src dst n op => do
+    let _ ← op.exec x vars src dst n
+    ret vars
+  | .joinArray src dst op => do
+    let _ ← op.exec x vars src dst
+    ret vars
   | .init dst m => do
     m.exec x vars dst
     ret vars
-  | .set target k rhs => do
-    let r ← target.receiver vars
-    let value ← rhs.eval x vars
-    Graph.set r k value
-    ret vars
+  | .set target k rhs => (Update.set target k rhs).exec x vars
   | .assignResult a => a.exec vars
   | .assign target sources => do
     let r ← target.receiver vars
@@ -208,14 +231,6 @@ def run (x : Int) (vars : Vars Val) : List Stmt → Action (Vars Val)
     let next ← stmt.exec x vars
     run x next rest
 
-private theorem continue_env {d : Delta} {x : Int} {s : Store} {v : α} {a : Action α}
-    (ran : a (heap s x) = some (d.out x v)) (env : Symbols) :
-    (a >>= fun _ => ret (concrete x env)) (heap s x) = some (d.out x (concrete x env)) := by
-  have step := bind_ok (next := fun _ => ret (concrete x env)) (r := .ok (concrete x env))
-    (ys := []) (u := heap d.store x) ran rfl
-  simp only [List.append_nil] at step
-  exact step
-
 theorem Stmt.exact {s : Store} {env : Symbols} {stmt : Stmt} {d : Frame}
     (ok : stmt.reduce s env = some d) :
     Layout s d.delta.store ∧ ∀ x, stmt.exec x (concrete x env) (heap s x) = some (d.out x) := by
@@ -228,12 +243,7 @@ theorem Stmt.exact {s : Store} {env : Symbols} {stmt : Stmt} {d : Frame}
       refine ⟨Layout.refl _, fun x => ?_⟩
       exact bind_ok (ys := []) (Path.address_at hit x) (by simp [ret, Delta.keep])
     · contradiction
-  | bind id rhs =>
-    obtain ⟨v, value, eq⟩ := Option.bind_eq_some_iff.mp ok
-    cases eq
-    refine ⟨Layout.refl _, fun x => ?_⟩
-    simp only [Frame.out, concrete_bind]
-    exact bind_ok (ys := []) (Term.at_input value x) rfl
+  | bind id rhs => exact Update.exact (update := .bind id rhs) ok
   | spread id dst mode source =>
     obtain ⟨src, path, rest⟩ := Option.bind_eq_some_iff.mp ok
     obtain ⟨delta, copied, eq⟩ := Option.bind_eq_some_iff.mp rest
@@ -252,20 +262,44 @@ theorem Stmt.exact {s : Store} {env : Symbols} {stmt : Stmt} {d : Frame}
     have committed := continue_env (ran x) (bindVar env id (.ref dst))
     simp only [Frame.out, concrete_bind, Point.eval] at committed ⊢
     exact committed
+  | mutate dst n op =>
+    obtain ⟨delta, applied, eq⟩ := Option.bind_eq_some_iff.mp ok
+    cases eq
+    obtain ⟨layout, ran⟩ := ArrayOps.Mutation.exact applied
+    exact ⟨layout, fun x => continue_env (ran x) env⟩
+  | copyArray src dst n op =>
+    obtain ⟨delta, applied, eq⟩ := Option.bind_eq_some_iff.mp ok
+    cases eq
+    obtain ⟨layout, ran⟩ := ArrayOps.Copy.exact applied
+    exact ⟨layout, fun x => continue_env (ran x) env⟩
+  | patchArray src dst n op =>
+    obtain ⟨delta, applied, eq⟩ := Option.bind_eq_some_iff.mp ok
+    cases eq
+    obtain ⟨layout, ran⟩ := ArrayOps.Patch.exact applied
+    exact ⟨layout, fun x => continue_env (ran x) env⟩
+  | foldArray _ _ _ _ => exact ArrayOps.Fold.bind_exact ok
+  | forEach _ _ _ => exact ArrayOps.Each.exact ok
+  | mapArray src dst n op =>
+    obtain ⟨delta, applied, eq⟩ := Option.bind_eq_some_iff.mp ok
+    cases eq
+    obtain ⟨layout, ran⟩ := ArrayOps.Mapper.exact applied
+    exact ⟨layout, fun x => continue_env (ran x) env⟩
+  | filterArray src dst n op =>
+    obtain ⟨delta, applied, eq⟩ := Option.bind_eq_some_iff.mp ok
+    cases eq
+    obtain ⟨layout, ran⟩ := ArrayOps.Predicate.exact applied
+    exact ⟨layout, fun x => continue_env (ran x) env⟩
+  | joinArray src dst op =>
+    obtain ⟨delta, applied, eq⟩ := Option.bind_eq_some_iff.mp ok
+    cases eq
+    obtain ⟨layout, ran⟩ := ArrayOps.Join.exact applied
+    exact ⟨layout, fun x => continue_env (ran x) env⟩
   | init dst m =>
     obtain ⟨delta, copied, eq⟩ := Option.bind_eq_some_iff.mp ok
     cases eq
     obtain ⟨layout, ran⟩ := Merge.exact copied
     exact ⟨layout, fun x => continue_env (ran x) env⟩
-  | set target k rhs =>
-    obtain ⟨r, lhs, rest⟩ := Option.bind_eq_some_iff.mp ok
-    obtain ⟨v, value, more⟩ := Option.bind_eq_some_iff.mp rest
-    obtain ⟨delta, wrote, eq⟩ := Option.bind_eq_some_iff.mp more
-    cases eq
-    refine ⟨write_layout wrote, fun x => ?_⟩
-    apply bind_ok (ys := delta.events x) (Path.address_at lhs x)
-    apply bind_ok (ys := delta.events x) (Term.at_input value x)
-    exact continue_env (set_value x wrote) env
+  | set target k rhs => exact Update.exact (update := .set target k rhs) ok
   | assignResult => exact Application.exact ok
   | assign target sources =>
     obtain ⟨r, lhs, rest⟩ := Option.bind_eq_some_iff.mp ok
