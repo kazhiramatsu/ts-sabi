@@ -91,7 +91,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: kazhiramatsu/javascript-lean
-          ref: 99100fe61763f28518f6ec10d7dbec696ef71ce0
+          ref: ab3f18fe1c7822c3bf748c682d47104d9f9402a5
           path: target/ci-js-proof
           persist-credentials: false
       - name: Run the suite with one thread per Lean process

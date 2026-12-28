@@ -1480,10 +1480,11 @@ graph and assumes calls start after the module finishes loading.
 [GitHub Actions](../.github/workflows/verify.yml) builds the two compilers and
 `ts-verify` once per run. Five suites cover the external-tool Rust tests, the
 full `--check` audit, the syntax, type and contract harness, the Node.js
-differential suite and [both certificate profiles](interop/README.md).
-Rust runs with `RUST_TEST_THREADS=1`. Three runners split the sorted list of
-ignored tests and compare the exact names assigned to each with its passing
-tests. Each Lean process uses `-j1`. On GitHub the type and contract harnesses
+differential suite and [single-module and linked certificate profiles](interop/README.md).
+Rust runs with `RUST_TEST_THREADS=1`. Three runners partition Cargo's current
+list of ignored tests by estimated duration and compare assigned names with
+passing tests. Each artifact contains the complete assignment in `plan.json`.
+New tests enter the partition automatically. Each Lean process uses `-j1`. On GitHub the type and contract harnesses
 and `--check` use up to four workers. For the full audit, the registry groups
 independent Lean modules by import depth. All modules at one depth finish
 before the next depth starts. Each module writes its own output in a fresh

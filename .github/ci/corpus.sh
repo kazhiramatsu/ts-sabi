@@ -39,14 +39,29 @@ cargo test --locked -p tsc-rs-api --test tsgo_corpus -- --ignored --nocapture \
 grep -q '^test result: ok\. 2 passed' "$reports/encoder.log"
 read -r label same slash total < "$TSRS_API_REPORT"
 [[ "$label" == identical && "$slash" == / && "$total" == "$(wc -l < "$TSRS_API_CORPUS")" ]]
-((total >= 12831 && same >= 12797 && same <= total))
 ((same + $(wc -l < "$TSRS_API_DIFFERENCES") == total))
-((total - same <= 34))
+
+# Each known issue has an exact input path and first differing field.
+# A repaired input cannot offset a regression in another one. Preserve
+# the two lists in the artifact even if the aggregate count changes.
+expected=ratchets/ts71/api-7.1.0-dev-aa814927.tsv
+export LC_ALL=C
+sort -cu "$expected"
+sort -cu "$TSRS_API_DIFFERENCES"
+comm -13 "$expected" "$TSRS_API_DIFFERENCES" > "$reports/new.tsv"
+comm -23 "$expected" "$TSRS_API_DIFFERENCES" > "$reports/removed.tsv"
 {
   echo "### API encoder"
   echo "$same of $total case files have identical encodings."
+  echo "$(wc -l < "$reports/new.tsv") new and $(wc -l < "$reports/removed.tsv") removed path and category pairs."
   echo "See differences.tsv for every affected path and api.txt for record details."
 } >> "$GITHUB_STEP_SUMMARY"
+if [[ -s "$reports/new.tsv" ]]; then
+  echo "New API encoding differences or additional undecodable inputs" >&2
+  cat "$reports/new.tsv" >&2
+  exit 1
+fi
+((total >= 12831 && same >= 12797 && same <= total))
 if grep -Eq '^[[:space:]]*[0-9]+ panic ' "$TSRS_API_REPORT"; then
   echo "The API encoder caught a panic." >&2
   exit 1

@@ -1,0 +1,13 @@
+{
+  "schema": "js-lean.contract/1",
+  "module": "unsafe.mjs",
+  "mode": "strict-module",
+  "functions": [
+    {
+      "name": "unguarded",
+      "args": {},
+      "pre": true,
+      "post": { "throw": "RangeError" }
+    }
+  ]
+}

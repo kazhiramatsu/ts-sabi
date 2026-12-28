@@ -1,0 +1,26 @@
+Counters:
+  check.rs;_ZN7checker11infer_types17h0123456789abcdefE:
+    Hash: 0x0000000000000001
+    Counters: 3
+    Function count: 91
+    Block counts: [17, 5, 91]
+  _ZN7checker11infer_types17hfedcba9876543210E:
+    Hash: 0x0000000000000002
+    Counters: 2
+    Function count: 35
+    Block counts: [11, 35]
+  _ZN7checker11infer_types17h0123456789abcdefE:
+    Hash: 0x0000000000000003
+    Counters: 2
+    Function count: 4
+    Block counts: [7, 4]
+  zero_entry:
+    Hash: 0x0000000000000004
+    Counters: 2
+    Function count: 3
+    Block counts: [0, 3]
+Instrumentation level: IR entry_first = 1
+Functions shown: 4
+Total functions: 4
+Maximum function count: 91
+Maximum internal block count: 91

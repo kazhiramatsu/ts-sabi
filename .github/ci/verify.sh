@@ -18,8 +18,7 @@ external_tests() {
   sed -n 's/: test$//p' "$reports/list.log" | LC_ALL=C sort > "$reports/inventory.txt"
   local total
   total=$(wc -l < "$reports/inventory.txt")
-  ((total >= 81))
-  awk -v shard="$shard" '(NR-1) % 3 == shard-1' "$reports/inventory.txt" > "$reports/assigned.txt"
+  node .github/ci/partition-verifier.mjs "$reports" "$shard"
   local -a assigned
   mapfile -t assigned < "$reports/assigned.txt"
   ((${#assigned[@]} > 0))
@@ -95,6 +94,7 @@ case "$1" in
     cmp proofs/lean-toolchain "$RUNNER_TEMP/javascript-lean/lean-toolchain"
     node proofs/interop/check.mjs
     node proofs/interop/check.mjs --typed
+    node proofs/interop/check-linked.mjs
     ;;
   *) echo "Unknown verifier suite $1" >&2; exit 2 ;;
 esac

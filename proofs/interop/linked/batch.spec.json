@@ -1,0 +1,9 @@
+{
+  "schema": "js-lean.map-contract/1",
+  "module": "batch.mjs",
+  "mode": "strict-module",
+  "function": "quotients",
+  "args": { "xs": "bigint[]" },
+  "pre": true,
+  "post": { "map": ["if", ["ne", "$element", "0n"], ["truncDiv", "42n", "$element"], "0n"] }
+}

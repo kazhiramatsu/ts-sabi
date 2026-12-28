@@ -2,12 +2,13 @@
 
 [日本語](#日本語)
 
-This optional check uses the independent [javascript-lean](https://github.com/kazhiramatsu/javascript-lean) M1 checker. It runs on one
-`.mts` module and an independent `js-lean.contract/1` file. The [interop job](../../.github/workflows/verify.yml) checks out a pinned
+This optional check uses the independent [javascript-lean](https://github.com/kazhiramatsu/javascript-lean) checker. The default M1 profile runs on one
+`.mts` module and an independent `js-lean.contract/1` file. The linked
+profile checks imports and callbacks in a closed group of emitted modules. The [interop job](../../.github/workflows/verify.yml) checks out a pinned
 revision in GitHub Actions. The standalone Rust verifier needs no sibling checkout.
 
 From the repository root, build the compiler and set up the
-[TypeScript 7 reference binary](../../docs/setup.md). Use Node.js 25, a trusted M1
+[TypeScript 7 reference binary](../../docs/setup.md). Use Node.js 25, a trusted javascript-lean
 checkout with its pinned Lean and Cargo dependencies, and a fresh output path.
 
 ```sh
@@ -50,6 +51,52 @@ Without `--typed`, the theorem concerns the emitted bytes under M1's `pure-bigin
 with the stated argument kinds and arity. Compiler agreement is an empirical
 check. Equivalence between arbitrary TS and JS, runtime callers respecting
 annotations, and conformance of a particular engine require separate evidence.
+
+## Check callers across modules
+
+The `--linked` profile compiles every specified `.mts` file in a fresh directory
+with both compilers. Give the entry first, then all its dependencies, each
+paired with a contract. The last argument names the proof directory. The
+[linked job](check-linked.mjs) in GitHub Actions covers guarded and unguarded
+calls, changes to dependency types and contracts, and forged evidence.
+
+```sh
+p=proofs/interop
+d="$p/linked"
+node "$p/javascript-lean.mjs" --linked verify \
+  "$d/batch.mts" "$d/batch.spec.json" "$d/entry.mts" "$d/entry.spec.json" \
+  "$d/math.mts" "$d/math.spec.json" target/linked-proof
+node "$p/javascript-lean.mjs" --linked replay \
+  "$d/batch.mts" "$d/batch.spec.json" "$d/entry.mts" "$d/entry.spec.json" \
+  "$d/math.mts" "$d/math.spec.json" target/linked-proof
+```
+
+[The division function](linked/math.mts) accepts a `bigint` argument. Its
+[contract](linked/math.spec.json) excludes zero. The [guard](linked/entry.mts)
+short-circuits on `0n`. The [batch caller](linked/batch.mts) copies that
+guarded function into a local constant and passes it to `map`. Lean checks
+the precondition at each call, including through the alias.
+
+Changing the entry to [this unguarded callback](linked/unsafe-batch.mts)
+produces a checked violation with the input `[0n]`, index 0 and target
+`math.mjs::quotient`. Passing zero to the direct call in
+[unsafe.mts](linked/unsafe.mts) also violates the precondition, even though
+the caller's contract predicts the exception.
+
+```sh
+node "$p/javascript-lean.mjs" --linked verify \
+  "$d/unsafe-batch.mts" "$d/unsafe-batch.spec.json" \
+  "$d/math.mts" "$d/math.spec.json" target/linked-counterexample
+```
+
+The linked proof applies to the exact emitted JavaScript under the
+[linked model](https://github.com/kazhiramatsu/javascript-lean#check-contracts-across-imports).
+It covers calls through the specified entry exports, with the required
+argument kinds and arity. Mapping assumes ordinary dense arrays, the
+standard `map` and default species. Direct external calls to dependencies
+need their own entry proof. Both compilers must agree on every emitted file.
+Compiler agreement alone provides no theorem about type erasure. The separate
+`--typed` theorem below covers a smaller, single-module language.
 
 ## Check the source and emitted program together
 

@@ -75,6 +75,8 @@ class CensusTests(unittest.TestCase):
         self.assertNotIn("instantiateTypeWithAlias", counts)
 
     def test_profdata_fixture_uses_first_block_not_function_count(self):
+        # Synthetic entry-first records include a prefixed local symbol,
+        # a second record for the same symbol and a zero entry count.
         fixture = Path(__file__).parent / "fixtures/profdata-show.txt"
         with fixture.open() as source:
             self.assertEqual(census.parse_profdata(source), {

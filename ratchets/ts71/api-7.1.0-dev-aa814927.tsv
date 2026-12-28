@@ -1,0 +1,34 @@
+/compiler/arrowFunctionJSDocAnnotation.ts	nodes.flags KindParameter
+/compiler/badArrayIndex.ts	nodes.flags KindElementAccessExpression
+/compiler/badArraySyntax.ts	nodes.flags KindElementAccessExpression
+/compiler/bom-utf16be.ts	skipped: not UTF-8
+/compiler/bom-utf16le.ts	skipped: not UTF-8
+/compiler/cannotInvokeNewOnErrorExpression.ts	nodes.flags KindElementAccessExpression
+/compiler/collisionCodeGenModuleWithUnicodeNames.ts	skipped: not UTF-8
+/compiler/commentsVarDecl.ts	nodes.flags KindFunctionType
+/compiler/constructorWithIncompleteTypeAnnotation.ts	nodes.flags KindIfStatement
+/compiler/createArray.ts	nodes.flags KindElementAccessExpression
+/compiler/instanceofOperator.ts	skipped: not UTF-8
+/compiler/jsFileAlternativeUseOfOverloadTag.ts	nodes.flags KindJSDocReturnTag
+/compiler/libMembers.ts	nodes.flags KindElementAccessExpression
+/compiler/newOperator.ts	nodes.flags KindElementAccessExpression
+/compiler/objectLitArrayDeclNoNew.ts	nodes.flags KindElementAccessExpression
+/compiler/promiseTest.ts	skipped: not UTF-8
+/compiler/reachabilityChecksNoCrash1.ts	nodes.flags KindElementAccessExpression
+/compiler/regexInvalidUtf8WithUnicodeFlag.ts	skipped: not UTF-8
+/compiler/targetTypeBaseCalls.ts	skipped: not UTF-8
+/compiler/unicodeIdentifierNames.ts	skipped: not UTF-8
+/conformance/jsdoc/jsdocImplements_interface_multiple.ts	nodes.end NodeList
+/conformance/jsdoc/jsdocParseBackquotedParamName.ts	nodes.pos KindJSDocTypeExpression
+/conformance/jsx/jsxAndTypeAssertion.tsx	nodes.flags KindIdentifier
+/conformance/parser/ecmascript2018/asyncGenerators/parser.asyncGenerators.classMethods.es2018.ts	nodes.end KindMethodDeclaration
+/conformance/parser/ecmascript5/parserObjectCreationArrayLiteral1.ts	nodes.flags KindElementAccessExpression
+/conformance/parser/ecmascript5/parserObjectCreationArrayLiteral3.ts	nodes.flags KindElementAccessExpression
+/conformance/parser/ecmascript5/parserRealSource10.ts	nodes.flags KindElementAccessExpression
+/conformance/parser/ecmascript5/parserRealSource11.ts	nodes.flags KindElementAccessExpression
+/conformance/parser/ecmascript5/parserRealSource4.ts	nodes.flags KindElementAccessExpression
+/conformance/parser/ecmascript5/parserRealSource7.ts	nodes.flags KindElementAccessExpression
+/conformance/parser/ecmascript5/parserRealSource9.ts	nodes.flags KindElementAccessExpression
+/conformance/statements/VariableStatements/usingDeclarations/usingDeclarationsInForOf.2.ts	nodes.flags KindElementAccessExpression
+/conformance/types/members/objectTypeWithStringNamedNumericProperty.ts	nodes.flags KindNumericLiteral
+/conformance/types/spread/objectSpreadNegativeParse.ts	nodes.flags KindIdentifier

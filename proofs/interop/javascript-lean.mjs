@@ -1,4 +1,4 @@
-// Run an independent javascript-lean M1 checker on the exact bytes emitted by
+// Run an independent javascript-lean checker on the exact bytes emitted by
 // tsc-rs. The optional typed check also reads the original TS in Lean.
 import assert from "node:assert/strict";
 import { isUtf8 } from "node:buffer";
@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { linkedCase } from "./linked-proof.mjs";
 import { checkTyped } from "./typed-proof.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -58,21 +59,40 @@ function run(cwd, executable, args, accepted) {
   return out;
 }
 
-function compile(work, name, module) {
-  let emitted;
+function inputPair(source, contract) {
+  const name = basename(source);
+  assert(/^[A-Za-z0-9_$][A-Za-z0-9_$.-]*\.mts$/.test(name) && !name.endsWith(".d.mts"),
+    "expected an ASCII .mts implementation file");
+  const module = name.slice(0, -4) + ".mjs";
+  const sourceBytes = readFileSync(source);
+  assert(isUtf8(sourceBytes) && !sourceBytes.includes(0), "expected UTF-8 TypeScript without NUL bytes");
+  assert(!/@ts-(?:nocheck|ignore|expect-error)/i.test(sourceBytes.toString("utf8")),
+    "TypeScript diagnostic suppression is unsupported");
+  const spec = readFileSync(contract);
+  return { name, module, sourceBytes, spec };
+}
+
+function compile(work, files) {
   const compilers = {};
+  const names = files.map(f => f.name);
+  assert.equal(new Set(names.map(n => n.toLowerCase())).size,names.length,"duplicate module name");
+  for (const f of files) writeFileSync(join(work, f.name), f.sourceBytes, { flag: "wx" });
+  mkdirSync(join(work, "empty"));
   for (const [label, path] of [
     ["rust", "target/release/tsc-rs"], ["reference", "target/typescript7/bin/tsc"],
   ]) {
     const exe = join(root, path);
-    const out = run(work, exe, [...flags, "--outDir", label, name], [0]);
+    const out = run(work, exe, [...flags, "--outDir", label, ...names], [0]);
     assert.equal(out.stdout + out.stderr, "", "unexpected compiler diagnostics");
     compilers[label] = compilerId(exe);
-    const output = readFileSync(join(work, label, module));
-    if (emitted) assert(emitted.equals(output), "tsc-rs and TypeScript 7 emitted different bytes");
-    emitted = output;
+    for (const f of files) {
+      const output = readFileSync(join(work, label, f.module));
+      if (f.emitted) assert(f.emitted.equals(output), "tsc-rs and TypeScript 7 emitted different bytes for " + f.name);
+      else f.emitted = output;
+    }
   }
-  return { emitted, compilers };
+  for (const f of files) writeFileSync(join(work, f.module), f.emitted, { flag: "wx" });
+  return compilers;
 }
 
 function checked(work, engine, mode, bundle, input) {
@@ -117,6 +137,8 @@ function receipt(origin, verification, replay, typed) {
 }
 
 function runCase(work, args) {
+  if (args[0] === "--linked")
+    return linkedCase(work, args.slice(1), { run, inputPair, compile, flags, fingerprint });
   const requireTyped = args[0] === "--typed";
   if (requireTyped) args.shift();
   const [action, source, contract, path] = args;
@@ -124,20 +146,10 @@ function runCase(work, args) {
   assert(args.length === 4 && ["verify", "replay"].includes(action),
     "usage: node javascript-lean.mjs [--typed] verify|replay FILE.mts SPEC.json DIRECTORY");
   assert(engine && isAbsolute(engine), "set JS_PROOF to the absolute path of a trusted js-proof");
-  const name = basename(source);
-  assert(/^[A-Za-z0-9_$][A-Za-z0-9_$.-]*\.mts$/.test(name) && !name.endsWith(".d.mts"),
-    "expected an ASCII .mts implementation file");
-  const module = name.slice(0, -4) + ".mjs";
-  const sourceBytes = readFileSync(source);
-  assert(isUtf8(sourceBytes) && !sourceBytes.includes(0), "expected UTF-8 TypeScript without NUL bytes");
-  assert(!/@ts-(?:nocheck|ignore|expect-error)/i.test(sourceBytes.toString("utf8")),
-    "TypeScript diagnostic suppression is unsupported");
-  const spec = readFileSync(contract);
-  writeFileSync(join(work, name), sourceBytes);
+  const file = inputPair(source, contract);
+  const compilers = compile(work, [file]);
+  const { name, module, sourceBytes, emitted, spec } = file;
   writeFileSync(join(work, "contract.json"), spec);
-  mkdirSync(join(work, "empty"));
-  const { emitted, compilers } = compile(work, name, module);
-  writeFileSync(join(work, module), emitted);
   const input = { mode: "strict-module", module, source: fingerprint(emitted), spec: fingerprint(spec) };
   const origin = { name, typescript: fingerprint(sourceBytes), flags, compilers, input };
   const dest = resolve(path);
