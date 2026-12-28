@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Both corpus tests use the same case list and pinned TypeScript revision.
+# The corpus tests use the same case list and pinned TypeScript revision.
 set -euo pipefail
 export RUST_TEST_THREADS=1
 reports="$PWD/target/corpus-reports"
@@ -34,7 +34,7 @@ console.log([...sample.values()].join(","));
 NODE
 TSRS_API_STRINGS=$(cat "$reports/strings.txt")
 export TSRS_API_STRINGS
-cargo test --locked -p tsc-rs-api --test tsgo_corpus -- --ignored --nocapture \
+cargo test --locked -p tsc-rs-api --test tsgo_corpus -- --ignored --show-output --format pretty --color never \
   2>&1 | tee "$reports/encoder.log"
 grep -q '^test result: ok\. 2 passed' "$reports/encoder.log"
 read -r label same slash total < "$TSRS_API_REPORT"
@@ -67,6 +67,12 @@ if grep -Eq '^[[:space:]]*[0-9]+ panic ' "$TSRS_API_REPORT"; then
   exit 1
 fi
 cargo test --locked -p tsc-rs-emitter --lib forward_flags_match_the_old_classifier_on_corpus_files \
-  -- --ignored --nocapture 2>&1 | tee "$reports/emitter.log"
+  -- --ignored --show-output --format pretty --color never 2>&1 | tee "$reports/emitter.log"
 grep -q '^test result: ok\. 1 passed' "$reports/emitter.log"
 grep -o 'flag oracle: .*' "$reports/emitter.log" >> "$GITHUB_STEP_SUMMARY"
+
+# Publish only successful test records. The gate compares the full names
+# against Cargo's independent workspace inventory from the Rust job.
+sed -n 's/^test \(.*\) \.\.\. ok$/\1/p' "$reports"/{encoder,emitter}.log | sort > "$reports/passed.txt"
+jq -Rsr '"tests=" + (split("\n") | map(select(length > 0)) | tojson)' \
+  "$reports/passed.txt" >> "$GITHUB_OUTPUT"

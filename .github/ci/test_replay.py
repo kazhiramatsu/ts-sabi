@@ -33,10 +33,10 @@ class GateTests(unittest.TestCase):
         return {
             "plan": {"result": "success",
                      "outputs": {"has_rust": selected, "has_conformance_ts71": selected}},
-            "rust": {"result": rust},
+            "rust": {"result": rust, "outputs": {"corpus_tests": '["a","b"]'}},
             "verify": {"result": rust},
             "conformance-ts71": {"result": conformance},
-            "corpus": {"result": conformance},
+            "corpus": {"result": conformance, "outputs": {"corpus_tests": '["a","b"]'}},
         }
 
     def test_selected_jobs_must_succeed(self):
@@ -57,6 +57,27 @@ class GateTests(unittest.TestCase):
             del needs[job]
             with self.assertRaises(ValueError):
                 replay.verify_gate(needs)
+
+    def test_ignored_cases_must_be_covered_once_by_name(self):
+        for job in ("rust", "corpus"):
+            for inventory in ('["a"]', '["b","c"]', '["a","b","c"]', '["a","a","b"]',
+                              '["b","a"]', '["", "b"]', '["a",1]', "null", "[]", "invalid"):
+                with self.subTest(job=job, inventory=inventory):
+                    needs = self.needs("success", "success", "true")
+                    needs[job]["outputs"]["corpus_tests"] = inventory
+                    with self.assertRaises(ValueError):
+                        replay.verify_gate(needs)
+            needs = self.needs("success", "success", "true")
+            del needs[job]["outputs"]
+            with self.assertRaises(ValueError):
+                replay.verify_gate(needs)
+
+    def test_empty_reports_cannot_certify_each_other(self):
+        needs = self.needs("success", "success", "true")
+        for job in ("rust", "corpus"):
+            needs[job]["outputs"]["corpus_tests"] = "[]"
+        with self.assertRaises(ValueError):
+            replay.verify_gate(needs)
 
     def test_unselected_jobs_must_be_skipped(self):
         replay.verify_gate(self.needs("skipped", "skipped", "false"))

@@ -33,6 +33,8 @@ jobs:
   rust:
     name: rust
     needs: plan
+    outputs:
+      corpus_tests: ${{ steps.inventory.outputs.tests }}
     if: needs.plan.outputs.has_rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -54,6 +56,16 @@ jobs:
           fi
       - name: Formatting, Clippy, developer tools and the Rust test targets
         run: python3 .github/ci/replay.py rust
+      - id: inventory
+        name: List every ignored test outside the verifier
+        run: |
+          set -euo pipefail
+          cargo test --locked --workspace --exclude tsc-rs-verify -- \
+            --ignored --list --format pretty --color never > "$RUNNER_TEMP/ignored.log"
+          sed -n 's/: test$//p' "$RUNNER_TEMP/ignored.log" | LC_ALL=C sort > "$RUNNER_TEMP/corpus.txt"
+          cat "$RUNNER_TEMP/corpus.txt"
+          jq -Rsr '"tests=" + (split("\n") | map(select(length > 0)) | tojson)' \
+            "$RUNNER_TEMP/corpus.txt" >> "$GITHUB_OUTPUT"
 
   conformance-ts71:
     name: conformance (TypeScript 7.1)
@@ -75,6 +87,8 @@ jobs:
   corpus:
     name: API encoder and emitter flags
     needs: plan
+    outputs:
+      corpus_tests: ${{ steps.compare.outputs.tests }}
     if: needs.plan.outputs.has_conformance_ts71 == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -91,7 +105,8 @@ jobs:
         with:
           node-version: "25.2.1"
           package-manager-cache: false
-      - name: Prepare the reference bytes and compare the vendored cases
+      - id: compare
+        name: Prepare the reference bytes and compare the vendored cases
         run: bash .github/ci/corpus.sh
       - name: Keep corpus diagnostics
         if: always()

@@ -1484,7 +1484,12 @@ differential suite and [single-module and linked certificate profiles](interop/R
 Rust runs with `RUST_TEST_THREADS=1`. Three runners partition Cargo's current
 list of ignored tests by estimated duration and compare assigned names with
 passing tests. Each artifact contains the complete assignment in `plan.json`.
-New tests enter the partition automatically. Each Lean process uses `-j1`. On GitHub the type and contract harnesses
+New verifier tests enter the partition automatically. Outside the verifier,
+the Rust job lists every ignored case in the workspace. The gate compares that
+list with the names of passing tests reported by the corpus job. A missing,
+duplicate or unexpected case fails the gate even if the totals agree.
+
+Each Lean process uses `-j1`. On GitHub the type and contract harnesses
 and `--check` use up to four workers. For the full audit, the registry groups
 independent Lean modules by import depth. All modules at one depth finish
 before the next depth starts. Each module writes its own output in a fresh

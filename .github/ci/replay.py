@@ -97,6 +97,16 @@ def selection(paths):
     return {"rust": True, "conformance_ts71": True, "reason": f"changed: {selecting[0]}"}
 
 
+def corpus_tests(job):
+    """Require a nonempty, sorted inventory. Never deduplicate missing or repeated work."""
+    names = json.loads(job.get("outputs", {}).get("corpus_tests", "null"))
+    if not isinstance(names, list) or not names or not all(isinstance(n, str) and n for n in names):
+        raise ValueError("missing corpus test names")
+    if names != sorted(set(names)):
+        raise ValueError("unsorted or duplicate corpus test name")
+    return names
+
+
 def verify_gate(needs):
     if set(needs) != {"plan", *JOBS} or needs["plan"].get("result") != "success":
         raise ValueError("planning did not succeed")
@@ -107,6 +117,15 @@ def verify_gate(needs):
         expected = "success" if selected == "true" else "skipped"
         if needs[job].get("result") != expected:
             raise ValueError(f"{job}: expected {expected}, got {needs[job].get('result')}")
+    if needs["rust"]["result"] == "success":
+        # The verifier has its own exhaustive partition and per-shard name checks.
+        ignored = corpus_tests(needs["rust"])
+        passed = corpus_tests(needs["corpus"])
+        if ignored != passed:
+            missing = sorted(set(ignored) - set(passed))
+            extra = sorted(set(passed) - set(ignored))
+            raise ValueError(f"ignored test coverage differs: missing={missing}, extra={extra}")
+        print(f"All {len(passed)} ignored tests outside the verifier passed.")
 
 
 def run(command):
