@@ -727,7 +727,7 @@ fn whole_library_audits_are_complete_and_ordered() {
     assert!(check_audits(&source.repeat(2), &report.repeat(2)).is_err());
 }
 
-pub fn run(full: bool) -> Result<ExitCode> {
+pub fn run(full: bool, jobs: usize) -> Result<ExitCode> {
     let temp = tempfile::tempdir()?;
     let work = temp.path().canonicalize()?;
     let proofs = ROOT.join("proofs");
@@ -880,7 +880,7 @@ pub fn run(full: bool) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let reference = ROOT.join("target/typescript7/bin/tsc");
-    crate::harness::check_all(&work, &proofs, &reference)?;
+    crate::harness::check_all(&work, &proofs, &reference, jobs)?;
     check_project_versions(&work, &proofs, &reference)?;
     check_comparisons(&work, &proofs, &reference)?;
     for (name, matrix) in [

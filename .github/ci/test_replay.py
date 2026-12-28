@@ -36,6 +36,7 @@ class GateTests(unittest.TestCase):
             "rust": {"result": rust},
             "verify": {"result": rust},
             "conformance-ts71": {"result": conformance},
+            "corpus": {"result": conformance},
         }
 
     def test_selected_jobs_must_succeed(self):
@@ -45,16 +46,17 @@ class GateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             replay.verify_gate(self.needs("success", "skipped", "true"))
 
-    def test_selected_verifier_must_run_and_finish(self):
-        for result in ("failure", "cancelled", "skipped"):
+    def test_selected_checks_must_run_and_finish(self):
+        for job in ("verify", "corpus"):
+            for result in ("failure", "cancelled", "skipped"):
+                needs = self.needs("success", "success", "true")
+                needs[job]["result"] = result
+                with self.assertRaises(ValueError):
+                    replay.verify_gate(needs)
             needs = self.needs("success", "success", "true")
-            needs["verify"]["result"] = result
+            del needs[job]
             with self.assertRaises(ValueError):
                 replay.verify_gate(needs)
-        needs = self.needs("success", "success", "true")
-        del needs["verify"]
-        with self.assertRaises(ValueError):
-            replay.verify_gate(needs)
 
     def test_unselected_jobs_must_be_skipped(self):
         replay.verify_gate(self.needs("skipped", "skipped", "false"))

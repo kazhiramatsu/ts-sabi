@@ -7,11 +7,32 @@ mkdir -p "$reports"
 exec > >(tee "$reports/verify.log") 2>&1
 lean -j1 --version
 node --version
+jobs=${VERIFY_JOBS:-1}
+
+external_tests() {
+  # Cargo enumerates the ignored tests in each test binary. Use the full,
+  # sorted inventory on every runner so new tests are included automatically.
+  local shard=$1
+  local -a cargo_test=(cargo test --locked -p tsc-rs-verify -- --ignored --color never)
+  "${cargo_test[@]}" --list --format pretty > "$reports/list.log"
+  sed -n 's/: test$//p' "$reports/list.log" | LC_ALL=C sort > "$reports/inventory.txt"
+  local total
+  total=$(wc -l < "$reports/inventory.txt")
+  ((total >= 81))
+  awk -v shard="$shard" '(NR-1) % 3 == shard-1' "$reports/inventory.txt" > "$reports/assigned.txt"
+  local -a assigned
+  mapfile -t assigned < "$reports/assigned.txt"
+  ((${#assigned[@]} > 0))
+  "${cargo_test[@]}" --test-threads=1 --format pretty --exact "${assigned[@]}" | tee "$reports/tests.log"
+  sed -n 's/^test \(.*\) \.\.\. ok$/\1/p' "$reports/tests.log" | LC_ALL=C sort > "$reports/passed.txt"
+  diff -u "$reports/assigned.txt" "$reports/passed.txt"
+  echo "External tests $shard/3 passed ${#assigned[@]} of $total registered tests." >> "$GITHUB_STEP_SUMMARY"
+}
 
 harness_report() {
-  local lane=$1 file="$reports/$1.json" result=0
-  shift
-  target/release/ts-verify --harness --jobs 1 --json "$@" > "$file" || result=$?
+  local lane=$1 workers=$2 file="$reports/$1.json" result=0
+  shift 2
+  target/release/ts-verify --harness --jobs "$workers" --json "$@" > "$file" || result=$?
   jq -r '
     if .error then .error else
       .cases[] | select(.error != null) | [.case,.error] | @tsv
@@ -19,37 +40,41 @@ harness_report() {
   jq -r '
     select(.cohort) |
     "### \(.cohort.lane) on \(.cohort.platform) \(.cohort.arch)\n",
-    "| Cases | Proved | Refuted | Unknown | Node matches | Known differences | P50 ms | P95 ms | Total seconds |",
-    "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-    "| \(.cases|length) | \(.coverage.proved) | \(.coverage.refuted) | \(.coverage.unknown) | \(.coverage.node_matches) | \(.coverage.node_differences) | \(.performance.elapsed.p50_us / 1000) | \(.performance.elapsed.p95_us / 1000) | \(.performance.elapsed_us / 1000000) |\n"
+    "| Workers | Cases | Proved | Refuted | Unknown | Node matches | Known differences | P50 ms | P95 ms | Total seconds |",
+    "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    "| \(.performance.workers) | \(.cases|length) | \(.coverage.proved) | \(.coverage.refuted) | \(.coverage.unknown) | \(.coverage.node_matches) | \(.coverage.node_differences) | \(.performance.elapsed.p50_us / 1000) | \(.performance.elapsed.p95_us / 1000) | \(.performance.elapsed_us / 1000000) |\n"
   ' "$file" | tee -a "$GITHUB_STEP_SUMMARY"
   if ((result)); then return "$result"; fi
-  jq -e --arg lane "$lane" '
+  jq -e --arg lane "$lane" --argjson workers "$workers" '
     .schema == 1 and .ok and .failures == 0 and (.cases|length) > 0
-    and .cohort.lane == $lane and .cohort.lean_threads == "1" and .performance.workers == 1
-    and .coverage.unknown == 0 and .coverage.claims == .coverage.expected_claims
+    and .cohort.lane == $lane and .cohort.lean_threads == "1" and .performance.workers == $workers
+    and .coverage.unknown == 0 and .coverage.unaccounted == 0
+    and .coverage.claims == .coverage.expected_claims
     and (if $lane == "Verify" then .coverage.proved > 0 and .coverage.refuted > 0
          elif $lane == "Node" then .cohort.node == "v25.2.1" and .coverage.node_matches > 0
          else true end)' "$file"
 }
 
 case "$1" in
-  external)
-    # The normal workspace job already checks the non-ignored targets.
-    cargo test --locked -p tsc-rs-verify -- --ignored --test-threads=1 | tee "$reports/tests.log"
-    grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$reports/tests.log"
+  external-[123])
+    external_tests "${1#external-}"
     ;;
   check)
     # Includes the whole-library audit, numeric predictions and compiler matrices.
-    target/release/ts-verify --check
+    target/release/ts-verify --check --jobs "$jobs"
     ;;
   harness)
-    harness_report Syntax --syntax
-    harness_report Types --types
-    harness_report Verify
+    harness_report Syntax 1 --syntax
+    harness_report Types "$jobs" --types
+    harness_report Verify "$jobs"
+    # All stages must cover the same inputs in order, regardless of completion order.
+    jq -se '
+      map([.cases[] | [.case,.input_hash,.iteration]]) |
+      .[0] == .[1] and .[0] == .[2] and (.[0] | length) >= 743
+    ' "$reports"/{Syntax,Types,Verify}.json
     ;;
   node)
-    harness_report Node --node
+    harness_report Node 1 --node
     ;;
   interop)
     mv target/ci-js-proof "$RUNNER_TEMP/javascript-lean"

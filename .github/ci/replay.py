@@ -7,7 +7,8 @@ usage: replay.py plan | rust | conformance-ts71 | gate ci
 push) and selects the jobs. A change under docs/ or to the root README.md,
 CONTRIBUTING.md or LICENSE selects nothing; any other change, and an unknown
 change range, selects `rust` (formatting, Clippy and the Rust test
-targets), `verify` (the Lean proof workflow) and `conformance-ts71` (the TypeScript 7.1 conformance comparison:
+targets), `verify` (the Lean proof workflow), `corpus` (the API encoder
+and emitter flags) and `conformance-ts71` (the TypeScript 7.1 conformance comparison:
 the error, emit, type, symbol, source-map and trace baselines on one
 checker, then the suites outside the compiler runner (transpile,
 command-line and tsconfig parsing), each checked against its ratchet in
@@ -28,7 +29,12 @@ ROOT = Path(__file__).resolve().parents[2]
 DOCUMENTATION = ("README.md", "CONTRIBUTING.md", "LICENSE")
 CONFORMANCE_TS71_WORKERS = "4"
 # The Lean verifier depends on the compiler and follows the Rust selector.
-JOBS = {"rust": "has_rust", "verify": "has_rust", "conformance-ts71": "has_conformance_ts71"}
+JOBS = {
+    "rust": "has_rust",
+    "verify": "has_rust",
+    "conformance-ts71": "has_conformance_ts71",
+    "corpus": "has_conformance_ts71",
+}
 # The Rust checks the hosted job runs: formatting, the generated node
 # records and walks, Clippy over every target, every workspace test target,
 # the generated diagnostic catalog and the API encoder's generated tables.

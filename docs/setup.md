@@ -43,10 +43,11 @@ Rust tests and the [Lean verifier checks](../proofs/README.md#regression-checks)
 | --- | --- |
 | **TypeScript 7.1 conformance** (`conformance (TypeScript 7.1)`) | Runs the `compiler` and `conformance` test cases vendored from TypeScript 7.1 through the native test runner's configuration expansion, on one checker, and compares the diagnostics (`.errors.txt`), the emitted JavaScript, declaration files and source maps (`.js`, `.js.map`) the type and symbol baselines (`.types`, `.symbols`: the type and the symbol at every expression and declaration name, as tsgo's test runner writes them) the source map records (`.sourcemap.txt`: every emitted line with its spans against the source text, as tsgo's recorder writes them) and the module resolution traces (`.trace.json`: the `--traceResolution` lines, sanitized as tsgo's harness does) with the vendored reference baselines byte for byte (`scripts/conformance_ts71.py --check`). The ratchet `ratchets/ts71/` records the error tier, the emit tier and the type, symbol, source map record and trace tiers each configuration has reached and rejects regressions. A sharded control (`--checkers 4`) is compared with the one-checker report by `scripts/conformance_ts71_compare.py`; the design packet records the configurations where they differ. The configurations the native runner itself skips (`target: es5`, the `umd` and `system` module kinds, the `node10` and `classic` resolutions, `baseUrl`, `esModuleInterop: false`, `alwaysStrict: false`) or never produces baselines for (`amd`, `outFile`, its skip list) are not compared. The same job then runs the `transpile` test cases through single-file transpilation (`transpileModule` and `transpileDeclaration`) as the native transpile runner does, the command-line and tsconfig parsing tests (the arguments and configuration files the native Go tests keep in their tables), the `tsc` and `tsc -b` tests (each scenario's command lines run over an in-memory system with its edits in between, as the native harness's test system does, recorded from the Go tests by `scripts/tsctests_scenarios.py`), the `tsc --watch` and `tsc -b --watch` tests (their edits as watch cycles) and the API encoder's dumps of two parsed sources, and compares each of their baselines (`transpile`, `tsoptions/commandLineParsing`, `config/tsconfigParsing`, `tsc`, `tsbuild`, `tscWatch`, `tsbuildWatch`, `api`) byte for byte (`scripts/suites_ts71.py --check`, ratchet `ratchets/ts71/suites-<profile>.tsv`). |
 | **Rust checks** (`rust`) | Checks formatting, runs Clippy over every target of the workspace, executes every workspace test target (`cargo test --workspace`) and verifies that the generated node records and walks, the generated diagnostic catalog and the API encoder's tables are current (`python3 .github/ci/replay.py rust`). |
+| **API encoder and emitter flags** (`corpus`) | Regenerates API fixtures with the pinned tsgo encoder and checks the saved bytes. It reports differences over both case suites, samples the string tables, and checks every parsed node and array in each UTF-8 input against the reference flag classifier. The `corpus-*` artifact includes the API report and logs. |
 | **Verifier** (`verifier`) | Builds both compilers, runs the tests requiring external tools, checks the Lean library and contracts, compares Node observations, and replays JavaScript and typed certificates. |
 
-The `gates` check requires all three groups to succeed. Changes confined to
-`docs/`, the root `README.md`, `CONTRIBUTING.md` or `LICENSE` skip all three.
+The `gates` check requires all four groups to succeed. Changes confined to
+`docs/`, the root `README.md`, `CONTRIBUTING.md` or `LICENSE` skip all four.
 
 These results demonstrate the behavior covered by those tests. Some cases
 have recorded differences from the reference; a passing run does not imply
@@ -123,7 +124,9 @@ the requests of a new case.
 to `main` and `feat/lean-verifier`. The `plan` job selects jobs from the
 changed paths. `gates` requires every selected job to succeed. The reusable
 [proof workflow](../.github/workflows/verify.yml) runs independent suites on
-separate runners. Each uses one Rust test thread and one Lean thread. See
+separate runners. Each Rust test binary and each Lean process uses a single
+thread. The hosted fixture checks run four files at a time in private
+directories. See
 [Actions](https://github.com/kazhiramatsu/tsc-rs/actions/workflows/ci.yml) for logs and reports.
 
 ## Optimized build (PGO)

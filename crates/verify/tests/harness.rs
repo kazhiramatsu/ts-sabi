@@ -37,6 +37,21 @@ fn bad_requests_and_bad_baselines_report_machine_readable_errors() {
 }
 
 #[test]
+fn check_rejects_invalid_worker_counts_before_starting_lean() {
+    for count in ["0", "65", "-1", "many"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ts-verify"))
+            .args(["--check", "--jobs", count])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+        assert!(String::from_utf8(out.stderr)
+            .unwrap()
+            .contains("Not verified"));
+    }
+}
+
+#[test]
 fn repeated_parse_does_not_claim_proofs() {
     let r = report(&["--syntax", "--case", "valid", "--repeat", "2"], 0);
     assert_eq!(r["coverage"]["cases"]["parsed"], 1);

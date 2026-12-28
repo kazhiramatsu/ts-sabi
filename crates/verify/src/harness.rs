@@ -777,7 +777,7 @@ struct Options {
     baseline: Option<PathBuf>,
 }
 
-fn worker_count(count: &std::ffi::OsStr) -> Result<usize> {
+pub(crate) fn worker_count(count: &std::ffi::OsStr) -> Result<usize> {
     let n = count
         .to_str()
         .ok_or("invalid worker count")?
@@ -1042,9 +1042,24 @@ fn parallel<'a>(
     Ok(rows)
 }
 
+// Keep the default serial path for development. Fresh modules and batched
+// modules use the same isolation and ordering rules when jobs are requested.
+fn measure_cases<'a>(
+    run: &Run<'_>,
+    cases: &'a [Case],
+    repeat: usize,
+    jobs: usize,
+) -> Result<Vec<Sample<'a>>> {
+    if jobs == 1 {
+        Ok(measure(run, cases, repeat))
+    } else {
+        parallel(run, cases, repeat, jobs)
+    }
+}
+
 // --check also runs the compiler matrices, equivalence and refinement pairs.
 // Its program expectations use exactly the same witnesses and counts.
-pub(crate) fn check_all(work: &Path, proofs: &Path, reference: &Path) -> Result<()> {
+pub(crate) fn check_all(work: &Path, proofs: &Path, reference: &Path, jobs: usize) -> Result<()> {
     let run = Run {
         work,
         proofs,
@@ -1054,7 +1069,7 @@ pub(crate) fn check_all(work: &Path, proofs: &Path, reference: &Path) -> Result<
         model: crate::proof::Model::FreshModules,
     };
     let cases = registry(run.stage);
-    let rows = measure(&run, &cases, 1);
+    let rows = measure_cases(&run, &cases, 1, jobs)?;
     let mut totals = report::Totals::default();
     for s in &rows {
         if matches!(s.case.suite, Suite::Contract(..)) {
@@ -1146,11 +1161,7 @@ fn collect(opts: &Options) -> Result<serde_json::Value> {
         None
     };
     let start = Instant::now();
-    let rows = if opts.jobs == 1 {
-        measure(&run, &cases, opts.repeat)
-    } else {
-        parallel(&run, &cases, opts.repeat, opts.jobs)?
-    };
+    let rows = measure_cases(&run, &cases, opts.repeat, opts.jobs)?;
     report::build(opts, &rows, cold, micros(start), baseline.as_ref())
 }
 

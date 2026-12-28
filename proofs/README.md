@@ -1478,10 +1478,17 @@ graph and assumes calls start after the module finishes loading.
 ## Regression checks
 
 [GitHub Actions](../.github/workflows/verify.yml) builds the two compilers and
-`ts-verify` once per run. Five jobs cover the external-tool Rust tests, the
+`ts-verify` once per run. Five suites cover the external-tool Rust tests, the
 full `--check` audit, the syntax, type and contract harness, the Node.js
 differential suite and [both certificate profiles](interop/README.md).
-Each runner uses one Rust test thread, one harness worker and `lean -j1`.
+Rust runs with `RUST_TEST_THREADS=1`. Three runners split the sorted list of
+ignored tests and compare the exact names assigned to each with its passing
+tests. Each Lean process uses `-j1`. On GitHub the type and contract harnesses
+and the fixture portion of `--check` use four workers. Each has a private
+directory and shares only immutable libraries compiled for that invocation.
+The harness checks case identity, input hashes and ordering across all three
+stages. Local `--check` uses one worker by default and accepts `--jobs N`
+for 1–64 workers.
 The job summary shows counts and latency. Download `verify-harness-*` and
 `verify-node-*` for individual cases, known engine differences and timings.
 A failed or skipped required job blocks the gate.

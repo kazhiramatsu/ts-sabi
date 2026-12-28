@@ -48,14 +48,14 @@ jobs:
           overwrite: true
 
   checks:
-    name: Check ${{ matrix.suite }}
+    name: Run ${{ matrix.suite }}
     needs: compilers
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        suite: [external, check, harness, node, interop]
+        suite: [external-1, external-2, external-3, check, harness, node, interop]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -91,10 +91,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: kazhiramatsu/javascript-lean
-          ref: 59efd73dadfd22c709ee4b68a98a34cdadc03fb4
+          ref: 99100fe61763f28518f6ec10d7dbec696ef71ce0
           path: target/ci-js-proof
           persist-credentials: false
-      - name: Run the suite with one Lean thread
+      - name: Run the suite with one thread per Lean process
+        env:
+          VERIFY_JOBS: "4"
         run: bash .github/ci/verify.sh "${{ matrix.suite }}"
       - name: Retain diagnostics and measurements
         if: always()
