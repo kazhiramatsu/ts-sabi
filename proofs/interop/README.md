@@ -3,8 +3,8 @@
 [日本語](#日本語)
 
 This optional check uses the independent [javascript-lean](https://github.com/kazhiramatsu/javascript-lean) M1 checker. It runs on one
-`.mts` module and an independent `js-lean.contract/1` file. The Rust verifier and its
-ordinary CI jobs have no dependency on a sibling checkout.
+`.mts` module and an independent `js-lean.contract/1` file. The [interop job](../../.github/workflows/verify.yml) checks out a pinned
+revision in GitHub Actions. The standalone Rust verifier needs no sibling checkout.
 
 From the repository root, build the compiler and set up the
 [TypeScript 7 reference binary](../../docs/setup.md). Use Node.js 25, a trusted M1

@@ -14,14 +14,14 @@ class SelectionTests(unittest.TestCase):
         plan = replay.selection(["docs/design/README.md", "README.md", "CONTRIBUTING.md", "LICENSE"])
         self.assertEqual((plan["rust"], plan["conformance_ts71"]), (False, False))
 
-    def test_any_other_change_selects_both_jobs(self):
+    def test_any_other_change_selects_both_groups(self):
         for path in ("crates/checker/src/engine.rs", "CLAUDE.md", ".github/workflows/ci.yml",
                      "scripts/conformance_ts71.py", "vendor/typescript-native/x/manifest.json",
                      "ratchets/ts71/7.1.0-dev-aa814927.tsv", "docs-not-a-directory.md"):
             plan = replay.selection(["docs/design/README.md", path])
             self.assertEqual((plan["rust"], plan["conformance_ts71"]), (True, True), path)
 
-    def test_an_unknown_change_range_selects_both_jobs(self):
+    def test_an_unknown_change_range_selects_both_groups(self):
         plan = replay.selection(None)
         self.assertEqual((plan["rust"], plan["conformance_ts71"]), (True, True))
         self.assertEqual(replay.changed_paths("workflow_dispatch", {}), None)
@@ -34,6 +34,7 @@ class GateTests(unittest.TestCase):
             "plan": {"result": "success",
                      "outputs": {"has_rust": selected, "has_conformance_ts71": selected}},
             "rust": {"result": rust},
+            "verify": {"result": rust},
             "conformance-ts71": {"result": conformance},
         }
 
@@ -43,6 +44,17 @@ class GateTests(unittest.TestCase):
             replay.verify_gate(self.needs("failure", "success", "true"))
         with self.assertRaises(ValueError):
             replay.verify_gate(self.needs("success", "skipped", "true"))
+
+    def test_selected_verifier_must_run_and_finish(self):
+        for result in ("failure", "cancelled", "skipped"):
+            needs = self.needs("success", "success", "true")
+            needs["verify"]["result"] = result
+            with self.assertRaises(ValueError):
+                replay.verify_gate(needs)
+        needs = self.needs("success", "success", "true")
+        del needs["verify"]
+        with self.assertRaises(ValueError):
+            replay.verify_gate(needs)
 
     def test_unselected_jobs_must_be_skipped(self):
         replay.verify_gate(self.needs("skipped", "skipped", "false"))

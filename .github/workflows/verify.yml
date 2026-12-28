@@ -1,0 +1,106 @@
+name: TypeScript proofs
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: "2"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  RUST_TEST_THREADS: "1"
+  LEAN_NUM_THREADS: "1"
+
+jobs:
+  compilers:
+    name: Build ${{ matrix.tools }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        tools: [rust, typescript7]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build the compiler and verifier from this checkout
+        if: matrix.tools == 'rust'
+        run: |
+          cargo build --locked --release -p tsc-rs-cli -p tsc-rs-verify
+          tar -cf rust.tar target/release/{tsc-rs,ts-verify}
+      - name: Build the pinned reference with embedded libraries
+        if: matrix.tools == 'typescript7'
+        run: |
+          python3 scripts/typescript7.py setup
+          python3 scripts/typescript7.py build
+          tar -cf typescript7.tar target/typescript7/bin/tsc
+      - name: Publish this run's binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: verify-bin-${{ matrix.tools }}
+          path: ${{ matrix.tools }}.tar
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  checks:
+    name: Check ${{ matrix.suite }}
+    needs: compilers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [external, check, harness, node, interop]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: verify-bin-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/tools
+      - name: Unpack the two compilers and ts-verify
+        run: |
+          tar -xf "$RUNNER_TEMP/tools/rust.tar"
+          tar -xf "$RUNNER_TEMP/tools/typescript7.tar"
+          target/release/tsc-rs --version
+          target/typescript7/bin/tsc --version
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "25.2.1"
+          package-manager-cache: false
+      - name: Install the pinned Lean toolchain
+        run: |
+          test "$(cat proofs/lean-toolchain)" = "leanprover/lean4:v4.37.1"
+          cd "$RUNNER_TEMP"
+          archive=lean-4.37.1-linux.tar.zst
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://github.com/leanprover/lean4/releases/download/v4.37.1/$archive" -o "$archive"
+          echo "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  $archive" | sha256sum --check -
+          tar --zstd -xf "$archive"
+          rm "$archive"
+          echo "$RUNNER_TEMP/lean-4.37.1-linux/bin" >> "$GITHUB_PATH"
+      - name: Check out the JavaScript certificate checker
+        if: matrix.suite == 'interop'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: kazhiramatsu/javascript-lean
+          ref: 59efd73dadfd22c709ee4b68a98a34cdadc03fb4
+          path: target/ci-js-proof
+          persist-credentials: false
+      - name: Run the suite with one Lean thread
+        run: bash .github/ci/verify.sh "${{ matrix.suite }}"
+      - name: Retain diagnostics and measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: verify-${{ matrix.suite }}-${{ github.run_attempt }}
+          path: target/verify-reports
+          retention-days: 14
+          if-no-files-found: warn

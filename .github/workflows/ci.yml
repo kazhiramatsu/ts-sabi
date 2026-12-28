@@ -4,7 +4,7 @@ on:
   pull_request:
   merge_group:
   push:
-    branches: [main]
+    branches: [main, feat/lean-verifier]
   workflow_dispatch:
 
 permissions:
@@ -40,6 +40,7 @@ jobs:
       CARGO_BUILD_JOBS: "2"
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
       RUSTC_WRAPPER: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -65,9 +66,15 @@ jobs:
       - name: Compare lane A and the other suites with the vendored TypeScript 7.1 baselines
         run: python3 .github/ci/replay.py conformance-ts71
 
+  verify:
+    name: verifier
+    needs: plan
+    if: needs.plan.outputs.has_rust == 'true'
+    uses: ./.github/workflows/verify.yml
+
   gates:
     name: gates
-    needs: [plan, rust, conformance-ts71]
+    needs: [plan, rust, conformance-ts71, verify]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
