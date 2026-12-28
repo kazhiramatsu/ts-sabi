@@ -583,19 +583,104 @@ pub(crate) fn compile_differential<'a>(
     proof::library::differential(work, &selected, &scripts)
 }
 
+// Names come from the audited, topologically sorted registry. A layer
+// writes distinct .oleans and can only read outputs of earlier layers.
+// Validate the entire graph before starting the first child.
+fn build_layers<'a>(
+    models: impl IntoIterator<Item = &'a str>,
+    read: impl Fn(&str) -> Result<String>,
+) -> Result<Vec<Vec<&'a str>>> {
+    let mut levels = std::collections::BTreeMap::<&str, usize>::new();
+    let mut layers: Vec<Vec<&str>> = Vec::new();
+    for name in models {
+        let source = read(name)?;
+        let mut level = 0;
+        for import in proof::library::dependencies(&source) {
+            if import == "Lean" || import.starts_with("Lean.") {
+                continue;
+            }
+            let previous = levels
+                .get(import)
+                .ok_or_else(|| format!("missing or out-of-order Lean import {import} in {name}"))?;
+            level = level.max(previous + 1);
+        }
+        if levels.insert(name, level).is_some() {
+            return Err(format!("duplicate Lean module {name}").into());
+        }
+        if level == layers.len() {
+            layers.push(Vec::new());
+        }
+        layers[level].push(name);
+    }
+    Ok(layers)
+}
+
 fn compile(
     work: &Path,
     proofs: &Path,
     models: impl IntoIterator<Item = &'static str>,
+    jobs: usize,
 ) -> Result<()> {
-    for name in models {
+    let build = |name: &str| -> Result<()> {
         let dest = work.join(format!("{name}.olean"));
         lean(
             work,
             &proofs.join(format!("{name}.lean")),
             &["-o", dest.to_str().ok_or("invalid temp path")?],
         )?;
+        Ok(())
+    };
+    if jobs == 0 {
+        return Err("expected at least one Lean worker".into());
     }
+    if jobs == 1 {
+        return models.into_iter().try_for_each(build);
+    }
+    let start = std::time::Instant::now();
+    let layers = build_layers(models, |name| {
+        Ok(fs::read_to_string(proofs.join(format!("{name}.lean")))?)
+    })?;
+    let workers = vec![work.to_owned(); jobs];
+    let mut count = 0;
+    for layer in &layers {
+        // Join the entire layer and report errors in registry order.
+        // Check.lean and the fixtures never see a partially built layer.
+        let active = &workers[..jobs.min(layer.len())];
+        for result in crate::harness::ordered(active, layer, |_, name| {
+            build(name).map_err(|err| err.to_string())
+        })? {
+            result?;
+            count += 1;
+        }
+    }
+    println!(
+        "Lean library: {count} modules in {} layers, up to {jobs} workers, {:.2}s",
+        layers.len(),
+        start.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
+#[test]
+fn lean_build_layers_preserve_import_order_and_unique_outputs() -> Result<()> {
+    let read = |name: &str| -> Result<String> {
+        Ok(match name {
+            "A" => "import Std\nimport Lean\nimport Lean.Data.Json\n",
+            "B" | "C" => "import A\n",
+            "D" => "import A\nimport C\nimport B\n",
+            "E" => "import Std\n",
+            _ => "import Missing\n",
+        }
+        .to_owned())
+    };
+    assert_eq!(
+        build_layers(["A", "B", "C", "D", "E"], read)?,
+        [vec!["A", "E"], vec!["B", "C"], vec!["D"]]
+    );
+    assert!(build_layers(["B", "A"], read).is_err());
+    assert!(build_layers(["A", "A"], read).is_err());
+    assert!(build_layers(["A", "X"], read).is_err());
+    assert!(build_layers(["A"], |_| Ok("import A\n".into())).is_err());
     Ok(())
 }
 
@@ -637,6 +722,16 @@ fn collect_theorems(text: &str, names: &mut BTreeSet<String>) {
 
 #[test]
 fn compiled_modules_cover_the_audit_and_are_topologically_ordered() -> Result<()> {
+    let layers = build_layers(modules(), |name| {
+        Ok(fs::read_to_string(
+            ROOT.join(format!("proofs/{name}.lean")),
+        )?)
+    })?;
+    assert_eq!(
+        layers.iter().map(Vec::len).sum::<usize>(),
+        modules().count()
+    );
+    assert!(layers.iter().any(|layer| layer.len() > 1));
     let mut built = BTreeSet::from(["Lean", "Std"]);
     let mut theorems = BTreeSet::new();
     for name in modules().chain(["Check"]) {
@@ -731,7 +826,7 @@ pub fn run(full: bool, jobs: usize) -> Result<ExitCode> {
     let temp = tempfile::tempdir()?;
     let work = temp.path().canonicalize()?;
     let proofs = ROOT.join("proofs");
-    compile(&work, &proofs, modules())?;
+    compile(&work, &proofs, modules(), jobs)?;
     let check = proofs.join("Check.lean");
     let inventory = fs::read_to_string(&check)?;
     let output = lean(&work, &check, &["--run"])?;

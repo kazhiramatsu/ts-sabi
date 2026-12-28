@@ -985,7 +985,7 @@ fn worker_dirs(work: &Path, count: usize) -> Result<Vec<PathBuf>> {
 
 // Dynamic scheduling with ordered results. Do not let different completion
 // times change input order or which files contribute to a measurement.
-fn ordered<'a, T: Sync, U: Send>(
+pub(crate) fn ordered<'a, T: Sync, U: Send>(
     workers: &[PathBuf],
     items: &'a [T],
     check: impl Fn(&Path, &'a T) -> U + Sync,

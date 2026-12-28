@@ -39,6 +39,11 @@ JOBS = {
 # records and walks, Clippy over every target, every workspace test target,
 # the generated diagnostic catalog and the API encoder's generated tables.
 RUST_CHECKS = (
+    [sys.executable, ".github/ci/test_pgo.py"],
+    [sys.executable, "scripts/test-benchmark-cli.py"],
+    [sys.executable, "scripts/test_phase_ledger.py"],
+    [sys.executable, "scripts/tsgo_census/test_census.py"],
+    [sys.executable, "scripts/perf/test_perf_tools.py"],
     [sys.executable, "scripts/perf_line_profile/test_accounting.py"],
     ["cargo", "fmt", "--manifest-path", "scripts/perf_line_profile/demangler/Cargo.toml", "--", "--check"],
     ["cargo", "clippy", "--locked", "--manifest-path", "scripts/perf_line_profile/demangler/Cargo.toml",

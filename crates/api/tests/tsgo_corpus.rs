@@ -1,4 +1,4 @@
-//! Compares the encoder with tsgo's over a corpus (run by hand):
+//! The hosted corpus job compares the encoder with tsgo over all case files.
 //!
 //! ```text
 //! scripts/api_encoder_dump.py corpus <dir>
@@ -11,7 +11,8 @@
 //! (with its content hash set, as tsgo's API session sets it). The test
 //! encodes the same file and compares the bytes; for a difference it
 //! reports the first differing section and, in the nodes, the first
-//! differing record of both sides.
+//! differing record of both sides. TSRS_API_DIFFERENCES requests a sorted
+//! path and category list for the CI artifact, including non-UTF-8 inputs.
 
 mod common;
 
@@ -85,11 +86,25 @@ fn tsgo_corpus() {
     }
     for (category, files) in &ordered {
         writeln!(report, "\n== {category} ({})", files.len()).unwrap();
-        for (name, detail) in files.iter().take(3) {
+        for (name, detail) in files.iter() {
             writeln!(report, "  {name}\n    {detail}").unwrap();
         }
     }
     std::fs::write(&report_path, &report).unwrap();
+    if let Some(path) = std::env::var_os("TSRS_API_DIFFERENCES") {
+        let mut issues = BTreeMap::new();
+        for (category, files) in &categories {
+            for (name, _) in files {
+                assert!(issues.insert(name, category).is_none(), "duplicate {name}");
+            }
+        }
+        assert_eq!(same + issues.len(), total);
+        let mut rows = String::new();
+        for (name, category) in issues {
+            writeln!(rows, "{name}\t{category}").unwrap();
+        }
+        std::fs::write(path, rows).unwrap();
+    }
     println!("{}", report.lines().take(40).collect::<Vec<_>>().join("\n"));
 }
 

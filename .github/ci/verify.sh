@@ -38,11 +38,19 @@ harness_report() {
       .cases[] | select(.error != null) | [.case,.error] | @tsv
     end' "$file"
   jq -r '
+    def rounded: (. * 100 | round) / 100;
     select(.cohort) |
     "### \(.cohort.lane) on \(.cohort.platform) \(.cohort.arch)\n",
     "| Workers | Cases | Proved | Refuted | Unknown | Node matches | Known differences | P50 ms | P95 ms | Total seconds |",
     "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-    "| \(.performance.workers) | \(.cases|length) | \(.coverage.proved) | \(.coverage.refuted) | \(.coverage.unknown) | \(.coverage.node_matches) | \(.coverage.node_differences) | \(.performance.elapsed.p50_us / 1000) | \(.performance.elapsed.p95_us / 1000) | \(.performance.elapsed_us / 1000000) |\n"
+    "| \(.performance.workers) | \(.cases|length) | \(.coverage.proved) | \(.coverage.refuted) | \(.coverage.unknown) | \(.coverage.node_matches) | \(.coverage.node_differences) | \(.performance.elapsed.p50_us / 1000) | \(.performance.elapsed.p95_us / 1000) | \(.performance.elapsed_us / 1000000) |\n",
+    "The full batch processed \(.performance.batch_cases_per_minute | rounded) cases/minute.",
+    (if .performance.checked_claims > 0 then
+      "Including \(.performance.cold_build_us / 1000000 | rounded) seconds of build time, the verifier checked \(.performance.cold_checked_claims_per_minute | rounded) claims/minute."
+     else empty end),
+    (if .performance.memory.child_rss_bytes then
+      "Peak RSS of a child process was \(.performance.memory.child_rss_bytes / 1048576 | rounded) MiB."
+     else empty end), ""
   ' "$file" | tee -a "$GITHUB_STEP_SUMMARY"
   if ((result)); then return "$result"; fi
   jq -e --arg lane "$lane" --argjson workers "$workers" '
@@ -53,6 +61,11 @@ harness_report() {
     and (if $lane == "Verify" then .coverage.proved > 0 and .coverage.refuted > 0
          elif $lane == "Node" then .cohort.node == "v25.2.1" and .coverage.node_matches > 0
          else true end)' "$file"
+  # Stable evidence for reviewing a change in scheduling or runner speed.
+  # Keep all inputs, decisions and call counts, omitting only timings.
+  jq -S '{coverage,cases:[.cases[] | del(.elapsed_us,.lean.search_us,.lean.proof_us,
+    .reference_script_parse_us,.reference_typecheck_us,.rust_script_parse_us,
+    .rust_typecheck_us,.verify_us)]}' "$file" > "$reports/$lane.results.json"
 }
 
 case "$1" in

@@ -7,6 +7,7 @@ mkdir -p "$reports"
 export TSRS_API_TSGO="$RUNNER_TEMP/encodings"
 export TSRS_API_CORPUS="$TSRS_API_TSGO/corpus.tsv"
 export TSRS_API_REPORT="$reports/api.txt"
+export TSRS_API_DIFFERENCES="$reports/differences.tsv"
 python3 scripts/typescript7.py setup
 python3 scripts/api_encoder_dump.py fixtures --check
 python3 scripts/api_encoder_dump.py corpus "$TSRS_API_TSGO"
@@ -38,10 +39,13 @@ cargo test --locked -p tsc-rs-api --test tsgo_corpus -- --ignored --nocapture \
 grep -q '^test result: ok\. 2 passed' "$reports/encoder.log"
 read -r label same slash total < "$TSRS_API_REPORT"
 [[ "$label" == identical && "$slash" == / && "$total" == "$(wc -l < "$TSRS_API_CORPUS")" ]]
-((same > 0 && same <= total))
+((total >= 12831 && same >= 12797 && same <= total))
+((same + $(wc -l < "$TSRS_API_DIFFERENCES") == total))
+((total - same <= 34))
 {
   echo "### API encoder"
-  echo "$same of $total case files have identical encodings. The artifact groups the differences."
+  echo "$same of $total case files have identical encodings."
+  echo "See differences.tsv for every affected path and api.txt for record details."
 } >> "$GITHUB_STEP_SUMMARY"
 if grep -Eq '^[[:space:]]*[0-9]+ panic ' "$TSRS_API_REPORT"; then
   echo "The API encoder caught a panic." >&2

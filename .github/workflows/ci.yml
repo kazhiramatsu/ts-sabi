@@ -46,7 +46,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Formatting, Clippy and the Rust test targets
+      - name: Install zsh for syntax checks of the profiling scripts
+        run: |
+          if ! command -v zsh >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends zsh
+          fi
+      - name: Formatting, Clippy, developer tools and the Rust test targets
         run: python3 .github/ci/replay.py rust
 
   conformance-ts71:

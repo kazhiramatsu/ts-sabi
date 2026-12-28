@@ -1484,13 +1484,20 @@ differential suite and [both certificate profiles](interop/README.md).
 Rust runs with `RUST_TEST_THREADS=1`. Three runners split the sorted list of
 ignored tests and compare the exact names assigned to each with its passing
 tests. Each Lean process uses `-j1`. On GitHub the type and contract harnesses
-and the fixture portion of `--check` use four workers. Each has a private
-directory and shares only immutable libraries compiled for that invocation.
+and `--check` use up to four workers. For the full audit, the registry groups
+independent Lean modules by import depth. All modules at one depth finish
+before the next depth starts. Each module writes its own output in a fresh
+build directory. Fixture workers have private directories and share only
+immutable libraries compiled for that invocation.
 The harness checks case identity, input hashes and ordering across all three
 stages. Local `--check` uses one worker by default and accepts `--jobs N`
 for 1–64 workers.
-The job summary shows counts and latency. Download `verify-harness-*` and
-`verify-node-*` for individual cases, known engine differences and timings.
+The job summary reports counts, latency, throughput and peak RSS for a single
+child process. Claim throughput includes the initial build. Download
+`verify-harness-*` and `verify-node-*` for individual cases, known engine
+differences and timings. For a comparison across worker counts, the matching
+`*.results.json` files keep the case order, decisions, input hashes and Lean
+call counts and omit per-case timings.
 A failed or skipped required job blocks the gate.
 
 For individual checks in a development checkout, the corresponding commands are
