@@ -125,6 +125,18 @@ to `main`: the `plan` job selects the jobs from the changed paths, the
 workers, and `gates` requires every selected job to succeed. The workflow's
 runs are listed under the repository's Actions tab.
 
+`.github/workflows/compare.yml` runs on pull requests, and by hand for any
+branch. It builds the compiler of the base and of the change and compares
+them on the eight projects of the [performance page](performance.md#measured-projects),
+fetched at the same revisions: exit codes, diagnostics and emitted files on one
+thread, on four, at the default settings and under the fast preset, and the
+syntax fingerprints of their sources. Work counters are printed without
+failing the run. It also compares the fingerprints of the vendored test cases
+and runs the conformance cases on four checkers, where exactly the known
+configurations may differ from the one-checker run. A change that touches
+neither the compiler nor the comparison skips these jobs. The `compare` job
+requires all the others to succeed. Nothing is timed.
+
 ## Optimized build (PGO)
 
 The binaries the performance comparisons use are built with profile-guided

@@ -21,24 +21,21 @@ short user guide.
 
 - Match `tsgo` by changing the existing code path; do not add parallel
   variants, mode flags or compatibility shims.
-- Pin new behavior with unit tests against `tsgo`'s output, and run the
+- Pin new behavior with unit tests against `tsgo`'s output, and check the
   affected conformance cases
-  (`target/release/conformance-ts71 --case <suite>/<path>.ts --no-report --dump <dir>`).
-- Local checks at a slice's final bytes (owner's decision 2026-11-03): the
-  focused tests of the crates the slice changed (`cargo test -p <crate>`),
-  the release build, the eight-project output identity and one-thread
-  measurements (`target/claude-tools/perf11/diffout.py`, `serial.py`), and
-  for a front-end change the fingerprint oracle
-  (`scripts/syntax_fingerprint.py --compare` against the recorded
-  baseline). The workspace tests, the one-checker conformance run and the
-  suites are the hosted `ci`'s job (same scripts, same ratchets); do not
-  repeat them locally. After a checker change, run locally
-  `scripts/conformance_ts71.py --workers 1 --checkers 4` (the script refuses
-  `--check` together with `--checkers`), then compare its
-  `checkers-4/report.json` with the one-checker report using
-  `scripts/conformance_ts71_compare.py`; the known four differing
-  configurations are recorded in the packet. Change `ratchets/ts71/` only
-  with `--update` at the final bytes.
+  (`target/release/conformance-ts71 --case <suite>/<path>.ts --no-report --dump <dir>`
+  where a local run is allowed; the hosted conformance job otherwise).
+- Checks run on GitHub Actions, not on the owner's machine (owner's decision
+  2026-12-30): push the branch, open the PR and read its runs. `ci` holds the
+  workspace tests, Clippy, the one-checker conformance run and the suites.
+  `compare` builds the PR's base and head and compares them: diagnostics,
+  emitted files and syntax fingerprints on the eight projects (one thread,
+  four, the default settings and the preset), the fingerprints of the vendored
+  cases, and the four-checker conformance control with its known four
+  differing configurations. Both must pass. Time, cycles and peak memory
+  cannot be judged on shared runners: a measurement on the owner's machine
+  needs the owner's word first. Change `ratchets/ts71/` only with `--update`
+  at the final bytes.
 - Keep the machine's load low: one heavy job at a time, `nice -n 20`,
   `cargo -j 2`, one or two workers. Keep wall-time measurements in dedicated
   windows without concurrent builds or tests.
@@ -68,7 +65,7 @@ short user guide.
 
 - Work on a short-lived branch and open a PR whose body records the
   commands, source identity, results and remaining bounded differences.
-- When the hosted `gates` check passes, merge without asking:
+- When the hosted `gates` and `compare` checks pass, merge without asking:
   `gh pr merge --merge --delete-branch` (merge commit only, never squash or
   rebase). Then record the hosted run and the merge in the owning packet on
   `main`.
