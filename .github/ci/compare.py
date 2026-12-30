@@ -73,7 +73,10 @@ PROJECTS = {
                    options={"rootDir": "."}, drop_package_manager=True),
     "effect": Project("Effect-TS/effect", "cbfc7b422046111c439a69ecbce7fc4f4899789d", pnpm("12.5.1"), 620,
                       directory="packages/effect", options=SINGLE, drop_package_manager=True),
-    "typescript": Project("microsoft/TypeScript", "050880ce59e30b356b686bd3144efe24f875ebc8", NPM, 220,
+    # The project's own build writes one of its sources, the diagnostic table.
+    "typescript": Project("microsoft/TypeScript", "050880ce59e30b356b686bd3144efe24f875ebc8",
+                          (*NPM, ("node", "scripts/processDiagnosticMessages.mjs",
+                                  "src/compiler/diagnosticMessages.json")), 249,
                           directory="src/compiler",
                           options={**SINGLE, "emitDeclarationOnly": False, "isolatedDeclarations": False,
                                    "rootDir": "."}),
