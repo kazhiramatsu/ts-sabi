@@ -1341,122 +1341,93 @@ enum ListElementPosition {
     Detached(u32),
 }
 
-/// Structural decisions derived from the final transformed tree, with helper
-/// ownership registered for the duration of a source-file print. Keeping these
-/// in the printer avoids rebuilding parent links on session-owned synthetic
-/// nodes and keeps target-specific spelling out of ECMAScript transformers.
+/// The structural state of one print: helper ownership registered for the
+/// duration of a source-file print, the Block body of the innermost
+/// function-like that prints it, and the nodes asked so far whether a literal
+/// in their subtree is restructured. tsgo's printer decides both where it
+/// prints (`emitSignatureAndBody` calls `emitBlockFunctionBody` directly; a
+/// literal's text follows its own flags), so no walk of the whole tree
+/// precedes a print.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct EmissionPlan {
-    // Membership-only sets over node handles (never iterated): hashed.
-    structured_nodes: rustc_hash::FxHashSet<TransformNode>,
-    function_body_blocks: rustc_hash::FxHashSet<TransformNode>,
     block_helpers: BTreeMap<TransformNode, Vec<EmitHelper>>,
+    /// Set by [`Printer::with_function_body`] while a function-like prints
+    /// its Block body.
+    function_body: Option<TransformNode>,
+    /// The non-token nodes asked by [`Printer::is_structured`] and their
+    /// subtrees' answers.
+    structured_subtrees: std::cell::RefCell<rustc_hash::FxHashMap<TransformNode, bool>>,
 }
 
-/// One immutable source borrow for the complete pre-hook plan snapshot.
-/// Child IDs remain in their parent's source; invalid local IDs fail before
-/// recursion, so every memoized record belongs to this one dense span.
-struct EmissionPlanWalk<'a> {
+/// Whether the printer writes literal token `record` from its value rather
+/// than its source text: an invalid numeric literal, one with separators
+/// below ES2021, and every bigint literal.
+fn literal_is_restructured(record: &tsc_syntax::nodes::Node, target: Option<ScriptTarget>) -> bool {
+    match record.kind {
+        SyntaxKind::NumericLiteral => {
+            let flags = TokenFlags::from_bits(i32::from(record.numeric_literal_flags()));
+            flags.intersects(TokenFlags::IS_INVALID)
+                || flags.contains(TokenFlags::CONTAINS_SEPARATOR)
+                    && target.is_none_or(|target| target < ScriptTarget::ES2021)
+        }
+        SyntaxKind::BigIntLiteral => true,
+        _ => false,
+    }
+}
+
+/// One immutable source borrow for the subtree of one asked node. Child IDs
+/// remain in their parent's source; an invalid local ID fails the question in
+/// depth-first order.
+struct StructuredSubtreeWalk<'a> {
     source: TransformSourceId,
     base: u32,
     arena: &'a tsc_syntax::NodeArena,
     nodes: &'a [tsc_syntax::nodes::Node],
     target: Option<ScriptTarget>,
-    memo: Vec<u8>,
-    plan: EmissionPlan,
+    answers: &'a mut rustc_hash::FxHashMap<TransformNode, bool>,
     children: Vec<NodeId>,
 }
-impl EmissionPlanWalk<'_> {
-    // Ordinary tokens need neither a child walk nor a recursive worker frame.
-    #[inline(always)]
+impl StructuredSubtreeWalk<'_> {
     fn collect(
         &mut self,
         node: NodeId,
         record: &tsc_syntax::nodes::Node,
-        index: usize,
     ) -> Result<bool, PrinterError> {
-        if self.memo[index] != 0 {
-            return Ok(self.memo[index] == 2);
+        if record.kind.value() <= SyntaxKind::LastToken.value() {
+            return Ok(literal_is_restructured(record, self.target));
         }
-        if record.kind.value() <= SyntaxKind::LastToken.value()
-            && record.kind != SyntaxKind::NumericLiteral
-            && record.kind != SyntaxKind::BigIntLiteral
-        {
-            self.memo[index] = 1;
-            return Ok(false);
+        let handle = TransformNode::new(self.source, node);
+        if let Some(&answer) = self.answers.get(&handle) {
+            return Ok(answer);
         }
-        self.collect_worker(node, record, index)
-    }
-    #[inline(never)]
-    fn collect_worker(
-        &mut self,
-        node: NodeId,
-        record: &tsc_syntax::nodes::Node,
-        index: usize,
-    ) -> Result<bool, PrinterError> {
-        let function_body = match record.kind {
-            SyntaxKind::FunctionDeclaration
-            | SyntaxKind::FunctionExpression
-            | SyntaxKind::ArrowFunction
-            | SyntaxKind::MethodDeclaration
-            | SyntaxKind::GetAccessor
-            | SyntaxKind::SetAccessor
-            | SyntaxKind::Constructor
-            | SyntaxKind::ClassStaticBlockDeclaration => record.body_field(),
-            _ => None,
-        };
-        if let Some(body) = function_body.filter(|body| {
-            self.nodes
-                .get(body.index().wrapping_sub(self.base) as usize)
-                .is_some_and(|body| body.kind == SyntaxKind::Block)
-        }) {
-            self.plan
-                .function_body_blocks
-                .insert(TransformNode::new(self.source, body));
-        }
-        let mut structured = match record.kind {
-            SyntaxKind::NumericLiteral => {
-                let flags = TokenFlags::from_bits(i32::from(record.numeric_literal_flags()));
-                flags.intersects(TokenFlags::IS_INVALID)
-                    || flags.contains(TokenFlags::CONTAINS_SEPARATOR)
-                        && self
-                            .target
-                            .is_none_or(|target| target < ScriptTarget::ES2021)
-            }
-            SyntaxKind::BigIntLiteral => true,
-            _ => false,
-        };
         let start = self.children.len();
         for_each_child(self.arena, record, |child| {
             self.children.push(child);
             false
         });
         let end = self.children.len();
-        let mut result = Ok(());
+        let mut structured = false;
+        let mut failure = None;
         let nodes = self.nodes;
         for position in start..end {
             let child = self.children[position];
-            let index = child.index().wrapping_sub(self.base) as usize;
-            let Some(record) = nodes.get(index) else {
-                result = Err(PrinterError::UnknownStatement(child.index()));
+            let Some(record) = nodes.get(child.index().wrapping_sub(self.base) as usize) else {
+                failure = Some(PrinterError::UnknownStatement(child.index()));
                 break;
             };
-            match self.collect(child, record, index) {
+            match self.collect(child, record) {
                 Ok(value) => structured |= value,
                 Err(error) => {
-                    result = Err(error);
+                    failure = Some(error);
                     break;
                 }
             }
         }
         self.children.truncate(start);
-        result?;
-        if structured {
-            self.plan
-                .structured_nodes
-                .insert(TransformNode::new(self.source, node));
+        if let Some(error) = failure {
+            return Err(error);
         }
-        self.memo[index] = if structured { 2 } else { 1 };
+        self.answers.insert(handle, structured);
         Ok(structured)
     }
 }
@@ -1616,6 +1587,8 @@ impl Printer {
     /// A print entry begins: the failure record of the previous print has
     /// already been promoted, so the new print observes its own failure only.
     fn start_print(&mut self, transformation: &TransformationResult<'_>) {
+        // A new source can reuse the address of text from a previous print.
+        self.token_start_memo.set((0, u32::MAX, 0));
         self.inert_print_hooks = transformation.has_inert_print_hooks();
         self.failure_comment_scope = None;
         self.generated_names_this_print = GeneratedNamesThisPrint::default();
@@ -1921,32 +1894,76 @@ impl Printer {
         Ok(())
     }
 
-    fn prepare_emission_plan(
-        &mut self,
+    /// A print starts with no registered helpers, no function body and no
+    /// subtree answers.
+    fn start_emission_plan(&mut self) {
+        self.emission_plan = EmissionPlan::default();
+    }
+
+    /// Whether the printer restructures `node` rather than copying its source
+    /// text: a restructured literal ([`literal_is_restructured`]) or a node
+    /// with one in its subtree. A token answers from its own record; a larger
+    /// node walks its subtree once a print.
+    fn is_structured(
+        &self,
         transformation: &TransformationResult<'_>,
-        root: TransformNode,
-    ) -> Result<(), PrinterError> {
-        let syntax = transformation.arena().source(root.source())?.syntax();
-        let record = transformation.arena().node(root)?;
-        let nodes = syntax.arena.nodes();
-        let base = syntax.arena.node_base();
-        let mut walk = EmissionPlanWalk {
-            source: root.source(),
-            base,
+        node: TransformNode,
+    ) -> Result<bool, PrinterError> {
+        let record = transformation.arena().node(node)?;
+        if record.kind.value() <= SyntaxKind::LastToken.value() {
+            return Ok(literal_is_restructured(record, self.options.target));
+        }
+        self.subtree_is_structured(transformation, node, record)
+    }
+
+    #[inline(never)]
+    fn subtree_is_structured(
+        &self,
+        transformation: &TransformationResult<'_>,
+        node: TransformNode,
+        record: &tsc_syntax::nodes::Node,
+    ) -> Result<bool, PrinterError> {
+        let mut answers = self.emission_plan.structured_subtrees.borrow_mut();
+        if let Some(&answer) = answers.get(&node) {
+            return Ok(answer);
+        }
+        let syntax = transformation.arena().source(node.source())?.syntax();
+        StructuredSubtreeWalk {
+            source: node.source(),
+            base: syntax.arena.node_base(),
             arena: &syntax.arena,
-            nodes,
+            nodes: syntax.arena.nodes(),
             target: self.options.target,
-            memo: vec![0; nodes.len()],
-            plan: EmissionPlan::default(),
+            answers: &mut answers,
             children: Vec::new(),
-        };
-        walk.collect(
-            root.node(),
-            record,
-            root.node().index().wrapping_sub(base) as usize,
-        )?;
-        self.emission_plan = walk.plan;
-        Ok(())
+        }
+        .collect(node.node(), record)
+    }
+
+    /// `body` of a function-like in `source` when it is a Block: the node
+    /// that prints as the function's body.
+    fn function_body_block(
+        transformation: &TransformationResult<'_>,
+        source: TransformSourceId,
+        body: NodeId,
+    ) -> Option<TransformNode> {
+        let body = transformation.arena().node_ref(source, body)?;
+        (transformation.arena().node(body).ok()?.kind == SyntaxKind::Block).then_some(body)
+    }
+
+    /// tsgo's `emitSignatureAndBody` -> `emitFunctionBody`: `emit` prints a
+    /// function-like's body, and a Block `body` prints as a function body
+    /// ([`Printer::is_function_body_block`]) until a nested function-like
+    /// takes its own.
+    fn with_function_body<T>(
+        &mut self,
+        body: Option<TransformNode>,
+        emit: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let saved = std::mem::replace(&mut self.emission_plan.function_body, body);
+        let result = emit(self);
+        self.emission_plan.function_body = saved;
+        result
     }
 
     /// Print one source file, bundle, standalone node or declaration root
@@ -2055,7 +2072,7 @@ impl Printer {
             None,
             self.carried_generated_names.as_ref(),
         )?;
-        self.prepare_emission_plan(transformation, node)?;
+        self.start_emission_plan();
         self.start_print(transformation);
         // printNode prints into the printer-owned writer. The single-line
         // writer models a caller-owned writer whose owner clears it (the
@@ -2152,7 +2169,7 @@ impl Printer {
         recording: Option<crate::source_map::SourceMapRecordingInputs>,
     ) -> Result<PrintedText, PrinterError> {
         let PreparedSourceFilePrint { source_id, root } = prepared;
-        self.prepare_emission_plan(transformation, root)?;
+        self.start_emission_plan();
         // updateSourceFile marks a forced JSON declaration root as a
         // declaration file. Its synthesized statements use normal declaration
         // printing; only the original JSON value uses the JSON text worker.
@@ -2191,13 +2208,13 @@ impl Printer {
             )
         };
 
-        if transformation
-            .arena()
-            .metadata(root)
-            .and_then(crate::EmitMetadata::original)
-            .is_some()
-            || self.emission_plan.structured_nodes.contains(&root)
-            || self.options.source_file_text_mode == SourceFileTextMode::Canonical
+        if self.options.source_file_text_mode == SourceFileTextMode::Canonical
+            || transformation
+                .arena()
+                .metadata(root)
+                .and_then(crate::EmitMetadata::original)
+                .is_some()
+            || self.is_structured(transformation, root)?
         {
             return self.print_transformed_source_file(
                 transformation,
@@ -3430,20 +3447,21 @@ impl Printer {
     ) -> Result<(), PrinterError> {
         // Retain this validated record across the scope bracket and kind dispatch.
 
+        // A parsed identifier prints its source text (no identifier is
+        // restructured: `literal_is_restructured`).
         if matches!(
             record.kind,
             SyntaxKind::Identifier | SyntaxKind::PrivateIdentifier
         ) && !NodeFlags::from_bits(record.flags).contains(NodeFlags::SYNTHESIZED)
             && record.parent.is_some()
-            && !self.emission_plan.structured_nodes.contains(&node)
             && transformation
                 .arena()
                 .metadata(node)
                 .and_then(crate::EmitMetadata::original)
                 .is_none()
         {
-            let text = self.original_text_without_leading_trivia(transformation, node)?;
-            self.write_identifier_text(writer, &text);
+            let text = self.original_identifier_text(transformation, node)?;
+            self.write_identifier_text(writer, text);
             return Ok(());
         }
 
@@ -5348,15 +5366,13 @@ impl Printer {
                 )? {
                     match classification {
                         Some(classification) => {
-                            let text = self
-                                .original_text_without_leading_trivia(transformation, spelling)?;
-                            writer.write_symbol_classified(&text, classification);
+                            let text = self.original_identifier_text(transformation, spelling)?;
+                            writer.write_symbol_classified(text, classification);
                             Ok(())
                         }
                         None => {
-                            let text = self
-                                .original_text_without_leading_trivia(transformation, spelling)?;
-                            self.write_identifier_text(writer, &text);
+                            let text = self.original_identifier_text(transformation, spelling)?;
+                            self.write_identifier_text(writer, text);
                             Ok(())
                         }
                     }
@@ -5396,9 +5412,8 @@ impl Printer {
                     node,
                     data.text(),
                 )? {
-                    let text =
-                        self.original_text_without_leading_trivia(transformation, spelling)?;
-                    self.write_identifier_text(writer, &text);
+                    let text = self.original_identifier_text(transformation, spelling)?;
+                    self.write_identifier_text(writer, text);
                 } else {
                     self.write_identifier_text(writer, data.text());
                 }
@@ -8730,7 +8745,7 @@ impl Printer {
         }
         if let Some(body) = data.body {
             writer.write_ascii_space(ascii_text!(" "));
-            self.emit_node_id_with_context(
+            self.emit_function_body_with_context(
                 transformation,
                 node.source(),
                 body,
@@ -8823,7 +8838,7 @@ impl Printer {
         }
         if let Some(body) = data.body {
             writer.write_ascii_space(ascii_text!(" "));
-            self.emit_node_id_with_context(
+            self.emit_function_body_with_context(
                 transformation,
                 node.source(),
                 body,
@@ -8918,7 +8933,7 @@ impl Printer {
                 writer,
             )
         } else {
-            self.emit_node_id_with_context(
+            self.emit_function_body_with_context(
                 transformation,
                 node.source(),
                 body,
@@ -9054,12 +9069,14 @@ impl Printer {
         // modifiers; the emitted construct consists of static + body.
         writer.write_ascii_keyword(ascii_text!("static"));
         writer.write_ascii_space(ascii_text!(" "));
-        self.emit_required_node_with_context(
+        let body = data.body.ok_or(PrinterError::MissingTransformedChild {
+            parent: SyntaxKind::ClassStaticBlockDeclaration,
+            field: "body",
+        })?;
+        self.emit_function_body_with_context(
             transformation,
             node.source(),
-            data.body,
-            SyntaxKind::ClassStaticBlockDeclaration,
-            "body",
+            body,
             expression_context.for_child(ExpressionSyntaxContext::NORMAL),
             writer,
         )
@@ -9242,7 +9259,7 @@ impl Printer {
         )?;
         if let Some(body) = data.body {
             writer.write_ascii_space(ascii_text!(" "));
-            self.emit_node_id_with_context(
+            self.emit_function_body_with_context(
                 transformation,
                 node.source(),
                 body,
@@ -9325,7 +9342,7 @@ impl Printer {
         )?;
         if let Some(body) = data.body {
             writer.write_ascii_space(ascii_text!(" "));
-            self.emit_node_id_with_context(
+            self.emit_function_body_with_context(
                 transformation,
                 node.source(),
                 body,
@@ -9404,7 +9421,7 @@ impl Printer {
         )?;
         if let Some(body) = data.body {
             writer.write_ascii_space(ascii_text!(" "));
-            self.emit_node_id_with_context(
+            self.emit_function_body_with_context(
                 transformation,
                 node.source(),
                 body,
@@ -9483,7 +9500,7 @@ impl Printer {
         )?;
         if let Some(body) = data.body {
             writer.write_ascii_space(ascii_text!(" "));
-            self.emit_node_id_with_context(
+            self.emit_function_body_with_context(
                 transformation,
                 node.source(),
                 body,
@@ -17184,8 +17201,8 @@ impl Printer {
         let range = owner.range.range();
         if let Some(start) = range.start() {
             let start = start.value() as usize;
-            let code_start = range
-                .leading_trivia_end(source.text(), source.positions())?
+            let code_start = self
+                .comment_range_code_start(range, source)?
                 .expect("comment range has a source start")
                 .value() as usize;
             if start < code_start {
@@ -17254,8 +17271,8 @@ impl Printer {
             return Ok(None);
         };
         let start = start.value() as usize;
-        let code_start = range
-            .leading_trivia_end(source.text(), source.positions())?
+        let code_start = self
+            .comment_range_code_start(range, source)?
             .expect("comment range has a source start")
             .value() as usize;
         let mut previous_end = start;
@@ -18344,10 +18361,7 @@ impl Printer {
                 .and_then(crate::EmitMetadata::original)
                 .is_some()
                 || NodeFlags::from_bits(record.flags).contains(NodeFlags::SYNTHESIZED)
-                || self
-                    .emission_plan
-                    .structured_nodes
-                    .contains(&expression.handle())
+                || literal_is_restructured(record, self.options.target)
                 || record.parent.is_none();
             let text = if changed {
                 transformation
@@ -20063,6 +20077,28 @@ impl Printer {
         )
     }
 
+    /// A function-like's body: [`Printer::emit_node_id_with_context`] with a
+    /// Block `body` printing as the function body.
+    fn emit_function_body_with_context(
+        &mut self,
+        transformation: &mut TransformationResult<'_>,
+        source: TransformSourceId,
+        body: NodeId,
+        expression_context: EmitContext,
+        writer: &mut TextWriter,
+    ) -> Result<(), PrinterError> {
+        let block = Self::function_body_block(transformation, source, body);
+        self.with_function_body(block, |printer| {
+            printer.emit_node_id_with_context(
+                transformation,
+                source,
+                body,
+                expression_context,
+                writer,
+            )
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn emit_required_node_with_context(
         &mut self,
@@ -21333,8 +21369,8 @@ impl Printer {
             .and_then(crate::EmitMetadata::original)
             .is_some()
             || NodeFlags::from_bits(record.flags).contains(NodeFlags::SYNTHESIZED)
-            || self.emission_plan.structured_nodes.contains(&node)
-            || record.parent.is_none() && record.kind != SyntaxKind::SourceFile)
+            || record.parent.is_none() && record.kind != SyntaxKind::SourceFile
+            || self.is_structured(transformation, node)?)
     }
 
     /// tsgo's `emitExpression(node, precedence)` parentheses around a
@@ -21474,33 +21510,46 @@ impl Printer {
     }
 
     /// A parsed node's source text without its leading trivia, its new
-    /// lines the printer's.
-    fn original_text_without_leading_trivia(
+    /// lines the printer's (borrowed unless it holds a line break).
+    fn original_text_without_leading_trivia<'text>(
         &self,
-        transformation: &TransformationResult<'_>,
+        transformation: &'text TransformationResult<'_>,
         node: TransformNode,
-    ) -> Result<String, PrinterError> {
+    ) -> Result<Cow<'text, str>, PrinterError> {
+        let slice = self.original_slice_without_leading_trivia(transformation, node)?;
+        Ok(normalize_new_lines(slice, self.options.new_line.text()))
+    }
+
+    /// A parsed identifier's source text: one token, which holds no line
+    /// break, so it is written as the source has it.
+    fn original_identifier_text<'text>(
+        &self,
+        transformation: &'text TransformationResult<'_>,
+        node: TransformNode,
+    ) -> Result<&'text str, PrinterError> {
+        let text = self.original_slice_without_leading_trivia(transformation, node)?;
+        debug_assert!(!text.contains(['\r', '\n']), "identifier text {text:?}");
+        Ok(text)
+    }
+
+    /// A parsed node's source slice from its token start to its end.
+    fn original_slice_without_leading_trivia<'text>(
+        &self,
+        transformation: &'text TransformationResult<'_>,
+        node: TransformNode,
+    ) -> Result<&'text str, PrinterError> {
         let source = transformation.arena().source(node.source())?.syntax();
         let record = transformation.arena().node(node)?;
         let range = SourceRange::from_raw(record.pos, record.end, source.positions())?;
         let SourceRange::Original(range) = range else {
             return Err(PrinterError::SyntheticNodeWorkerUnavailable(node));
         };
-        // `without_leading_trivia` bounds its scan at the range end (an
-        // empty recovery node stays empty); the memoized unbounded scan
-        // clamped to the end answers the same position.
+        let start = self.range_token_start(range, source)?.value();
         let end = range.end().value();
-        let start = self
-            .token_start(source.text(), range.start().value())
-            .min(end);
-        let range = SourceByteRange::new(start, end, source.positions())?;
-        let start = range.start().value();
-        let end = range.end().value();
-        let slice = source
+        source
             .text()
             .get(start as usize..end as usize)
-            .ok_or(PrinterError::InvalidTextSlice { start, end })?;
-        Ok(normalize_new_lines(slice, self.options.new_line.text()).into_owned())
+            .ok_or(PrinterError::InvalidTextSlice { start, end })
     }
 
     /// A cloned identifier can be structurally synthetic while its spelling
@@ -21559,23 +21608,7 @@ impl Printer {
         node: TransformNode,
         writer: &mut TextWriter,
     ) -> Result<(), PrinterError> {
-        let source = transformation.arena().source(node.source())?.syntax();
-        let record = transformation.arena().node(node)?;
-        let SourceRange::Original(range) =
-            SourceRange::from_raw(record.pos, record.end, source.positions())?
-        else {
-            return Err(PrinterError::SyntheticNodeWorkerUnavailable(node));
-        };
-        let range = range.without_leading_trivia(source.text(), source.positions())?;
-        let start = range.start().value() as usize;
-        let end = range.end().value() as usize;
-        let slice = source
-            .text()
-            .get(start..end)
-            .ok_or(PrinterError::InvalidTextSlice {
-                start: u32::try_from(start).expect("source position exceeds u32"),
-                end: u32::try_from(end).expect("source position exceeds u32"),
-            })?;
+        let slice = self.original_slice_without_leading_trivia(transformation, node)?;
         // getTextOfNodeFromSourceText: the text of a node in a JSDoc type
         // expression loses the leading `*` of each comment line.
         if (slice.starts_with('*') || slice.contains(['\n', '\r']))
@@ -21947,8 +21980,8 @@ impl Printer {
         } else {
             emit_source_intervening_comments_of_position(source.text(), start, writer);
         }
-        let code_start = range
-            .leading_trivia_end(source.text(), source.positions())?
+        let code_start = self
+            .comment_range_code_start(range, source)?
             .expect("comment range has a source start")
             .value() as usize;
         let position = SourceBytePosition::new(
@@ -22008,8 +22041,8 @@ impl Printer {
             return Ok(None);
         }
         let source = transformation.arena().source(owner_source)?.syntax();
-        let code_start = owner_range
-            .leading_trivia_end(source.text(), source.positions())?
+        let code_start = self
+            .comment_range_code_start(owner_range, source)?
             .expect("comment range has a source start");
         let next = SourceBytePosition::new(
             token_resume
@@ -22054,8 +22087,8 @@ impl Printer {
         {
             return Ok(None);
         }
-        let next = owner_range
-            .leading_trivia_end(source.text(), source.positions())?
+        let next = self
+            .comment_range_code_start(owner_range, source)?
             .expect("comment range has a source start");
         Ok(Some(
             CommentResume::new(
@@ -22336,8 +22369,8 @@ impl Printer {
             return Ok(SourceLeadingCommentPhaseVisit::Suppressed);
         }
         let start = range_start.value() as usize;
-        let code_start = range
-            .leading_trivia_end(source.text(), source.positions())?
+        let code_start = self
+            .comment_range_code_start(range, source)?
             .expect("comment range has a source start")
             .value() as usize;
         let trivia_start = if let Some(resume) = resume {
@@ -24334,7 +24367,7 @@ impl Printer {
         transformation: &TransformationResult<'_>,
         node: TransformNode,
     ) -> Result<bool, PrinterError> {
-        if self.emission_plan.function_body_blocks.contains(&node) {
+        if self.emission_plan.function_body == Some(node) {
             return Ok(true);
         }
         let original = transformation.arena().get_original_node(node);
@@ -24841,6 +24874,48 @@ impl Printer {
             location.column(),
         );
         Ok(())
+    }
+
+    /// A node and its first descendants often share the same full start.
+    /// Reuse the scan for that start only if it fits in this node's range.
+    /// An end between the two bytes of `/*`, for example, leaves a slash
+    /// token in a bounded scan even though the full scan sees a comment.
+    fn range_token_start(
+        &self,
+        range: SourceByteRange,
+        source: &tsc_syntax::SourceFile,
+    ) -> Result<SourceBytePosition, SourcePositionError> {
+        let end = range.end().value();
+        if end as usize <= source.text().len() {
+            if range.start() == range.end() {
+                return Ok(range.start());
+            }
+            let token = self.token_start(source.text(), range.start().value());
+            if token <= end {
+                let position = SourceBytePosition::new(token, source.positions())?;
+                debug_assert_eq!(
+                    range
+                        .without_leading_trivia(source.text(), source.positions())?
+                        .start(),
+                    position
+                );
+                return Ok(position);
+            }
+        }
+        Ok(range
+            .without_leading_trivia(source.text(), source.positions())?
+            .start())
+    }
+
+    fn comment_range_code_start(
+        &self,
+        range: CommentSourceRange,
+        source: &tsc_syntax::SourceFile,
+    ) -> Result<Option<SourceBytePosition>, PrinterError> {
+        match range {
+            CommentSourceRange::Original(range) => Ok(Some(self.range_token_start(range, source)?)),
+            _ => Ok(range.leading_trivia_end(source.text(), source.positions())?),
+        }
     }
 
     /// `skip_trivia(text, position)` through the one-entry memo.
