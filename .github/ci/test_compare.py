@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+import unittest
+
+import compare
+from compare import Answer
+
+
+class Differences(unittest.TestCase):
+    def test_equal_answers(self):
+        answer = Answer(2, b"a.ts(1,1): error\n", b"", (("a.js", "1"),))
+        self.assertIsNone(compare.difference(answer, answer))
+
+    def test_every_part_of_an_answer_counts(self):
+        base = Answer(2, b"one\ntwo\n", b"", (("a.js", "1"), ("b.js", "2")))
+        self.assertIn("exit code 2 -> 1", compare.difference(base, Answer(1, base.stdout, b"", base.files)))
+        self.assertIn("stdout line 2", compare.difference(base, Answer(2, b"one\n2\n", b"", base.files)))
+        self.assertIn("2 -> 1 lines", compare.difference(base, Answer(2, b"one\n", b"", base.files)))
+        self.assertIn("stderr", compare.difference(base, Answer(2, base.stdout, b"x\n", base.files)))
+        self.assertIn("first b.js", compare.difference(base, Answer(2, base.stdout, b"", (("a.js", "1"),))))
+
+    def test_a_change_of_line_ends_counts(self):
+        self.assertIsNotNone(compare.difference(Answer(0, b"one\n", b""), Answer(0, b"one\r\n", b"")))
+
+    def test_the_preset_needs_one_common_answer_and_one_output(self):
+        a, b, c = (Answer(2, text, b"", (("a.js", "1"),)) for text in (b"a", b"b", b"c"))
+        self.assertIsNone(compare.preset_difference([a, b], [b, c]))
+        self.assertIn("no common answer", compare.preset_difference([a, a], [b, c]))
+        other = Answer(2, b"a", b"", (("a.js", "2"),))
+        self.assertIn("emitted files", compare.preset_difference([a, a], [a, other]))
+
+
+class Checkers(unittest.TestCase):
+    def test_reads_the_listed_configurations(self):
+        printed = ("diagnostics: 2\n  compiler/a | full (1 expected, 1 actual) | text\n  conformance/b | x | y\n"
+                   "10 configurations identical, 2 differ (7.1)\n")
+        self.assertEqual(compare.checker_differences(printed), {"compiler/a", "conformance/b"})
+
+    def test_an_unfinished_comparison_fails(self):
+        with self.assertRaises(SystemExit):
+            compare.checker_differences("")
+
+
+class Projects(unittest.TestCase):
+    def test_revisions_are_pinned(self):
+        self.assertEqual(len(compare.PROJECTS), 8)
+        for project in compare.PROJECTS.values():
+            self.assertRegex(project.revision, r"^[0-9a-f]{40}$")
+            self.assertTrue(compare.configuration(project, project.no_emit)["compilerOptions"]["noEmit"])
+            self.assertFalse(compare.configuration(project, project.emit)["compilerOptions"]["noEmit"])
+
+    def test_counters(self):
+        answer = Answer(0, b"Files:              249\nSymbols:       214,891\n", b"")
+        self.assertEqual(compare.counters(answer), {"Files": 249, "Symbols": 214891})
+
+
+if __name__ == "__main__":
+    unittest.main()
