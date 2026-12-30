@@ -2560,6 +2560,23 @@ build し直して検査した。記録は `target/claude-tools/handover/arch-ar
 
 main の code は結果 82 を含む（`crates/` の tree `bc911236b`）。main の binary を測る時は build し直す。
 
+**結果 83（2026-12-30、印字処理の高速化の着地）**
+
+上の「別ブランチでの検証（2026-12-13）」の 8 commit（[内容と計測](emit-2026-12-13.md)）に main を取り込んで着地した。
+PR [#1058](https://github.com/kazhiramatsu/tsc-rs/pull/1058)、head `5e64fb312`、merge `97672d6b4`。
+
+**検査はすべて GitHub Actions で行った**（owner の決定 2026-12-30）。手元だけにあった検査は workflow `compare`
+（PR [#1059](https://github.com/kazhiramatsu/tsc-rs/pull/1059)、merge `4ad02371e`）に移した。内容は [setup.md](../../../../setup.md#github-actions)。
+
+- `ci`（run 52758292797）：plan・rust・conformance・gates が pass。
+- `compare`（run 52758292801、main `7061e9636` 対 この変更）：8 案件の診断・終了コード・全出力 file が 1/1・4/4・既定で一致。
+  preset は 5 回ずつ実行し、出力 file は全回で同一、診断は zod だけが両側とも 1〜2 通りで共通の答えを持つ。
+  counter と fingerprint（案件と vendored case の 25,902 行）も一致。4 checker は 15,335 構成が一致し、差は既知の 4 構成。
+- **時間と peak は未計測。** `emit-2026-12-13.md` の数値は結果 82 より前の base（`23c2310e1`）に対するもので、
+  結果 82 と組み合わせた main の値ではない。共有 runner では判定できないので、測るには owner の計測の枠が要る。
+
+main の code は結果 83 を含む（`crates/` の tree `46d367417`）。
+
 ## 構造変更の試作と評価（2026-11-07、採用なし）
 
 [下記の計画](#次のアルゴリズムデータ構造変更の計画2026-11-07) に沿って、call-scoped な object 構文共有と
