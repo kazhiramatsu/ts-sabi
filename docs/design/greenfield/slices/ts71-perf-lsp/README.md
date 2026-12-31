@@ -120,6 +120,53 @@ noEmit、d.ts、js emit でtsgoより速くなる、ピークメモリを少な�
 2026-10-16 の利用者の指示で差分の修正を先にすることになり、slice 3 は local の branch のまま Fable 5.1 に引き継いだ。
 branch・commit・済んだ検査・残りは [ts71-real-projects](../ts71-real-projects/README.md) の「3. 性能の slice 3」。
 
+## slice 4：tsrs に対する調整（2026-12-31〜2027-01-01、#1083）
+
+利用者の指示（2026-12-31）：「あとまだやってなったのはlspです。こちらのパフォーマンスチューニングをお願いします」。
+KPI の最初の測定（[run 52997424437](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52997424437)）では、editor の 32 cell の
+うち 29 が `tsrs` に負け、1 が勝ちだった。
+
+- **merge**：#1083 → `51f4ac9f3`（hosted `ci` [53019221758](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53019221758)、`compare` [53019221682](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53019221682)、`kpi` [53019221684](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53019221684)、判定 met）。#1074・#1075・#1076・#1082 の
+  commit をそのまま含み、これらは閉じた。
+- **計測の場所**：hosted Linux（Actions）だけ。workflow `kpi` の editor の部分（8 project、base・head・`tsrs`・base の再測を
+  交互に 5 回、中央値）と、server の sample の内訳（`diag/lsp-account`）。以前の節の `target/claude-tools` の道具は使わない。
+- **進め方**：server の全 sample を要求と関数に割り付けた表を 5 回作り、`tsrs` より高い行だけを直した。一 commit が一行。
+- **主な行**（詳細と値は PR の本文）：
+  - hover のたびに全 file の木を表示用の arena に写していた → node の file だけ。
+  - workspace symbol は問い合わせのたびに全 file の宣言の表を作っていた → file に持つ（tsgo `GetDeclarationMap`）。
+  - program 全体の lock を要求の間ずっと持っていた → checker ごとの lock。outline・folding は checker を待たない。
+  - 編集した package を auto-import のために何度も parse・解決していた → 一度だけ。編集のない file の document は残す。
+  - `package.json` を候補の export ごとに読んでいた → checker の host に持つ。
+  - `declaration` の project で、診断のたびに全 file の宣言の path を計算していた → 必要な file だけ。
+  - 編集のたびに全 file の hash を計算し、全 file の表を作り直していた → hash は text に持ち、表は前の program と共有。
+  - 編集のたびに診断の checker を先に作っていた → 要求が取る時に作る。query の checker は最大 3（tsgo の pool の既定）。
+  - editor の木を最終の identity に写していた → 最初からそこに parse する。
+- **memory**：並列の要求の checker が program 全体の検査の大きさの表を予約し、Linux では空いた memory を 1 秒持っていた。表は
+  小さく始め、server は 300 ms で返す（100 ms は最大 7 % 遅い。1 秒と 300 ms は同じ速さ）。
+- **結果**（base → head、括弧は `tsrs` v7.1.0-beta.tsrs3）：
+
+| project | 開く | 入力 | 1 打鍵の全要求 | 閲覧 | peak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| hono | 93.4 → 86.5 ms (72.2) | 16.4 → 6.7 ms (7.9) | 12.5 → 8.4 ms (8.5) | 1.0 → 0.6 ms (0.6) | 396 → 373 MiB (243) |
+| zod | 137 → 127 ms (121) | 79.6 → 68.2 ms (87.6) | 77.3 → 51.0 ms (75.8) | 1.6 → 1.0 ms (1.2) | 1,186 → 901 MiB (611) |
+| effect | 190 → 164 ms (149) | 61.8 → 29.3 ms (29.3) | 67.9 → 35.5 ms (34.7) | 3.0 → 1.7 ms (2.0) | 3,417 → 1,901 MiB (1,164) |
+| typescript | 178 → 155 ms (174) | 77.4 → 51.0 ms (57.7) | 127 → 68.2 ms (77.2) | 5.5 → 2.7 ms (2.8) | 1,381 → 1,004 MiB (535) |
+| next | 407 → 386 ms (323) | 1,794 → 207 ms (192) | 1,811 → 170 ms (155) | 1.8 → 1.1 ms (1.1) | 890 → 878 MiB (809) |
+| vscode | 1,138 → 1,023 ms (853) | 212 → 26.5 ms (37.8) | 90.1 → 25.4 ms (33.9) | 2.6 → 1.4 ms (1.7) | 5,665 → 2,095 MiB (2,043) |
+| playwright | 216 → 202 ms (172) | 23.9 → 14.9 ms (16.4) | 32.8 → 15.0 ms (16.3) | 1.6 → 0.9 ms (1.0) | 795 → 710 MiB (568) |
+| vue | 150 → 139 ms (127) | 72.4 → 53.5 ms (59.6) | 87.8 → 53.0 ms (62.3) | 1.1 → 0.7 ms (0.8) | 636 → 652 MiB (417) |
+
+  幾何平均は base に対して、開く −8.7 %、入力 −59.4 %、1 打鍵の全要求 −58.3 %、閲覧 −43.5 %。`tsrs` に対して、開く +10.8 %、入力
+  −11.9 %、1 打鍵の全要求 −11.3 %、閲覧 −13.1 %。editor の 32 cell は 19 勝・4 引き分け・9 敗（この変更の前は 1・2・29）。負けの
+  うち 7 が「開く」、2 が next の入力。
+- **compiler への影響**：48 cell の平均は時間 −0.24〜+0.19 %、上限内。`effect` の `--noEmit`（preset）の +0.81 % は別の機械で
+  +0.55 % となり、判定は「再現しない」。`tsrs` に対しては 47 勝、`playwright` の `--noEmit`（1 thread）だけがこの run の機械
+  （EPYC 9V45）で 2.9 % 遅い（base も同じ）。
+- **答え**：全 session の答えの数と中身が base と同じ（`kpi` の editor の部分が比べる）。
+- **残り**：開く時間（`tsrs` より遅い project が残る）。JSDoc の comment を読む時に parse する、library を最終の identity に
+  parse する、読み込みの横で bind する、などが次の PR（#1084）。peak は `tsrs` より大きい（checker の記録の大きさの差で、
+  利用者の 2026-12-31 の判断により配置の書き直しはしない）。
+
 ## 起点（slice 1 の途中、名前の表と parse cache の後・並列化の前）
 
 editor と同じ本文、`nice -n 20` の session の時間。差の大きい要求の種類が次の slice の対象。
