@@ -1,5 +1,6 @@
-# A change against its base in time, peak memory and instructions, on the
-# eight projects of compare.yml. Started by hand; no merge requires it.
+# A change against its base, tsrs and tsgo in time, peak memory and
+# instructions, on the eight projects of compare.yml. Started by hand; no merge
+# requires it.
 name: measure
 
 on:
@@ -13,17 +14,21 @@ on:
         description: Branch or commit to compare with (from its merge base with the change)
         default: main
         type: string
+      tsrs:
+        description: Version of tsrs to compare with (a tag of oxc-project/tsrs)
+        default: v7.1.0-beta.tsrs3
+        type: string
       project:
         description: Project
         type: choice
         options: [all, hono, zod, effect, typescript, next, vscode, playwright, vue]
         default: all
       rounds:
-        description: Rounds (a multiple of three gives every run every place in the order)
+        description: Rounds of the timed runs
         type: number
         default: 15
       instructions:
-        description: Count the instructions too (Cachegrind, about as long again)
+        description: Count the instructions too (Cachegrind)
         type: boolean
         default: true
 
@@ -79,18 +84,35 @@ jobs:
     timeout-minutes: 90
     strategy:
       matrix:
-        side: [base, head]
+        include:
+          - side: base
+            repository: ${{ github.repository }}
+            ref: ${{ needs.plan.outputs.base }}
+            package: tsc-rs-cli
+            binary: tsc-rs
+          - side: head
+            repository: ${{ github.repository }}
+            ref: ${{ needs.plan.outputs.head }}
+            package: tsc-rs-cli
+            binary: tsc-rs
+          # Without PGO, as this compiler is built; the published binaries of tsrs have it.
+          - side: tsrs
+            repository: oxc-project/tsrs
+            ref: ${{ inputs.tsrs }}
+            package: tsrs_cli
+            binary: tsrs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.plan.outputs[matrix.side] }}
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
           persist-credentials: false
       - name: Build the compiler
         run: |
           set -euo pipefail
-          cargo build --release --locked -p tsc-rs-cli --bin tsc-rs
+          cargo build --release --locked -p "${{ matrix.package }}" --bin "${{ matrix.binary }}"
           mkdir compiler
-          cp target/release/tsc-rs compiler/
+          cp "target/release/${{ matrix.binary }}" compiler/compiler
           git rev-parse HEAD > compiler/revision
           sha256sum compiler/*
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -100,15 +122,42 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  tsgo:
+    name: build (tsgo)
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Build tsgo at the commit this compiler follows
+        run: |
+          set -euo pipefail
+          python3 scripts/typescript7.py setup
+          python3 scripts/typescript7.py build
+          mkdir compiler
+          cp target/typescript7/bin/tsc compiler/compiler
+          git -C target/typescript7/upstream rev-parse HEAD > compiler/revision
+          sha256sum compiler/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: compiler-tsgo
+          path: compiler
+          retention-days: 7
+          if-no-files-found: error
+
   project:
-    name: ${{ matrix.project }}
-    needs: [plan, build]
+    name: ${{ matrix.project }} (${{ matrix.part }})
+    needs: [build, tsgo]
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
         project: ${{ inputs.project == 'all' && fromJSON('["hono","zod","effect","typescript","next","vscode","playwright","vue"]') || fromJSON(format('["{0}"]', inputs.project)) }}
+        part: ${{ fromJSON(inputs.instructions && '["time","count"]' || '["time"]') }}
     steps:
       # The scripts of the revision this workflow runs from, not of the change.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -131,26 +180,24 @@ jobs:
           path: ${{ runner.temp }}/compilers
       - name: Measure
         env:
-          ROUNDS: ${{ inputs.rounds }}
-          COUNTS: ${{ inputs.instructions && '3' || '0' }}
+          AMOUNT: ${{ matrix.part == 'time' && inputs.rounds || 3 }}
         run: |
           set -euo pipefail
-          chmod +x "$RUNNER_TEMP"/compilers/*/tsc-rs
-          python3 .github/ci/measure.py project "${{ matrix.project }}" "$RUNNER_TEMP/project" \
-            "$RUNNER_TEMP/compilers/compiler-base" "$RUNNER_TEMP/compilers/compiler-head" \
-            "$RUNNER_TEMP/measurement" "$ROUNDS" "$COUNTS"
+          chmod +x "$RUNNER_TEMP"/compilers/*/compiler
+          python3 .github/ci/measure.py "${{ matrix.part }}" "${{ matrix.project }}" "$RUNNER_TEMP/project" \
+            "$RUNNER_TEMP/compilers" "$RUNNER_TEMP/measurement" "$AMOUNT"
       - name: Keep the runs, also of an unfinished measurement
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: measurement-${{ matrix.project }}
+          name: measurement-${{ matrix.project }}-${{ matrix.part }}
           path: ${{ runner.temp }}/measurement
           retention-days: 90
           if-no-files-found: warn
 
   report:
-    needs: [build, project]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    needs: [build, tsgo, project]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.tsgo.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
