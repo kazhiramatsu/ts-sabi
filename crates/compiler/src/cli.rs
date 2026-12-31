@@ -334,7 +334,9 @@ const CHECKERS_ENV: &str = "TSRS_CHECKERS";
 ///   run out of files takes unstarted ones from the checker with the most
 ///   work left;
 /// - a declaration file heavy enough to hold its checker back is checked in
-///   ranges of statements on several checkers.
+///   ranges of statements on several checkers;
+/// - on Linux the trees' nodes ask for huge pages, which costs memory
+///   ([`tsc_store::use_huge_pages_for_nodes`]).
 ///
 /// Every file is checked exactly once. The pool's size follows the machine
 /// and which checker takes a file is a matter of timing, so the preset does
@@ -470,6 +472,14 @@ impl CommandBudgets {
             checkers: checkers
                 .filter(|count| count.is_finite())
                 .and_then(|count| std::num::NonZeroUsize::new((count as usize).max(1))),
+        }
+    }
+
+    /// What the fast preset changes about the trees' memory, before the
+    /// command parses its first file.
+    fn prepare_tree_memory(self, system: &dyn System) {
+        if !self.single_threaded && cli_fast_preset(system) {
+            tsc_store::use_huge_pages_for_nodes();
         }
     }
 
@@ -854,6 +864,7 @@ fn execute_command<'a>(
             .option_value("checkers")
             .and_then(|value| value.as_f64()),
     );
+    budgets.prepare_tree_memory(system);
     let mut output_filesystem =
         SystemEmitFileSystem::new(system.fs(), budgets.worker_budget(system).max_workers() > 1);
     let mut route = CliRoute {
@@ -1183,6 +1194,7 @@ fn execute_build<'a>(
             .option_value("checkers")
             .and_then(|value| value.as_f64()),
     );
+    budgets.prepare_tree_memory(system);
     let mut output_filesystem =
         SystemEmitFileSystem::new(system.fs(), budgets.worker_budget(system).max_workers() > 1);
     let mut route = CliRoute {

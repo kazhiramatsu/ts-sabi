@@ -243,7 +243,7 @@ pub struct Node {
 const _: () = assert!(std::mem::size_of::<Node>() == 32);
 
 impl tsc_store::StoreRecord for Node {
-    const REGION: usize = 0;
+    const REGION: usize = tsc_store::NODE_REGION;
 }
 
 impl std::fmt::Debug for Node {

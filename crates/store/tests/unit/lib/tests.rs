@@ -492,3 +492,44 @@ fn retired_spans_of_one_call_are_taken_in_address_order() {
     heap.push(1);
     assert!(heap.published_span().is_none());
 }
+
+/// The nodes' region asks for huge pages once it is told to: what was mapped
+/// before as well as what is mapped later. The types' region always asks.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_nodes_ask_for_huge_pages_only_when_told_to() {
+    // The kernel's own list of a mapping's flags: `hg` is the advice.
+    fn asks(region: usize, offset: usize) -> bool {
+        let address = FIRST_REGION + region * REGION_BYTES + offset;
+        let maps = std::fs::read_to_string("/proc/self/smaps").expect("this process's mappings");
+        let mut inside = false;
+        for line in maps.lines() {
+            let range = line.split(' ').next().and_then(|word| word.split_once('-'));
+            if let Some((Ok(start), Ok(end))) = range.map(|(start, end)| {
+                (
+                    usize::from_str_radix(start, 16),
+                    usize::from_str_radix(end, 16),
+                )
+            }) {
+                inside = (start..end).contains(&address);
+            } else if let Some(flags) = line.strip_prefix("VmFlags:").filter(|_| inside) {
+                return flags.split_whitespace().any(|flag| flag == "hg");
+            }
+        }
+        panic!("{address:#x} is not mapped");
+    }
+    if !std::path::Path::new("/sys/kernel/mm/transparent_hugepage").exists() {
+        return;
+    }
+    // No other test maps these two regions; a mapping grows by 1 GiB.
+    let step = 1 << 30;
+    let first = |region: usize| FIRST_REGION + region * REGION_BYTES;
+    system::commit(first(TYPE_REGION), 1);
+    assert!(asks(TYPE_REGION, 0));
+    system::commit(first(NODE_REGION), 1);
+    assert!(!asks(NODE_REGION, 0));
+    use_huge_pages_for_nodes();
+    assert!(asks(NODE_REGION, 0));
+    system::commit(first(NODE_REGION) + step, 1);
+    assert!(asks(NODE_REGION, step));
+}
