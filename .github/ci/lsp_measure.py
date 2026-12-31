@@ -242,9 +242,14 @@ class Session:
         self.server = Server(command, root, errors)
         self.directory, self.root, self.keep = directory, root, keep
         self.rows, self.answers = [], {}
+        # When each answer arrived, for the account of the samples.
+        self.arrivals = []
 
     def ask(self, phase, key, requests):
-        for (method, seconds, answer) in self.server.ask(requests):
+        answered = self.server.ask(requests)
+        self.arrivals.append((phase, requests[0][0].removeprefix("textDocument/") if len(requests) == 1 else "all at once",
+                              time.clock_gettime(time.CLOCK_MONOTONIC)))
+        for (method, seconds, answer) in answered:
             method = method.removeprefix("textDocument/")
             self.rows.append((phase, method, round(seconds * 1000, 3)))
             if self.keep:

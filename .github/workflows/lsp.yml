@@ -1,72 +1,15 @@
-name: diagnose the language server
+name: account of the language server
 on:
   push:
-    branches: [diag/lsp]
+    branches: [diag/lsp-account]
 permissions:
   contents: read
-env:
-  CARGO_BUILD_JOBS: "4"
-  CARGO_INCREMENTAL: "0"
-  RUSTC_WRAPPER: ""
+  actions: read
 jobs:
-  build:
-    name: build (${{ matrix.side }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy:
-      matrix:
-        include:
-          - {side: head, repository: "${{ github.repository }}", ref: 9c99a3640b21afd292203d7d21dc80e867744ade, package: tsc-rs-cli, binary: tsc-rs}
-          - {side: tsrs, repository: oxc-project/tsrs, ref: v7.1.0-beta.tsrs3, package: tsrs_cli, binary: tsrs}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: ${{ matrix.repository }}
-          ref: ${{ matrix.ref }}
-          persist-credentials: false
-      - name: Build the compiler
-        run: |
-          set -euo pipefail
-          cargo build --release --locked -p "${{ matrix.package }}" --bin "${{ matrix.binary }}"
-          mkdir compiler
-          cp "target/release/${{ matrix.binary }}" compiler/compiler
-          git rev-parse HEAD > compiler/revision
-          sha256sum compiler/*
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: compiler-${{ matrix.side }}
-          path: compiler
-          retention-days: 30
-          if-no-files-found: error
-  tsgo:
-    name: build (tsgo)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts
-      - name: Build tsgo at the commit this compiler follows
-        run: |
-          set -euo pipefail
-          python3 scripts/typescript7.py setup
-          python3 scripts/typescript7.py build
-          mkdir compiler
-          cp target/typescript7/bin/tsc compiler/compiler
-          git -C target/typescript7/upstream rev-parse HEAD > compiler/revision
-          sha256sum compiler/*
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: compiler-tsgo
-          path: compiler
-          retention-days: 30
-          if-no-files-found: error
-  project:
+  account:
     name: ${{ matrix.project }}
-    needs: [build, tsgo]
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -80,23 +23,36 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
+      - name: Install perf
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends "linux-tools-$(uname -r)" || sudo apt-get install --yes linux-tools-azure
+          sudo sysctl kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 kernel.perf_event_max_stack=1000
+          perf --version
       - name: Fetch the pinned project and its locked dependencies
         run: python3 .github/ci/compare.py prepare "${{ matrix.project }}" "$RUNNER_TEMP/project"
+      # Builds with symbols and frame pointers, of an earlier run.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: compiler-*
           path: ${{ runner.temp }}/compilers
-      - name: Measure
+          run-id: 52982420255
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: compiler-tsgo
+          path: ${{ runner.temp }}/compilers/compiler-tsgo
+          run-id: 52988762350
+          github-token: ${{ github.token }}
+      - name: Record
         run: |
           set -euo pipefail
           chmod +x "$RUNNER_TEMP"/compilers/*/compiler
-          grep -m1 "model name" /proc/cpuinfo
-          python3 .github/ci/lsp_measure.py measure "${{ matrix.project }}" "$RUNNER_TEMP/project" \
-            "$RUNNER_TEMP/compilers" "$RUNNER_TEMP/measurement" 5
+          ls -la "$RUNNER_TEMP"/compilers/*
+          python3 .github/ci/lsp_account.py "${{ matrix.project }}" "$RUNNER_TEMP/project" "$RUNNER_TEMP/compilers" "$RUNNER_TEMP/account" 3
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: measurement-${{ matrix.project }}
-          path: ${{ runner.temp }}/measurement
+          name: stacks-${{ matrix.project }}
+          path: ${{ runner.temp }}/account
           retention-days: 90
-          if-no-files-found: warn
