@@ -739,7 +739,7 @@ fn a_program_built_again_shares_the_documents_of_unchanged_files() {
         ("/work/a.ts", a),
         ("/work/b.ts", "export const b = 'b';\nlet n: number = b;\n"),
     ];
-    let mut second =
+    let second =
         LiveProgram::with_documents(prepared(&changed, CompilerOptions::default()), &documents)
             .expect("create the second program");
     assert_eq!(
@@ -751,7 +751,7 @@ fn a_program_built_again_shares_the_documents_of_unchanged_files() {
         ]
     );
 
-    let shared = diagnostics_of(&mut second);
+    let shared = diagnostics_of(&second);
     let alone = live_diagnostics(prepared(&changed, CompilerOptions::default()));
     assert_eq!(shared.syntactic, alone.syntactic);
     assert_eq!(shared.semantic, alone.semantic);
