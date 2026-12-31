@@ -1,8 +1,6 @@
-use std::cell::OnceCell;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use tsc_program::SourceFileId;
 use tsc_syntax::nodes::*;
@@ -561,17 +559,21 @@ impl TransformArena {
         syntax
             .session
             .identifier_census
-            .snapshot(syntax.source.arena.nodes())
+            .snapshot(syntax.source.arena.nodes(), syntax.parsed_node_count())
     }
 
-    /// The cell holding `source`'s parsed-identifier census (tsc's
-    /// `SourceFile.identifiers`), filled once by its collector; the parsed
-    /// nodes never change, so the first census serves every later reader.
-    pub(crate) fn parsed_identifier_names_cell(
+    /// The identifiers of `source`'s parsed nodes alone (tsc's
+    /// `SourceFile.identifiers`), whatever earlier passes appended: the part
+    /// of [`Self::identifier_census`] the parsed nodes hold.
+    pub(crate) fn parsed_identifier_census(
         &self,
         source: TransformSourceId,
-    ) -> Result<&OnceCell<Arc<FxHashSet<String>>>, TransformError> {
-        Ok(&self.source(source)?.session.parsed_identifier_names)
+    ) -> Result<IdentifierCensusSnapshot, TransformError> {
+        let syntax = self.source(source)?;
+        Ok(syntax
+            .session
+            .identifier_census
+            .parsed(syntax.source.arena.nodes(), syntax.parsed_node_count()))
     }
 
     /// Take `id`'s source out of an arena that was used only to prepare it

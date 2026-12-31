@@ -31,8 +31,6 @@ pub(crate) struct SourceEmitState {
     pub classified_transform_flags: (u32, u32),
     /// The identifiers through the last scanned node, shared with allocators.
     pub identifier_census: SharedIdentifierCensus,
-    /// Parsed identifiers only, initialized once by their collector.
-    pub parsed_identifier_names: OnceCell<Arc<FxHashSet<String>>>,
     /// Whether source text contains a Unicode code-point escape.
     pub text_has_extended_unicode_escape: OnceCell<bool>,
     /// Monotonic guard for generated-binding metadata merged onto parsed ids.
@@ -47,14 +45,11 @@ impl SourceEmitState {
         drop(std::mem::take(&mut self.array_transform_flags));
         drop(std::mem::take(&mut self.deferred_array_flags));
         drop(std::mem::take(&mut self.complete_synthesized));
-        drop(self.parsed_identifier_names.take());
         if let Some(census) = Arc::get_mut(&mut self.identifier_census.0) {
             *census.get_mut().unwrap_or_else(PoisonError::into_inner) = IdentifierCensus::default();
         }
     }
 
-    // This adds storage sizes, independent of identifier iteration order.
-    #[allow(clippy::iter_over_hash_type)]
     pub(crate) fn print_input_usage(&self, u: &mut tsc_diagnostics::MemoryUsage) {
         u.vec("metadata presence", &self.metadata_presence.nodes);
         u.vec("flags", &self.transform_flags);
@@ -62,14 +57,6 @@ impl SourceEmitState {
         u.vec("deferred array flags", &self.deferred_array_flags);
         u.hash_set("synthesized completeness", &self.complete_synthesized);
         self.identifier_census.print_input_usage(u);
-        if let Some(names) = self.parsed_identifier_names.get() {
-            if u.arc("parsed identifiers", names) {
-                u.hash_set("parsed identifier lookup", names);
-                for name in names.iter() {
-                    u.string("parsed identifier text", name);
-                }
-            }
-        }
     }
 }
 
@@ -132,6 +119,9 @@ struct IdentifierCensus {
     /// node order, each read when the census first covered its node.
     names: Vec<EscapedName>,
     scanned: usize,
+    /// How many of `names` the parsed nodes hold: the parsed nodes come
+    /// first, and the first scan covers them all.
+    parsed: u32,
     /// For each text among the first `hashed` names, the index of the first
     /// name that spells it.
     first: FxHashMap<&'static str, u32>,
@@ -139,6 +129,33 @@ struct IdentifierCensus {
 }
 
 impl IdentifierCensus {
+    fn len(&self) -> u32 {
+        u32::try_from(self.names.len()).expect("identifier census exceeds u32")
+    }
+
+    /// Read the names of `nodes` that no earlier call read; the first
+    /// `parsed` nodes are the parsed ones.
+    fn cover(&mut self, nodes: &[Node], parsed: usize) {
+        if self.scanned == 0 {
+            self.read(&nodes[..parsed]);
+            self.parsed = self.len();
+            self.scanned = parsed;
+        }
+        if self.scanned < nodes.len() {
+            self.read(&nodes[self.scanned..]);
+            self.scanned = nodes.len();
+        }
+    }
+
+    fn read(&mut self, nodes: &[Node]) {
+        self.names.extend(
+            nodes
+                .iter()
+                .filter_map(Node::as_identifier)
+                .map(|data| data.escaped_text),
+        );
+    }
+
     fn hash_through(&mut self, len: u32) {
         while self.hashed < len as usize {
             let name = IdentifierData {
@@ -177,19 +194,27 @@ impl SharedIdentifierCensus {
     }
 
     /// Cover the nodes appended since the last call (`nodes` is every node
-    /// of the source) and take the snapshot of the identifiers so far.
-    pub(crate) fn snapshot(&self, nodes: &[Node]) -> IdentifierCensusSnapshot {
+    /// of the source, the `parsed` parsed ones first) and take the snapshot
+    /// of the identifiers so far.
+    pub(crate) fn snapshot(&self, nodes: &[Node], parsed: usize) -> IdentifierCensusSnapshot {
         let mut census = lock(&self.0);
-        if census.scanned < nodes.len() {
-            let scanned = census.scanned;
-            for node in &nodes[scanned..] {
-                if let Some(data) = node.as_identifier() {
-                    census.names.push(data.escaped_text);
-                }
-            }
-            census.scanned = nodes.len();
+        census.cover(nodes, parsed);
+        let len = census.len();
+        drop(census);
+        IdentifierCensusSnapshot {
+            census: Arc::clone(&self.0),
+            len,
         }
-        let len = u32::try_from(census.names.len()).expect("identifier census exceeds u32");
+    }
+
+    /// The snapshot of the parsed identifiers alone, whatever the source has
+    /// gained since (see [`Self::snapshot`]).
+    pub(crate) fn parsed(&self, nodes: &[Node], parsed: usize) -> IdentifierCensusSnapshot {
+        let mut census = lock(&self.0);
+        if census.scanned == 0 {
+            census.cover(&nodes[..parsed], parsed);
+        }
+        let len = census.parsed;
         drop(census);
         IdentifierCensusSnapshot {
             census: Arc::clone(&self.0),
@@ -209,6 +234,11 @@ pub(crate) struct IdentifierCensusSnapshot {
 }
 
 impl IdentifierCensusSnapshot {
+    /// Hash the names ahead of the first question.
+    pub(crate) fn hash(&self) {
+        lock(&self.census).hash_through(self.len);
+    }
+
     pub(crate) fn contains(&self, name: &str) -> bool {
         let mut census = lock(&self.census);
         census.hash_through(self.len);

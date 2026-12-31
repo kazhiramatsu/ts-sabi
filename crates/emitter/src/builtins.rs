@@ -16739,17 +16739,15 @@ pub(crate) fn classify_prepared_source(
     initialize_transform_flags(arena, source)
 }
 
-/// The parsed-identifier censuses of a freshly mounted source (tsc's
-/// `SourceFile.identifiers`, and the file-level projection of it), filled
-/// ahead of the emit by [`crate::prepare_emit_source`] so the first pass that
-/// asks for them reads the cells instead of scanning the source on the emit
-/// thread. Both depend on the parsed nodes only.
+/// The parsed-identifier census of a freshly mounted source (tsc's
+/// `SourceFile.identifiers`), read and hashed ahead of the emit by
+/// [`crate::prepare_emit_source`] so the first pass that asks for a name does
+/// not scan the source on the emit thread.
 pub(crate) fn collect_prepared_source_censuses(
     arena: &TransformArena,
     source: TransformSourceId,
 ) -> Result<(), TransformError> {
-    let _ = arena.identifier_census(source);
-    target_bindings::ParsedSourceIdentifierNames::collect(arena, source)?;
+    arena.parsed_identifier_census(source)?.hash();
     Ok(())
 }
 

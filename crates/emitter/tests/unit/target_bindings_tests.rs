@@ -160,6 +160,36 @@ fn identifier_census_snapshots_end_where_they_were_taken() {
     assert!(!before.contains("gamma"));
 }
 
+/// The parsed census is the same whether a pass asks before or after the
+/// source gained identifiers, and whichever census scanned the source first.
+#[test]
+fn the_parsed_census_leaves_out_what_a_pass_appended() {
+    let parsed = parse_source_file(
+        "parsed-census.ts",
+        "const alpha = beta;\n",
+        Default::default(),
+        None,
+    );
+    for whole_census_first in [false, true] {
+        let mut arena = TransformArena::new();
+        let source = arena.add_source(&parsed, None);
+        arena.factory().create_identifier(source, "gamma").unwrap();
+        if whole_census_first {
+            assert!(collect_identifier_texts(&arena, source).contains("gamma"));
+        }
+        let first = ParsedSourceIdentifierNames::collect(&arena, source).unwrap();
+        arena.factory().create_identifier(source, "delta").unwrap();
+        let every = collect_identifier_texts(&arena, source);
+        let second = ParsedSourceIdentifierNames::collect(&arena, source).unwrap();
+        for name in ["alpha", "beta", "gamma", "delta"] {
+            assert!(every.contains(name), "{name}");
+            let written = matches!(name, "alpha" | "beta");
+            assert_eq!(first.contains(name), written, "first: {name}");
+            assert_eq!(second.contains(name), written, "second: {name}");
+        }
+    }
+}
+
 /// A cloned arena continues with its own census: the identifiers each side
 /// appends after the clone are not the other's.
 #[test]
