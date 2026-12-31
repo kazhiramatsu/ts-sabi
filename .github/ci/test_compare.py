@@ -48,6 +48,19 @@ class Projects(unittest.TestCase):
             self.assertTrue(compare.configuration(project, project.no_emit)["compilerOptions"]["noEmit"])
             self.assertFalse(compare.configuration(project, project.emit)["compilerOptions"]["noEmit"])
 
+    def test_a_package_left_out_of_the_install(self):
+        workspace = "packages:\n  - a/*\n\nallowBuilds:\n  x: false\n"
+        lockfile = ("importers:\n\n  a/bun:\n    x: 1\n\n  a/deno:\n    dependencies:\n      '@std/path':\n"
+                    "        version: '@jsr/std__path@1.1.6'\n\npackages:\n\n  '@jsr/std__path@1.1.6':\n"
+                    "    resolution: {}\n\n  '@types/node@1.0.0':\n    resolution: {}\n\nsnapshots:\n\n"
+                    "  '@jsr/std__path@1.1.6': {}\n\n  '@types/node@1.0.0': {}\n")
+        self.assertEqual(compare.leave_out(workspace, lockfile, "a/deno", "@jsr/"), (
+            "packages:\n  - a/*\n  - '!a/deno'\n\nallowBuilds:\n  x: false\n",
+            "importers:\n\n  a/bun:\n    x: 1\n\npackages:\n\n  '@types/node@1.0.0':\n"
+            "    resolution: {}\n\nsnapshots:\n\n  '@types/node@1.0.0': {}\n"))
+        with self.assertRaises(SystemExit):
+            compare.leave_out(workspace, "importers:\n", "a/deno", "@jsr/")
+
     def test_counters(self):
         answer = Answer(0, b"Files:              249\nSymbols:       214,891\n", b"")
         self.assertEqual(compare.counters(answer), {"Files": 249, "Symbols": 214891})
