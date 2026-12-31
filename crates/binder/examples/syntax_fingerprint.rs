@@ -229,11 +229,7 @@ impl FingerprintSource for Binder<'_> {
             kind: node.kind,
             pos: node.pos,
             end: node.end,
-            flags: if id == self.source.root && lazy_js_doc_has_import_type(self.source) {
-                node.flags | NodeFlags::POSSIBLY_CONTAINS_DYNAMIC_IMPORT.bits()
-            } else {
-                node.flags
-            },
+            flags: node.flags | lazy_js_doc_flags(self.source, id),
             literal_flags: node.literal_flags() & !(u16::from(node.has_lazy_js_doc()) << 14),
             data_kind: data.kind(),
             parent: node.parent,
@@ -318,7 +314,7 @@ impl FingerprintSource for Binder<'_> {
 
     fn bind_node(&self, id: NodeId) -> BindNodeFacts<'_> {
         BindNodeFacts {
-            flags: self.flags_of(id).bits(),
+            flags: self.flags_of(id).bits() | lazy_js_doc_flags(self.source, id),
             symbol: self.node_symbol.get(&id).copied(),
             local_symbol: self.node_local_symbol.get(&id).copied(),
             locals: self.locals.get(&id).map(table_facts),
@@ -355,9 +351,12 @@ impl FingerprintSource for Binder<'_> {
     }
 }
 
-/// Whether a comment that was not parsed with its file has an import type,
-/// which marks a file whose parse meets one.
-fn lazy_js_doc_has_import_type(source: &SourceFile) -> bool {
+/// The flags of `id` that a comment would have given it, had it been parsed
+/// with its file: an import type marks the file whose parse meets one.
+fn lazy_js_doc_flags(source: &SourceFile, id: NodeId) -> i32 {
+    if id != source.root {
+        return 0;
+    }
     let mut stack = Vec::new();
     for host in source.arena.node_ids() {
         if source.arena.node(host).has_lazy_js_doc() {
@@ -368,14 +367,14 @@ fn lazy_js_doc_has_import_type(source: &SourceFile) -> bool {
     while let Some(id) = stack.pop() {
         let node = source.arena.node(id);
         if node.kind == SyntaxKind::ImportType {
-            return true;
+            return NodeFlags::POSSIBLY_CONTAINS_DYNAMIC_IMPORT.bits();
         }
         for_each_child(&source.arena, node, |child| {
             stack.push(child);
             false
         });
     }
-    false
+    0
 }
 
 fn table_facts(table: &SymbolTable) -> TableFacts<'_> {
