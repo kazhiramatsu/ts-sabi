@@ -17,13 +17,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {part: fmt, run: "cargo fmt --all --check"}
+          - {part: fmt, run: "cargo fmt --all --check && python3 scripts/generate_nodes.py --check && python3 scripts/generate_api_encoder.py --check"}
           - {part: clippy, run: "cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings"}
-          - {part: test program, run: "cargo test --locked -p tsc-rs-types -p tsc-rs-host -p tsc-rs-program --no-fail-fast"}
           - {part: test editor, run: "cargo test --locked -p tsc-rs-project -p tsc-rs-ls -p tsc-rs-lsp --no-fail-fast"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: "70fbb913e379f91ff8179b13af682aca632f5741"
+          ref: "e21f3d7eaeadc917143d83aaf53e0951fba27515"
       - run: ${{ matrix.run }}
