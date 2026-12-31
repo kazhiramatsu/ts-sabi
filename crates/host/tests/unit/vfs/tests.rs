@@ -62,6 +62,25 @@ fn normalize_resolves_segments_separators_and_drive_roots() {
 }
 
 #[test]
+fn a_path_is_rooted_where_it_has_a_normal_form() {
+    for path in [
+        "/",
+        "/a/../b",
+        "\\\\server\\share",
+        "c:",
+        "C:\\Work",
+        "c:/work",
+        "",
+        "relative/x.ts",
+        "cc:/work",
+        "bundled:///libs/lib.d.ts",
+        "^/untitled/ts-nul-authority/a.ts",
+    ] {
+        assert_eq!(is_rooted(path), normalize(path).is_ok(), "{path}");
+    }
+}
+
+#[test]
 fn insensitive_names_fold_and_keep_their_spelling() {
     for spelling in ["foo", "Foo"] {
         let upper = spelling == "Foo";

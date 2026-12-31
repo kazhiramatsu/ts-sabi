@@ -503,7 +503,7 @@ impl<'a> ProjectCollectionBuilder<'a> {
                 project.program_files_watch = project
                     .program_files_watch
                     .as_ref()
-                    .map(|watch| Arc::new(watch.clone_with(seen.files().clone())));
+                    .map(|watch| Arc::new(watch.clone_with(Arc::clone(seen.files()))));
             }
             project.seen = Arc::new(seen);
             project.dirty = false;
@@ -569,7 +569,7 @@ impl<'a> ProjectCollectionBuilder<'a> {
             format!("program files for {}", project.id),
             WATCH_ALL,
             relative_pattern_support,
-            move |files: &BTreeMap<String, String>| {
+            move |files: &Arc<BTreeMap<String, String>>| {
                 resolution_lookup_globs(
                     &workspace,
                     &library,

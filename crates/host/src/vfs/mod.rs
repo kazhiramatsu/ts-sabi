@@ -368,6 +368,12 @@ pub fn normalize(path: &str) -> io::Result<String> {
     Ok(normal)
 }
 
+/// Whether [`normalize`] accepts `path`: it is rooted at `/` or a drive.
+fn is_rooted(path: &str) -> bool {
+    let separators = ['/', '\\'];
+    path.starts_with(separators) || is_drive(path.split(separators).next().unwrap_or_default())
+}
+
 /// The components of a normalized path: `/a/b` is `a`, `b`; `c:/a` is
 /// `c:`, `a`.
 fn components(normal: &str) -> impl Iterator<Item = &str> {

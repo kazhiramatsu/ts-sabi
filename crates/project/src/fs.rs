@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::SystemTime;
 
 use tsc_diagnostics::{JsStr, SharedText};
@@ -82,7 +82,10 @@ impl Paths {
     /// tsgo `tspath.ToPath` (`CaseSensitivity.PathKey`): an encoded dynamic
     /// URI name keeps its case, its root ending with a separator.
     pub(crate) fn to_path(&self, file_name: &str) -> String {
-        let absolute = self.absolute(file_name);
+        self.path_of_absolute(self.absolute(file_name))
+    }
+
+    fn path_of_absolute(&self, absolute: String) -> String {
         if tsc_program::is_encoded_dynamic_file_name(&absolute) {
             tsc_program::canonical_dynamic_uri_path(absolute)
         } else if self.case_sensitive {
@@ -303,7 +306,9 @@ pub(crate) struct SnapshotFsBuilder {
     /// The file system the build reads, the open documents over it.
     base: Arc<dyn FileSystem>,
     paths: Paths,
-    files: Mutex<Files>,
+    /// Locked for a look at them or a change, never while a file is read:
+    /// the loader's workers look up and read theirs at the same time.
+    files: RwLock<Files>,
     aliases: Mutex<Aliases>,
     overlays: Overlays,
 }
@@ -319,7 +324,7 @@ impl SnapshotFsBuilder {
         Self {
             base,
             paths,
-            files: Mutex::new(files),
+            files: RwLock::new(files),
             aliases: Mutex::new(aliases),
             overlays,
         }
@@ -357,7 +362,15 @@ impl SnapshotFsBuilder {
     }
 
     fn with_files<T>(&self, operation: impl FnOnce(&mut Files) -> T) -> T {
-        operation(&mut self.files.lock().unwrap_or_else(PoisonError::into_inner))
+        operation(&mut self.files.write().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn cached_file(&self, path: &str) -> Option<Arc<CachedFile>> {
+        self.files
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(path)
+            .cloned()
     }
 
     /// tsgo `recordRealpathAlias`: a file in `node_modules` first read
@@ -492,40 +505,45 @@ impl SnapshotFsBuilder {
     /// when gone), or the open document (never cached), or the file read
     /// from the base and cached.
     pub(crate) fn get(&self, file_name: &str) -> Option<Arc<CachedFile>> {
-        let path = self.paths.to_path(file_name);
-        if let Some(overlay) = self.overlays.get(&path) {
-            if !self.with_files(|files| files.contains_key(&path)) {
-                return Some(overlay.cached_file());
+        self.get_by_path(file_name, &self.paths.to_path(file_name))
+    }
+
+    fn get_by_path(&self, file_name: &str, path: &str) -> Option<Arc<CachedFile>> {
+        let cached = self.cached_file(path);
+        let file = match &cached {
+            Some(entry) if !entry.needs_reload => return Some(Arc::clone(entry)),
+            Some(entry) => {
+                let read = self.base.read_contents(&entry.file_name);
+                read.ok().map(|content| entry.reloaded(content.into()))
             }
-        }
+            None => {
+                if let Some(overlay) = self.overlays.get(path) {
+                    return Some(overlay.cached_file());
+                }
+                let read = self.base.read_contents(file_name);
+                read.ok().map(|content| CachedFile {
+                    file_name: file_name.to_owned(),
+                    content: content.into(),
+                    needs_reload: false,
+                    realpath_path: self.realpath_alias(file_name, path),
+                    line_map: OnceLock::new(),
+                    ecma_line_info: OnceLock::new(),
+                })
+            }
+        };
+        let file = file.map(Arc::new);
         self.with_files(|files| {
-            let cached = files.get(&path).cloned();
-            let read_name = match &cached {
-                Some(entry) if !entry.needs_reload => return Some(Arc::clone(entry)),
-                Some(entry) => entry.file_name.clone(),
-                None => file_name.to_owned(),
-            };
-            match self.base.read_contents(&read_name) {
-                Ok(content) => {
-                    let entry = Arc::new(match &cached {
-                        Some(entry) => entry.reloaded(content.into()),
-                        None => CachedFile {
-                            realpath_path: self.realpath_alias(&read_name, &path),
-                            line_map: OnceLock::new(),
-                            ecma_line_info: OnceLock::new(),
-                            file_name: read_name,
-                            content: content.into(),
-                            needs_reload: false,
-                        },
-                    });
-                    Arc::make_mut(files).insert(path, Arc::clone(&entry));
-                    Some(entry)
-                }
-                Err(_) => {
-                    self.remove_entry(files, &path, false);
-                    None
-                }
+            // Of two threads that read one file, both hand out the first's.
+            if let Some(entry) = files.get(path).filter(|entry| !entry.needs_reload) {
+                return Some(Arc::clone(entry));
             }
+            match &file {
+                Some(file) => {
+                    Arc::make_mut(files).insert(path.to_owned(), Arc::clone(file));
+                }
+                None => self.remove_entry(files, path, false),
+            }
+            file
         })
     }
 
@@ -537,14 +555,17 @@ impl SnapshotFsBuilder {
     /// tsgo `FileExists`: a cached file exists while it can be read; others
     /// as the base says.
     pub(crate) fn file_exists(&self, file_name: &str) -> bool {
-        if self.is_open_file(&self.paths.to_path(file_name)) {
+        self.file_exists_by_path(file_name, &self.paths.to_path(file_name))
+    }
+
+    fn file_exists_by_path(&self, file_name: &str, path: &str) -> bool {
+        if self.is_open_file(path) {
             return true;
         }
-        let cached = self.with_files(|files| files.contains_key(&self.paths.to_path(file_name)));
-        if cached {
-            self.get(file_name).is_some()
-        } else {
-            self.base.is_file(file_name)
+        match self.cached_file(path) {
+            Some(entry) if !entry.needs_reload => true,
+            Some(_) => self.get_by_path(file_name, path).is_some(),
+            None => self.base.is_file(file_name),
         }
     }
 
@@ -940,7 +961,7 @@ impl FileSystem for SnapshotView {
 pub(crate) struct SeenFiles {
     /// The files the build looked at: path to file name (tsgo
     /// `seenFiles`).
-    files: BTreeMap<String, String>,
+    files: Arc<BTreeMap<String, String>>,
     missing_directories: BTreeSet<String>,
 }
 
@@ -951,7 +972,7 @@ impl SeenFiles {
     }
 
     /// The files the build looked at, path to file name.
-    pub(crate) fn files(&self) -> &BTreeMap<String, String> {
+    pub(crate) fn files(&self) -> &Arc<BTreeMap<String, String>> {
         &self.files
     }
 
@@ -992,8 +1013,20 @@ impl<'a> SourceFs<'a> {
     /// tsgo `Track`: a file the program read without this file system.
     pub(crate) fn track_file(&self, path: String, file_name: String) {
         self.track(|seen| {
-            seen.files.insert(path, file_name);
+            Arc::make_mut(&mut seen.files).insert(path, file_name);
         });
+    }
+
+    /// The path of the file, recorded as one the build looked at.
+    fn look_at(&self, file_name: &str) -> String {
+        let paths = &self.builder.paths;
+        if self.seen.is_none() {
+            return paths.to_path(file_name);
+        }
+        let absolute = paths.absolute(file_name);
+        let path = paths.path_of_absolute(absolute.clone());
+        self.track_file(path.clone(), absolute);
+        path
     }
 
     pub(crate) fn into_seen(self) -> SeenFiles {
@@ -1014,34 +1047,22 @@ impl FileSystem for SourceFs<'_> {
         self.builder.base.case_sensitive()
     }
 
-    /// A build's reads are the snapshot's files (read once from the file
-    /// system, under its lock) and what it records is a set, so tsgo's
-    /// parallel program loader reads it as the loading thread would.
+    /// A build's reads are the snapshot's files (each has one content for
+    /// the build) and what it records is a set, so tsgo's parallel program
+    /// loader reads it as the loading thread would.
     fn permits_parallel_reads(&self) -> bool {
         true
     }
 
     fn read(&self, path: &str) -> io::Result<Vec<u8>> {
-        self.track(|seen| {
-            seen.files.insert(
-                self.builder.paths.to_path(path),
-                self.builder.paths.absolute(path),
-            );
-        });
         self.builder
-            .get(path)
+            .get_by_path(path, &self.look_at(path))
             .map(|file| file.content.to_vec())
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
     }
     fn read_contents(&self, path: &str) -> io::Result<tsc_host::SourceRead> {
-        self.track(|seen| {
-            seen.files.insert(
-                self.builder.paths.to_path(path),
-                self.builder.paths.absolute(path),
-            );
-        });
         self.builder
-            .get(path)
+            .get_by_path(path, &self.look_at(path))
             .map(|file| file.content.source_read())
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
     }
@@ -1083,21 +1104,15 @@ impl FileSystem for SourceFs<'_> {
     }
 
     fn is_file(&self, path: &str) -> bool {
-        self.track(|seen| {
-            seen.files.insert(
-                self.builder.paths.to_path(path),
-                self.builder.paths.absolute(path),
-            );
-        });
-        self.builder.file_exists(path)
+        self.builder.file_exists_by_path(path, &self.look_at(path))
     }
 
     fn is_dir(&self, path: &str) -> bool {
         let exists = self.builder.base.is_dir(path);
-        if !exists {
+        if !exists && self.seen.is_some() {
+            let directory = self.builder.paths.to_path(path);
             self.track(|seen| {
-                seen.missing_directories
-                    .insert(self.builder.paths.to_path(path));
+                seen.missing_directories.insert(directory);
             });
         }
         exists
