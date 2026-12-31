@@ -687,6 +687,35 @@ fn os_writes_report_go_path_errors() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// A text the process's file system reads is shared from there on; one with
+/// a byte order mark, or not UTF-8, is still the bytes to decode.
+#[test]
+fn os_reads_share_the_text_that_needs_no_decoding() {
+    let root = std::env::temp_dir().join(format!("tsc-rs-osfs-read-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let fs = OsFs::new(true);
+    let path = root.join("a.ts");
+    let path = path.to_str().unwrap();
+    let cases: [(&[u8], bool); 4] = [
+        ("const a = 'é';".as_bytes(), true),
+        (b"", true),
+        (b"\xEF\xBB\xBFconst a = 1;", false),
+        (b"const a = '\xFF';", false),
+    ];
+    for (contents, shared) in cases {
+        std::fs::write(path, contents).unwrap();
+        let read = fs.read_contents(path).unwrap();
+        assert_eq!(matches!(read, crate::SourceRead::Text(_)), shared);
+        assert_eq!(read.as_bytes(), contents);
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(
+        fs.read_contents(path).err().unwrap().kind(),
+        io::ErrorKind::NotFound
+    );
+}
+
 /// tsgo `osvfs.WriteFile` truncates as it opens. The process's file system
 /// overwrites an existing file in place and cuts it only when it was longer:
 /// whatever the file held, it ends as exactly the new contents, it stays the

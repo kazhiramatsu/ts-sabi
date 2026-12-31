@@ -2,7 +2,10 @@
 
 use std::fs;
 use std::io;
+use std::path::Path;
 use std::time::SystemTime;
+
+use tsc_diagnostics::{read_text_file, TextRead};
 
 use super::{DirEntry, FileSystem, FileType, Metadata};
 
@@ -29,6 +32,13 @@ impl FileSystem for OsFs {
 
     fn read(&self, path: &str) -> io::Result<Vec<u8>> {
         fs::read(path)
+    }
+
+    fn read_contents(&self, path: &str) -> io::Result<crate::SourceRead> {
+        Ok(match read_text_file(Path::new(path))? {
+            TextRead::Text(text) => crate::SourceRead::Text(text),
+            TextRead::Bytes(bytes) => crate::SourceRead::Bytes(bytes),
+        })
     }
 
     fn metadata(&self, path: &str) -> io::Result<Metadata> {
