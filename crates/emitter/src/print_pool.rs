@@ -16,7 +16,7 @@ const JOBS_WAITING_PER_WORKER: usize = 2;
 pub(crate) const PENDING_UNITS_PER_OWNER: usize = 32;
 
 type Panic = Box<dyn Any + Send + 'static>;
-type Job = Box<dyn FnOnce(&mut Option<crate::Printer>) + Send + 'static>;
+type Job<'scope> = Box<dyn FnOnce(&mut Option<crate::Printer>) + Send + 'scope>;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PrintPoolPeak {
@@ -34,20 +34,44 @@ struct Usage {
 }
 
 #[derive(Default)]
-struct QueueState {
-    jobs: VecDeque<Job>,
+struct SignalState {
     closed: bool,
     retired: u64,
 }
 
+/// What the idle workers wait for. It is apart from the jobs, which borrow:
+/// a credit may outlive the pool (a tree released on a thread of its own
+/// holds one) and signals its end here.
 #[derive(Default)]
-struct WorkQueue {
-    state: Mutex<QueueState>,
+struct Signals {
+    state: Mutex<SignalState>,
     ready: Condvar,
 }
 
+struct WorkQueue<'scope> {
+    jobs: Mutex<VecDeque<Job<'scope>>>,
+    signals: Arc<Signals>,
+}
+
+impl<'scope> WorkQueue<'scope> {
+    /// The job that has waited longest.
+    fn take(&self) -> Option<Job<'scope>> {
+        self.jobs.lock().expect("emit queue").pop_front()
+    }
+
+    /// Queue a job and wake a worker for it. The job is in the queue before
+    /// the signals' lock is taken, so a worker that found none before this
+    /// is waiting by then.
+    fn push(&self, job: Job<'scope>) {
+        self.jobs.lock().expect("emit queue").push_back(job);
+        let state = self.signals.state.lock().expect("emit signals");
+        assert!(!state.closed, "emit pool is open");
+        self.signals.ready.notify_one();
+    }
+}
+
 struct Credits {
-    queue: Arc<WorkQueue>,
+    signals: Arc<Signals>,
     usage: Mutex<Usage>,
     units: usize,
     bytes: usize,
@@ -100,9 +124,10 @@ impl Drop for CreditState {
         // Results were allocated by a print worker and can be freed here
         // by the owner. Wake idle workers so their allocator can collect
         // those remote frees before more output accumulates.
-        let mut queue = self.credits.queue.state.lock().expect("emit queue");
-        queue.retired = queue.retired.wrapping_add(1);
-        self.credits.queue.ready.notify_all();
+        let signals = &self.credits.signals;
+        let mut state = signals.state.lock().expect("emit signals");
+        state.retired = state.retired.wrapping_add(1);
+        signals.ready.notify_all();
     }
 }
 
@@ -136,15 +161,19 @@ impl<T> PendingPrint<T> {
 }
 
 #[derive(Default)]
-struct Workers {
-    handles: Vec<std::thread::JoinHandle<()>>,
+struct Workers<'scope> {
+    handles: Vec<std::thread::ScopedJoinHandle<'scope, ()>>,
     refused: bool,
 }
 
-pub struct EmitPrintPool {
-    queue: Arc<WorkQueue>,
+pub struct EmitPrintPool<'scope, 'env> {
+    scope: &'scope std::thread::Scope<'scope, 'env>,
+    /// Where a worker writes the files it printed; without one, the prints
+    /// hand their files back to the owner.
+    sink: Option<&'scope dyn crate::SharedOutputSink>,
+    queue: Arc<WorkQueue<'scope>>,
     credits: Arc<Credits>,
-    workers: Mutex<Workers>,
+    workers: Mutex<Workers<'scope>>,
     /// Workers no owner uses: the budget's unused part, plus one for every
     /// owner that has finished its own work ([`Self::release_owner`]).
     spare: std::sync::atomic::AtomicUsize,
@@ -155,7 +184,12 @@ pub struct EmitPrintPool {
     start_failure: Arc<Mutex<Option<Panic>>>,
 }
 
-impl EmitPrintPool {
+impl<'scope> EmitPrintPool<'scope, '_> {
+    /// Where the prints write their files themselves.
+    pub(crate) fn sink(&self) -> Option<&'scope dyn crate::SharedOutputSink> {
+        self.sink
+    }
+
     /// Small plans keep two printer heaps; larger plans can use three.
     /// Call before submissions, when the program's emit plan is fixed.
     pub fn set_planned_units(&mut self, units: usize) {
@@ -201,14 +235,7 @@ impl EmitPrintPool {
     /// Run the print that has waited longest, if one waits: what an owner
     /// does instead of sleeping until its own print is finished.
     pub(crate) fn run_waiting(&self, printer: &mut Option<crate::Printer>) -> bool {
-        let job = self
-            .queue
-            .state
-            .lock()
-            .expect("emit queue")
-            .jobs
-            .pop_front();
-        match job {
+        match self.queue.take() {
             Some(job) => {
                 job(printer);
                 true
@@ -227,16 +254,17 @@ impl EmitPrintPool {
             match std::thread::Builder::new()
                 .name("tsc-rs-worker".to_owned())
                 .stack_size(tsc_program::WORKER_STACK_BYTES)
-                .spawn(move || {
+                .spawn_scoped(self.scope, move || {
                     if let Err(panic) = catch_unwind(tsc_program::run_thread_start_hook) {
                         *failure.lock().expect("worker start failure") = Some(panic);
                     }
+                    let signals = &queue.signals;
                     let mut printer = None;
                     let mut collected = None;
                     loop {
-                        let mut state = queue.state.lock().expect("emit queue");
+                        let mut state = signals.state.lock().expect("emit signals");
                         let job = loop {
-                            if let Some(job) = state.jobs.pop_front() {
+                            if let Some(job) = queue.take() {
                                 break Some(job);
                             }
                             if state.closed {
@@ -253,9 +281,9 @@ impl EmitPrintPool {
                                         .get_or_insert(panic);
                                 }
                                 collected = Some(retired);
-                                state = queue.state.lock().expect("emit queue");
+                                state = signals.state.lock().expect("emit signals");
                             } else {
-                                state = queue.ready.wait(state).expect("emit queue");
+                                state = signals.ready.wait(state).expect("emit signals");
                             }
                         };
                         drop(state);
@@ -299,7 +327,7 @@ impl EmitPrintPool {
     pub(crate) fn submit<T: Send + 'static>(
         &self,
         credit: PrintCredit,
-        work: impl FnOnce(&mut Option<crate::Printer>) -> T + Send + 'static,
+        work: impl FnOnce(&mut Option<crate::Printer>) -> T + Send + 'scope,
     ) -> PendingPrint<T> {
         self.credits
             .usage
@@ -310,7 +338,7 @@ impl EmitPrintPool {
         let (sender, result) = mpsc::sync_channel(1);
         let active = Arc::clone(&self.active);
         active.fetch_add(1, std::sync::atomic::Ordering::Release);
-        let job: Job = Box::new(move |printer: &mut Option<crate::Printer>| {
+        let job: Job<'scope> = Box::new(move |printer: &mut Option<crate::Printer>| {
             let output = catch_unwind(AssertUnwindSafe(|| work(printer)));
             if output.is_err() {
                 *printer = None;
@@ -320,11 +348,8 @@ impl EmitPrintPool {
             let _ = sender.send((output, credit));
         });
         if self.start_workers() {
-            let mut queue = self.queue.state.lock().expect("emit queue");
-            assert!(!queue.closed, "emit pool is open");
             // The producer acquired a unit credit before retaining this input.
-            queue.jobs.push_back(job);
-            self.queue.ready.notify_one();
+            self.queue.push(job);
         } else {
             // A refused thread leaves this exact work on its owner.
             job(&mut None);
@@ -340,12 +365,12 @@ impl EmitPrintPool {
     }
 }
 
-impl Drop for EmitPrintPool {
+impl Drop for EmitPrintPool<'_, '_> {
     fn drop(&mut self) {
         {
-            let mut queue = self.queue.state.lock().expect("emit queue");
-            queue.closed = true;
-            self.queue.ready.notify_all();
+            let signals = &self.queue.signals;
+            signals.state.lock().expect("emit signals").closed = true;
+            signals.ready.notify_all();
         }
         let handles = std::mem::take(&mut self.workers.lock().expect("emit workers").handles);
         let mut failure = None;
@@ -368,22 +393,34 @@ impl Drop for EmitPrintPool {
     }
 }
 
-impl EmitPrintPool {
-    /// A pool for `owners` within a budget of `workers`; a one-worker budget
-    /// has none. When the owners take every worker, the pool starts without
-    /// a spare one: its submissions run on their owner until an owner
-    /// releases its worker ([`Self::release_owner`]).
-    pub fn for_budget(workers: usize, owners: usize, byte_limit: usize) -> Option<Self> {
+impl<'scope, 'env> EmitPrintPool<'scope, 'env> {
+    /// A pool for `owners` within a budget of `workers`, whose threads run in
+    /// `scope`; a one-worker budget has none. When the owners take every
+    /// worker, the pool starts without a spare one: its submissions run on
+    /// their owner until an owner releases its worker
+    /// ([`Self::release_owner`]). With a `sink`, a print writes its files.
+    pub fn for_budget(
+        scope: &'scope std::thread::Scope<'scope, 'env>,
+        workers: usize,
+        owners: usize,
+        byte_limit: usize,
+        sink: Option<&'scope dyn crate::SharedOutputSink>,
+    ) -> Option<Self> {
         if workers < 2 || owners == 0 {
             return None;
         }
         let spare = workers.saturating_sub(owners);
         let capacity = owners * PENDING_UNITS_PER_OWNER;
-        let queue = Arc::new(WorkQueue::default());
+        let signals = Arc::new(Signals::default());
         let pool = Self {
-            queue: Arc::clone(&queue),
+            scope,
+            sink,
+            queue: Arc::new(WorkQueue {
+                jobs: Mutex::default(),
+                signals: Arc::clone(&signals),
+            }),
             credits: Arc::new(Credits {
-                queue,
+                signals,
                 usage: Mutex::new(Usage::default()),
                 units: capacity,
                 bytes: byte_limit,
@@ -405,10 +442,12 @@ fn with_print_pool<T>(
     workers: usize,
     owners: usize,
     byte_limit: usize,
-    operation: impl FnOnce(Option<&EmitPrintPool>) -> T,
+    operation: impl FnOnce(Option<&EmitPrintPool<'_, '_>>) -> T,
 ) -> T {
-    let pool = EmitPrintPool::for_budget(workers, owners, byte_limit);
-    operation(pool.as_ref())
+    std::thread::scope(|scope| {
+        let pool = EmitPrintPool::for_budget(scope, workers, owners, byte_limit, None);
+        operation(pool.as_ref())
+    })
 }
 
 #[cfg(test)]

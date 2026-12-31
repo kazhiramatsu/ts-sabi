@@ -2866,290 +2866,308 @@ impl ProgramSession {
                 .map(|_| std::sync::Mutex::new(PreludeSlot::Pending))
                 .collect()
         };
-        // With declaration output the checkers own the transforms (in their
-        // resolver's order) and the pool prints beside them; a checker that
-        // has emitted its units gives its worker to the prints, so the fast
-        // preset (one checker a worker) gets print workers as its checkers
-        // finish. Without declaration output every worker emits units of
-        // its own, one a job, and no worker is spare.
-        let mut print_pool = declaration_output
-            .then(|| {
-                tsc_emitter::EmitPrintPool::for_budget(
-                    worker_budget.max_workers(),
-                    checker_budget.checkers(),
-                    16 * 1024 * 1024,
-                )
-            })
-            .flatten();
-        if let Some(pool) = &mut print_pool {
-            pool.set_planned_units(preflight.plan().units().len());
-            pool.set_reserved_workers(if eager_emit_enabled {
-                prelude_candidates.len().min(2)
-            } else {
-                0
-            });
-        }
-        let prelude = |snapshot: &ProgramSnapshot| {
-            let started = std::time::Instant::now();
-            let next = std::sync::atomic::AtomicUsize::new(0);
-            let prepare_next = || {
-                while let Some(&(id, _)) =
-                    prelude_candidates.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-                {
-                    let Some(expected_name) = emit_host.expected_source_name(id) else {
-                        continue;
-                    };
-                    let document = snapshot
-                        .documents()
-                        .get(id.index())
-                        .filter(|document| {
-                            document.source().file_name.as_js() == expected_name.as_js()
-                        })
-                        .or_else(|| {
-                            snapshot.documents().iter().find(|document| {
+        // The print workers run in this scope: they write the files they
+        // print through the shared sink, which outlives it.
+        let (checked, emissions) = std::thread::scope(|print_workers| {
+            // With declaration output the checkers own the transforms (in their
+            // resolver's order) and the pool prints beside them; a checker that
+            // has emitted its units gives its worker to the prints, so the fast
+            // preset (one checker a worker) gets print workers as its checkers
+            // finish. Without declaration output every worker emits units of
+            // its own, one a job, and no worker is spare.
+            let mut print_pool = declaration_output
+                .then(|| {
+                    tsc_emitter::EmitPrintPool::for_budget(
+                        print_workers,
+                        worker_budget.max_workers(),
+                        checker_budget.checkers(),
+                        16 * 1024 * 1024,
+                        eager_sink,
+                    )
+                })
+                .flatten();
+            if let Some(pool) = &mut print_pool {
+                pool.set_planned_units(preflight.plan().units().len());
+                pool.set_reserved_workers(if eager_emit_enabled {
+                    prelude_candidates.len().min(2)
+                } else {
+                    0
+                });
+            }
+            let prelude = |snapshot: &ProgramSnapshot| {
+                let started = std::time::Instant::now();
+                let next = std::sync::atomic::AtomicUsize::new(0);
+                let prepare_next = || {
+                    while let Some(&(id, _)) = prelude_candidates
+                        .get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                    {
+                        let Some(expected_name) = emit_host.expected_source_name(id) else {
+                            continue;
+                        };
+                        let document = snapshot
+                            .documents()
+                            .get(id.index())
+                            .filter(|document| {
                                 document.source().file_name.as_js() == expected_name.as_js()
                             })
-                        });
-                    let Some(document) = document else {
-                        continue;
-                    };
-                    if let Ok(prepared) =
-                        tsc_emitter::prepare_emit_source(document.source(), Some(id))
-                    {
-                        if let Ok(mut slot) = prelude_slots[id.index()].lock() {
-                            if matches!(*slot, PreludeSlot::Pending) {
-                                *slot = PreludeSlot::Ready(Box::new(prepared));
+                            .or_else(|| {
+                                snapshot.documents().iter().find(|document| {
+                                    document.source().file_name.as_js() == expected_name.as_js()
+                                })
+                            });
+                        let Some(document) = document else {
+                            continue;
+                        };
+                        if let Ok(prepared) =
+                            tsc_emitter::prepare_emit_source(document.source(), Some(id))
+                        {
+                            if let Ok(mut slot) = prelude_slots[id.index()].lock() {
+                                if matches!(*slot, PreludeSlot::Pending) {
+                                    *slot = PreludeSlot::Ready(Box::new(prepared));
+                                }
                             }
                         }
                     }
+                };
+                // Two preparers: the largest source alone takes most of the time.
+                std::thread::scope(|scope| {
+                    if prelude_candidates.len() > 1 {
+                        let _ = std::thread::Builder::new()
+                            .name("tsc-rs-emit-prelude".to_owned())
+                            .stack_size(tsc_program::WORKER_STACK_BYTES)
+                            .spawn_scoped(scope, || {
+                                tsc_program::run_thread_start_hook();
+                                prepare_next();
+                            });
+                    }
+                    prepare_next();
+                });
+                if let Some(pool) = &print_pool {
+                    pool.set_reserved_workers(0);
+                }
+                if tsc_types::trace::enabled() {
+                    tsc_types::trace::mark(
+                        &format!(
+                            "emit: prelude ({} sources, {} bytes)",
+                            prelude_candidates.len(),
+                            prepared_bytes
+                        ),
+                        started,
+                    );
                 }
             };
-            // Two preparers: the largest source alone takes most of the time.
-            std::thread::scope(|scope| {
-                if prelude_candidates.len() > 1 {
-                    let _ = std::thread::Builder::new()
-                        .name("tsc-rs-emit-prelude".to_owned())
-                        .stack_size(tsc_program::WORKER_STACK_BYTES)
-                        .spawn_scoped(scope, || {
-                            tsc_program::run_thread_start_hook();
-                            prepare_next();
-                        });
-                }
-                prepare_next();
-            });
-            if let Some(pool) = &print_pool {
-                pool.set_reserved_workers(0);
-            }
-            if tsc_types::trace::enabled() {
-                tsc_types::trace::mark(
-                    &format!(
-                        "emit: prelude ({} sources, {} bytes)",
-                        prelude_candidates.len(),
-                        prepared_bytes
-                    ),
-                    started,
-                );
-            }
-        };
-        let prelude: Option<tsc_checker::ShardPreludeClosure<'_>> =
-            (!prelude_candidates.is_empty()).then_some(&prelude);
-        let (checked, emissions) = {
-            let mut gate = |snapshot: &ProgramSnapshot,
-                            checked: &CheckResult,
-                            sessions: &[CheckerSession<'_>],
-                            files_by_shard: &[Vec<usize>]|
-             -> bool {
-                if let Some(partial) = checked.partial_checks.first() {
-                    gate_outcome = Some(GateOutcome::Failed(DriverError::IncompleteCheck {
-                        file_name: partial.file_name.clone(),
-                        start: partial.start,
-                        length: partial.length,
-                        reason: partial.reason.clone(),
-                        additional_partial_checks: checked.partial_checks.len().saturating_sub(1),
-                    }));
-                    return false;
-                }
-                let gate_started = std::time::Instant::now();
-                let mut diagnostics = emit_session_diagnostics(&prepared, checked);
-                if let Some(facts) = &checked.incremental {
-                    let command = incremental::CommandDiagnosticFacts::of(&diagnostics, false);
-                    driver.store_check(
-                        facts,
-                        command.semantic_cached()
-                            && prepared.compiler_options().no_check != Some(true),
-                    );
-                    diagnostics.extend_semantic(driver.cached_semantic_diagnostics());
-                }
-                let mut diagnostic_gate = diagnostics.gate();
-                let work_counters = check_work_counters(checked);
-                let checked_host = CheckedEmitHost {
-                    prepared: &emit_host,
-                    snapshot,
-                    prepared_sources: None,
-                };
-                tsc_types::trace::mark("emit: gate diagnostics", gate_started);
-                if diagnostic_gate.wants_declaration_diagnostics(
-                    prepared.compiler_options(),
-                    preflight.diagnostics(),
-                ) {
-                    // tsc's handleNoEmitOptions transforms every source's
-                    // declarations before any emit; here each source is
-                    // transformed against the resolver of the shard that
-                    // checked it, on the worker budget, and the merged
-                    // result feeds the gate.
-                    let declaration_started = std::time::Instant::now();
-                    match sharded_declaration_diagnostics(
-                        &checked_host,
-                        &emit_host,
-                        preflight.declaration_paths(&checked_host),
-                        sessions,
-                        files_by_shard,
-                        worker_budget,
-                        0,
-                        false,
-                        driver.declaration_file_filter().as_deref(),
+            let prelude: Option<tsc_checker::ShardPreludeClosure<'_>> =
+                (!prelude_candidates.is_empty()).then_some(&prelude);
+            let (checked, emissions) = {
+                let mut gate = |snapshot: &ProgramSnapshot,
+                                checked: &CheckResult,
+                                sessions: &[CheckerSession<'_>],
+                                files_by_shard: &[Vec<usize>]|
+                 -> bool {
+                    if let Some(partial) = checked.partial_checks.first() {
+                        gate_outcome = Some(GateOutcome::Failed(DriverError::IncompleteCheck {
+                            file_name: partial.file_name.clone(),
+                            start: partial.start,
+                            length: partial.length,
+                            reason: partial.reason.clone(),
+                            additional_partial_checks: checked
+                                .partial_checks
+                                .len()
+                                .saturating_sub(1),
+                        }));
+                        return false;
+                    }
+                    let gate_started = std::time::Instant::now();
+                    let mut diagnostics = emit_session_diagnostics(&prepared, checked);
+                    if let Some(facts) = &checked.incremental {
+                        let command = incremental::CommandDiagnosticFacts::of(&diagnostics, false);
+                        driver.store_check(
+                            facts,
+                            command.semantic_cached()
+                                && prepared.compiler_options().no_check != Some(true),
+                        );
+                        diagnostics.extend_semantic(driver.cached_semantic_diagnostics());
+                    }
+                    let mut diagnostic_gate = diagnostics.gate();
+                    let work_counters = check_work_counters(checked);
+                    let checked_host = CheckedEmitHost {
+                        prepared: &emit_host,
+                        snapshot,
+                        prepared_sources: None,
+                    };
+                    tsc_types::trace::mark("emit: gate diagnostics", gate_started);
+                    if diagnostic_gate.wants_declaration_diagnostics(
+                        prepared.compiler_options(),
+                        preflight.diagnostics(),
                     ) {
-                        Ok(mut declaration) => {
-                            // tsgo `HandleNoEmitOnError` asks the incremental
-                            // program, which records each file's declaration
-                            // errors and adds the cached ones of the others.
-                            let from_cache = driver.record_declaration_diagnostics(&declaration);
-                            if !from_cache.is_empty() {
-                                declaration.extend(from_cache);
-                                sort_and_dedupe_diagnostics(&mut declaration);
+                        // tsc's handleNoEmitOptions transforms every source's
+                        // declarations before any emit; here each source is
+                        // transformed against the resolver of the shard that
+                        // checked it, on the worker budget, and the merged
+                        // result feeds the gate.
+                        let declaration_started = std::time::Instant::now();
+                        match sharded_declaration_diagnostics(
+                            &checked_host,
+                            &emit_host,
+                            preflight.declaration_paths(&checked_host),
+                            sessions,
+                            files_by_shard,
+                            worker_budget,
+                            0,
+                            false,
+                            driver.declaration_file_filter().as_deref(),
+                        ) {
+                            Ok(mut declaration) => {
+                                // tsgo `HandleNoEmitOnError` asks the incremental
+                                // program, which records each file's declaration
+                                // errors and adds the cached ones of the others.
+                                let from_cache =
+                                    driver.record_declaration_diagnostics(&declaration);
+                                if !from_cache.is_empty() {
+                                    declaration.extend(from_cache);
+                                    sort_and_dedupe_diagnostics(&mut declaration);
+                                }
+                                diagnostic_gate =
+                                    diagnostic_gate.with_declaration_diagnostics(declaration);
                             }
-                            diagnostic_gate =
-                                diagnostic_gate.with_declaration_diagnostics(declaration);
+                            Err(error) => {
+                                gate_outcome = Some(GateOutcome::Failed(DriverError::Emit(error)));
+                                return false;
+                            }
+                        }
+                        tsc_types::trace::mark(
+                            "emit: declaration diagnostics (per shard)",
+                            declaration_started,
+                        );
+                    }
+                    let begin_started = std::time::Instant::now();
+                    let started = begin_emit_files(
+                        None,
+                        &checked_host,
+                        &preflight,
+                        selection,
+                        &diagnostic_gate,
+                    );
+                    tsc_types::trace::mark("emit: begin_emit_files", begin_started);
+                    match started {
+                        Ok(EmitFilesStart::Blocked(outcome)) => {
+                            gate_outcome =
+                                Some(GateOutcome::Blocked(*outcome, diagnostics, work_counters));
+                            false
+                        }
+                        Ok(EmitFilesStart::Ready(session)) => {
+                            gate_outcome =
+                                Some(GateOutcome::Ready(session, diagnostics, work_counters));
+                            true
                         }
                         Err(error) => {
                             gate_outcome = Some(GateOutcome::Failed(DriverError::Emit(error)));
-                            return false;
+                            false
                         }
                     }
-                    tsc_types::trace::mark(
-                        "emit: declaration diagnostics (per shard)",
-                        declaration_started,
-                    );
-                }
-                let begin_started = std::time::Instant::now();
-                let started =
-                    begin_emit_files(None, &checked_host, &preflight, selection, &diagnostic_gate);
-                tsc_types::trace::mark("emit: begin_emit_files", begin_started);
-                match started {
-                    Ok(EmitFilesStart::Blocked(outcome)) => {
-                        gate_outcome =
-                            Some(GateOutcome::Blocked(*outcome, diagnostics, work_counters));
-                        false
-                    }
-                    Ok(EmitFilesStart::Ready(session)) => {
-                        gate_outcome =
-                            Some(GateOutcome::Ready(session, diagnostics, work_counters));
-                        true
-                    }
-                    Err(error) => {
-                        gate_outcome = Some(GateOutcome::Failed(DriverError::Emit(error)));
-                        false
-                    }
-                }
-            };
-            let emit = |snapshot: &ProgramSnapshot,
-                        sessions: &[CheckerSession<'_>],
-                        files_by_shard: &[Vec<usize>]|
-             -> Result<Vec<ShardEmission>, UnitEmitError> {
-                // tsgo `Program.Emit`: the program's emit is one span.
-                let _span = tracing
-                    .as_ref()
-                    .map(|tracing| tracing.begin(TracePhase::Emit, "emit", TraceArgs::new()));
-                let checked_host = CheckedEmitHost {
-                    prepared: &emit_host,
-                    snapshot,
-                    prepared_sources: Some(&prelude_slots),
                 };
-                // Each planned unit belongs to the shard that checked its
-                // source; every session then emits its own units in one
-                // resolver borrow on the worker budget (tsgo's shape: each
-                // checker emits the files it checked), so no two workers
-                // contend for one session's resolver.
-                let mut owner_by_name = std::collections::HashMap::new();
-                for (shard, files) in files_by_shard.iter().enumerate() {
-                    for &file in files {
-                        owner_by_name
-                            .insert(snapshot.document(file).source().file_name.as_js(), shard);
-                    }
-                }
-                let mut units_by_shard: Vec<Vec<usize>> = vec![Vec::new(); sessions.len()];
-                for (unit, name) in unit_names.iter().enumerate() {
-                    if let Some(&shard) = name
+                let emit = |snapshot: &ProgramSnapshot,
+                            sessions: &[CheckerSession<'_>],
+                            files_by_shard: &[Vec<usize>]|
+                 -> Result<Vec<ShardEmission>, UnitEmitError> {
+                    // tsgo `Program.Emit`: the program's emit is one span.
+                    let _span = tracing
                         .as_ref()
-                        .and_then(|name| owner_by_name.get(&name.as_js()))
-                    {
-                        units_by_shard[shard].push(unit);
-                    }
-                }
-                // Shards that already emitted their units eagerly, for this
-                // very assignment (a serial replay presents another one).
-                let mut stashed = std::mem::take(
-                    &mut *eager_emissions
-                        .lock()
-                        .expect("eager shard emissions are never poisoned"),
-                );
-                stashed.resize_with(sessions.len().max(stashed.len()), || None);
-                for (shard, entry) in stashed.iter_mut().enumerate() {
-                    if entry
-                        .as_ref()
-                        .is_some_and(|(files, _)| files_by_shard.get(shard) != Some(files))
-                    {
-                        *entry = None;
-                    }
-                }
-                // Units a shard already emitted eagerly leave its job; a
-                // shard whose eager emit failed keeps no job (its error is
-                // reported below). Without declaration output the pool takes
-                // one unit per job, so every worker shares the tail the last
-                // shards leave behind; with declaration output a shard's
-                // units stay one ordered job.
-                let mut jobs: Vec<(usize, Vec<usize>)> = Vec::new();
-                for (shard, units) in units_by_shard.into_iter().enumerate() {
-                    let remaining: Vec<usize> = match stashed.get(shard) {
-                        Some(Some((_, Ok(emitted)))) => {
-                            let emitted = emitted
-                                .iter()
-                                .map(|emission| emission.unit())
-                                .collect::<std::collections::HashSet<_>>();
-                            units
-                                .into_iter()
-                                .filter(|unit| !emitted.contains(unit))
-                                .collect()
-                        }
-                        Some(Some((_, Err(_)))) => Vec::new(),
-                        _ => units,
+                        .map(|tracing| tracing.begin(TracePhase::Emit, "emit", TraceArgs::new()));
+                    let checked_host = CheckedEmitHost {
+                        prepared: &emit_host,
+                        snapshot,
+                        prepared_sources: Some(&prelude_slots),
                     };
-                    if remaining.is_empty() {
-                        continue;
+                    // Each planned unit belongs to the shard that checked its
+                    // source; every session then emits its own units in one
+                    // resolver borrow on the worker budget (tsgo's shape: each
+                    // checker emits the files it checked), so no two workers
+                    // contend for one session's resolver.
+                    let mut owner_by_name = std::collections::HashMap::new();
+                    for (shard, files) in files_by_shard.iter().enumerate() {
+                        for &file in files {
+                            owner_by_name
+                                .insert(snapshot.document(file).source().file_name.as_js(), shard);
+                        }
                     }
-                    if declaration_output {
-                        jobs.push((shard, remaining));
-                    } else {
-                        jobs.extend(remaining.into_iter().map(|unit| (shard, vec![unit])));
+                    let mut units_by_shard: Vec<Vec<usize>> = vec![Vec::new(); sessions.len()];
+                    for (unit, name) in unit_names.iter().enumerate() {
+                        if let Some(&shard) = name
+                            .as_ref()
+                            .and_then(|name| owner_by_name.get(&name.as_js()))
+                        {
+                            units_by_shard[shard].push(unit);
+                        }
                     }
-                }
-                let weight = |(_, units): &(usize, Vec<usize>)| {
-                    units
-                        .iter()
-                        .map(|&unit| {
-                            preflight.plan().units()[unit]
-                                .root()
-                                .source_files()
-                                .first()
-                                .and_then(|&id| emit_host.prepared.source_file(id))
-                                .map_or(0, |source| source.text().len())
-                        })
-                        .sum::<usize>()
-                };
-                let results = worker_budget.map_ordered(jobs, weight, |(shard, units)| {
-                    let mut eager = eager_sink.map(tsc_emitter::EagerUnitSink);
-                    sessions[shard].with_emit_resolver(|resolver| {
-                        tsc_emitter::PlannedUnitEmitter::new(resolver, &checked_host, &preflight)
+                    // Shards that already emitted their units eagerly, for this
+                    // very assignment (a serial replay presents another one).
+                    let mut stashed = std::mem::take(
+                        &mut *eager_emissions
+                            .lock()
+                            .expect("eager shard emissions are never poisoned"),
+                    );
+                    stashed.resize_with(sessions.len().max(stashed.len()), || None);
+                    for (shard, entry) in stashed.iter_mut().enumerate() {
+                        if entry
+                            .as_ref()
+                            .is_some_and(|(files, _)| files_by_shard.get(shard) != Some(files))
+                        {
+                            *entry = None;
+                        }
+                    }
+                    // Units a shard already emitted eagerly leave its job; a
+                    // shard whose eager emit failed keeps no job (its error is
+                    // reported below). Without declaration output the pool takes
+                    // one unit per job, so every worker shares the tail the last
+                    // shards leave behind; with declaration output a shard's
+                    // units stay one ordered job.
+                    let mut jobs: Vec<(usize, Vec<usize>)> = Vec::new();
+                    for (shard, units) in units_by_shard.into_iter().enumerate() {
+                        let remaining: Vec<usize> = match stashed.get(shard) {
+                            Some(Some((_, Ok(emitted)))) => {
+                                let emitted = emitted
+                                    .iter()
+                                    .map(|emission| emission.unit())
+                                    .collect::<std::collections::HashSet<_>>();
+                                units
+                                    .into_iter()
+                                    .filter(|unit| !emitted.contains(unit))
+                                    .collect()
+                            }
+                            Some(Some((_, Err(_)))) => Vec::new(),
+                            _ => units,
+                        };
+                        if remaining.is_empty() {
+                            continue;
+                        }
+                        if declaration_output {
+                            jobs.push((shard, remaining));
+                        } else {
+                            jobs.extend(remaining.into_iter().map(|unit| (shard, vec![unit])));
+                        }
+                    }
+                    let weight = |(_, units): &(usize, Vec<usize>)| {
+                        units
+                            .iter()
+                            .map(|&unit| {
+                                preflight.plan().units()[unit]
+                                    .root()
+                                    .source_files()
+                                    .first()
+                                    .and_then(|&id| emit_host.prepared.source_file(id))
+                                    .map_or(0, |source| source.text().len())
+                            })
+                            .sum::<usize>()
+                    };
+                    let results = worker_budget.map_ordered(jobs, weight, |(shard, units)| {
+                        let mut eager = eager_sink.map(tsc_emitter::EagerUnitSink);
+                        sessions[shard].with_emit_resolver(|resolver| {
+                            tsc_emitter::PlannedUnitEmitter::new(
+                                resolver,
+                                &checked_host,
+                                &preflight,
+                            )
                             .with_print_pool(print_pool.as_ref())
                             .emit(
                                 &requests_for(&units),
@@ -3157,261 +3175,266 @@ impl ProgramSession {
                                     .as_mut()
                                     .map(|sink| sink as &mut dyn tsc_emitter::OutputSink),
                             )
-                    })
-                });
-                let mut units = Vec::with_capacity(results.len());
-                let mut first_error: Option<UnitEmitError> = None;
-                let eager_results = stashed.into_iter().flatten().map(|(_, result)| result);
-                for result in eager_results.chain(results) {
-                    match result {
-                        Ok(emitted) => units.extend(emitted),
-                        Err(error) => {
-                            if first_error
-                                .as_ref()
-                                .is_none_or(|first| error.unit < first.unit)
-                            {
-                                first_error = Some(error);
+                        })
+                    });
+                    let mut units = Vec::with_capacity(results.len());
+                    let mut first_error: Option<UnitEmitError> = None;
+                    let eager_results = stashed.into_iter().flatten().map(|(_, result)| result);
+                    for result in eager_results.chain(results) {
+                        match result {
+                            Ok(emitted) => units.extend(emitted),
+                            Err(error) => {
+                                if first_error
+                                    .as_ref()
+                                    .is_none_or(|first| error.unit < first.unit)
+                                {
+                                    first_error = Some(error);
+                                }
                             }
                         }
                     }
-                }
-                // finish_emit_files orders the products by plan unit,
-                // whichever thread emitted them.
-                if let Some(error) = first_error {
-                    return Err(error);
-                }
-                Ok(vec![ShardEmission {
-                    units,
-                    checked_source_files: sessions
-                        .iter()
-                        .map(CheckerSession::checked_source_files)
-                        .fold(0u32, u32::saturating_add),
-                }])
-            };
-            // The tail protocol of the eager emit: the last shard to finish
-            // checking claims the tail (`tail_claimed`) and emits its
-            // heaviest remaining unit at once; every other shard keeps
-            // emitting its own units in plan order until the tail owner
-            // opens the pool (`pool_open`), which then balances whatever is
-            // left across every worker.
-            let tail_claimed = std::sync::atomic::AtomicBool::new(false);
-            let pool_open = std::sync::atomic::AtomicBool::new(false);
-            let eager = |shard: usize,
-                         snapshot: &ProgramSnapshot,
-                         session: &CheckerSession<'_>,
-                         files: &[usize],
-                         checking: &std::sync::atomic::AtomicUsize| {
-                use std::sync::atomic::Ordering;
-                let owned = files
-                    .iter()
-                    .map(|&file| {
-                        let source = snapshot.document(file).source();
-                        (source.file_name.as_js(), source.text().len())
-                    })
-                    .collect::<std::collections::HashMap<_, _>>();
-                // The shard's units in plan order, each with its source size
-                // (the pool's job weight).
-                let units = unit_names
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(unit, name)| {
-                        name.as_ref()
-                            .and_then(|name| owned.get(&name.as_js()))
-                            .map(|&size| (unit, size))
-                    })
-                    .collect::<Vec<_>>();
-                if units.is_empty() {
-                    // A last shard without units of its own opens the pool
-                    // for the units the other shards leave behind.
-                    if checking.load(Ordering::Acquire) == 0 {
-                        pool_open.store(true, Ordering::Release);
+                    // finish_emit_files orders the products by plan unit,
+                    // whichever thread emitted them.
+                    if let Some(error) = first_error {
+                        return Err(error);
                     }
-                    // Its worker is free for the other shards' prints.
-                    if let Some(pool) = &print_pool {
-                        pool.release_owner();
-                    }
-                    return tsc_checker::ShardEagerState::Retained;
-                }
-                let emit_started = std::time::Instant::now();
-                let checked_host = CheckedEmitHost {
-                    prepared: &emit_host,
-                    snapshot,
-                    prepared_sources: Some(&prelude_slots),
+                    Ok(vec![ShardEmission {
+                        units,
+                        checked_source_files: sessions
+                            .iter()
+                            .map(CheckerSession::checked_source_files)
+                            .fold(0u32, u32::saturating_add),
+                    }])
                 };
-                let mut eager_unit_sink = eager_sink.map(tsc_emitter::EagerUnitSink);
-                // A shard emits its own units in plan order while another
-                // shard is still checking: that work overlaps the check. Once
-                // it is the last shard checking, the coordinator's pool takes
-                // the remaining units so that every worker shares them. The
-                // pool only starts after every shard thread has joined,
-                // though, and another shard may still be inside an eager
-                // unit; the heaviest remaining unit of the last shard (the
-                // one that decides the tail) therefore starts here at once
-                // instead of waiting for that join. With declaration output a
-                // shard's units are one ordered pool job anyway, so the last
-                // shard simply finishes them in order.
-                let (emitted, failure, owns_tail) = session.with_emit_resolver(|resolver| {
-                    if declaration_output && print_pool.is_some() {
-                        let units = units.iter().map(|&(unit, _)| unit).collect::<Vec<_>>();
-                        return match tsc_emitter::PlannedUnitEmitter::new(
-                            resolver,
-                            &checked_host,
-                            &preflight,
-                        )
-                        .with_print_pool(print_pool.as_ref())
-                        .emit(
-                            &requests_for(&units),
-                            eager_unit_sink
-                                .as_mut()
-                                .map(|sink| sink as &mut dyn tsc_emitter::OutputSink),
-                        ) {
-                            Ok(emitted) => (emitted, None, false),
-                            Err(error) => (Vec::new(), Some(error), false),
+                // The tail protocol of the eager emit: the last shard to finish
+                // checking claims the tail (`tail_claimed`) and emits its
+                // heaviest remaining unit at once; every other shard keeps
+                // emitting its own units in plan order until the tail owner
+                // opens the pool (`pool_open`), which then balances whatever is
+                // left across every worker.
+                let tail_claimed = std::sync::atomic::AtomicBool::new(false);
+                let pool_open = std::sync::atomic::AtomicBool::new(false);
+                let eager =
+                    |shard: usize,
+                     snapshot: &ProgramSnapshot,
+                     session: &CheckerSession<'_>,
+                     files: &[usize],
+                     checking: &std::sync::atomic::AtomicUsize| {
+                        use std::sync::atomic::Ordering;
+                        let owned = files
+                            .iter()
+                            .map(|&file| {
+                                let source = snapshot.document(file).source();
+                                (source.file_name.as_js(), source.text().len())
+                            })
+                            .collect::<std::collections::HashMap<_, _>>();
+                        // The shard's units in plan order, each with its source size
+                        // (the pool's job weight).
+                        let units = unit_names
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(unit, name)| {
+                                name.as_ref()
+                                    .and_then(|name| owned.get(&name.as_js()))
+                                    .map(|&size| (unit, size))
+                            })
+                            .collect::<Vec<_>>();
+                        if units.is_empty() {
+                            // A last shard without units of its own opens the pool
+                            // for the units the other shards leave behind.
+                            if checking.load(Ordering::Acquire) == 0 {
+                                pool_open.store(true, Ordering::Release);
+                            }
+                            // Its worker is free for the other shards' prints.
+                            if let Some(pool) = &print_pool {
+                                pool.release_owner();
+                            }
+                            return tsc_checker::ShardEagerState::Retained;
+                        }
+                        let emit_started = std::time::Instant::now();
+                        let checked_host = CheckedEmitHost {
+                            prepared: &emit_host,
+                            snapshot,
+                            prepared_sources: Some(&prelude_slots),
                         };
-                    }
-                    let mut emitted = Vec::new();
-                    let mut remaining = units.clone();
-                    // The shard that finds every check finished before it
-                    // has emitted anything is the last one checking (the
-                    // count drops before this closure runs).
-                    let mut owns_tail = false;
-                    let mut first = true;
-                    while !remaining.is_empty() {
-                        if checking.load(Ordering::Acquire) == 0 && !owns_tail {
-                            if first
-                                && tail_claimed
-                                    .compare_exchange(
-                                        false,
-                                        true,
-                                        Ordering::AcqRel,
-                                        Ordering::Acquire,
+                        let mut eager_unit_sink = eager_sink.map(tsc_emitter::EagerUnitSink);
+                        // A shard emits its own units in plan order while another
+                        // shard is still checking: that work overlaps the check. Once
+                        // it is the last shard checking, the coordinator's pool takes
+                        // the remaining units so that every worker shares them. The
+                        // pool only starts after every shard thread has joined,
+                        // though, and another shard may still be inside an eager
+                        // unit; the heaviest remaining unit of the last shard (the
+                        // one that decides the tail) therefore starts here at once
+                        // instead of waiting for that join. With declaration output a
+                        // shard's units are one ordered pool job anyway, so the last
+                        // shard simply finishes them in order.
+                        let (emitted, failure, owns_tail) =
+                            session.with_emit_resolver(|resolver| {
+                                if declaration_output && print_pool.is_some() {
+                                    let units =
+                                        units.iter().map(|&(unit, _)| unit).collect::<Vec<_>>();
+                                    return match tsc_emitter::PlannedUnitEmitter::new(
+                                        resolver,
+                                        &checked_host,
+                                        &preflight,
                                     )
-                                    .is_ok()
-                            {
-                                owns_tail = true;
-                            } else if pool_open.load(Ordering::Acquire) {
-                                break;
-                            }
+                                    .with_print_pool(print_pool.as_ref())
+                                    .emit(
+                                        &requests_for(&units),
+                                        eager_unit_sink
+                                            .as_mut()
+                                            .map(|sink| sink as &mut dyn tsc_emitter::OutputSink),
+                                    ) {
+                                        Ok(emitted) => (emitted, None, false),
+                                        Err(error) => (Vec::new(), Some(error), false),
+                                    };
+                                }
+                                let mut emitted = Vec::new();
+                                let mut remaining = units.clone();
+                                // The shard that finds every check finished before it
+                                // has emitted anything is the last one checking (the
+                                // count drops before this closure runs).
+                                let mut owns_tail = false;
+                                let mut first = true;
+                                while !remaining.is_empty() {
+                                    if checking.load(Ordering::Acquire) == 0 && !owns_tail {
+                                        if first
+                                            && tail_claimed
+                                                .compare_exchange(
+                                                    false,
+                                                    true,
+                                                    Ordering::AcqRel,
+                                                    Ordering::Acquire,
+                                                )
+                                                .is_ok()
+                                        {
+                                            owns_tail = true;
+                                        } else if pool_open.load(Ordering::Acquire) {
+                                            break;
+                                        }
+                                    }
+                                    first = false;
+                                    let index = if owns_tail && !declaration_output {
+                                        remaining
+                                            .iter()
+                                            .enumerate()
+                                            .max_by_key(|(_, (_, size))| *size)
+                                            .map_or(0, |(index, _)| index)
+                                    } else {
+                                        0
+                                    };
+                                    let (unit, _) = remaining.remove(index);
+                                    let requests = requests_for(&[unit]);
+                                    if requests.is_empty() {
+                                        // Not pending in the incremental program.
+                                        if owns_tail && !declaration_output {
+                                            break;
+                                        }
+                                        continue;
+                                    }
+                                    match tsc_emitter::emit_planned_units_with_kinds(
+                                        resolver,
+                                        &checked_host,
+                                        &preflight,
+                                        &requests,
+                                        eager_unit_sink
+                                            .as_mut()
+                                            .map(|sink| sink as &mut dyn tsc_emitter::OutputSink),
+                                    ) {
+                                        Ok(units) => emitted.extend(units),
+                                        Err(error) => return (emitted, Some(error), owns_tail),
+                                    }
+                                    if owns_tail && !declaration_output {
+                                        break;
+                                    }
+                                }
+                                (emitted, None, owns_tail)
+                            });
+                        // This shard's transforms are done (its emit drained its
+                        // prints): its worker joins the print pool.
+                        if let Some(pool) = &print_pool {
+                            pool.release_owner();
                         }
-                        first = false;
-                        let index = if owns_tail && !declaration_output {
-                            remaining
-                                .iter()
-                                .enumerate()
-                                .max_by_key(|(_, (_, size))| *size)
-                                .map_or(0, |(index, _)| index)
-                        } else {
-                            0
-                        };
-                        let (unit, _) = remaining.remove(index);
-                        let requests = requests_for(&[unit]);
-                        if requests.is_empty() {
-                            // Not pending in the incremental program.
-                            if owns_tail && !declaration_output {
-                                break;
-                            }
-                            continue;
+                        if owns_tail {
+                            pool_open.store(true, Ordering::Release);
                         }
-                        match tsc_emitter::emit_planned_units_with_kinds(
-                            resolver,
-                            &checked_host,
-                            &preflight,
-                            &requests,
-                            eager_unit_sink
-                                .as_mut()
-                                .map(|sink| sink as &mut dyn tsc_emitter::OutputSink),
-                        ) {
-                            Ok(units) => emitted.extend(units),
-                            Err(error) => return (emitted, Some(error), owns_tail),
+                        if tsc_types::trace::enabled() {
+                            tsc_types::trace::mark(
+                                &format!(
+                                    "shard {shard}: emit (eager, {} of {} units{})",
+                                    emitted.len(),
+                                    units.len(),
+                                    if owns_tail { ", tail owner" } else { "" }
+                                ),
+                                emit_started,
+                            );
                         }
-                        if owns_tail && !declaration_output {
-                            break;
+                        if emitted.is_empty() && failure.is_none() {
+                            // Nothing emitted here: the pool takes every unit.
+                            return tsc_checker::ShardEagerState::Retained;
                         }
-                    }
-                    (emitted, None, owns_tail)
-                });
-                // This shard's transforms are done (its emit drained its
-                // prints): its worker joins the print pool.
+                        let mut stash = eager_emissions
+                            .lock()
+                            .expect("eager shard emissions are never poisoned");
+                        if stash.len() <= shard {
+                            stash.resize_with(shard + 1, || None);
+                        }
+                        stash[shard] = Some((
+                            files.to_vec(),
+                            match failure {
+                                Some(error) => Err(error),
+                                None => Ok(emitted),
+                            },
+                        ));
+                        tsc_checker::ShardEagerState::Retained
+                    };
+                let eager: tsc_checker::ShardEagerClosure<'_> = &eager;
+                let mut sharded_emit = ShardedEmit {
+                    gate: &mut gate,
+                    emit: &emit,
+                    emissions: None,
+                    eager: eager_emit_enabled.then_some(eager),
+                    eager_verdict: None,
+                    prelude: if eager_emit_enabled { prelude } else { None },
+                };
+                let checked = check_program_with_authoritative_modules_at_for_emit_with_checkers(
+                    &inputs.libs,
+                    &inputs.files,
+                    &inputs.lib_metadata,
+                    &inputs.file_metadata,
+                    prepared.compiler_options(),
+                    &inputs.current_directory,
+                    &factory,
+                    worker_budget,
+                    checker_budget,
+                    &mut sharded_emit,
+                    IncrementalRequest {
+                        facts: incremental_facts_requested,
+                        planner: incremental_facts_requested
+                            .then_some(&mut planner as &mut IncrementalPlanner<'_>),
+                    },
+                    SyntacticDiagnosticsGate::CloseTheCheck,
+                )
+                .map_err(|failure| map_authoritative_failure(&prepared, failure))?;
+                (checked, sharded_emit.emissions.take())
+            };
+
+            if tsc_types::trace::detail() {
                 if let Some(pool) = &print_pool {
-                    pool.release_owner();
-                }
-                if owns_tail {
-                    pool_open.store(true, Ordering::Release);
-                }
-                if tsc_types::trace::enabled() {
-                    tsc_types::trace::mark(
-                        &format!(
-                            "shard {shard}: emit (eager, {} of {} units{})",
-                            emitted.len(),
-                            units.len(),
-                            if owns_tail { ", tail owner" } else { "" }
-                        ),
-                        emit_started,
+                    let peak = pool.peak();
+                    eprintln!(
+                        "[emit-print] peak_units={} charged_bytes={} submitted={} workers={}",
+                        peak.units, peak.charged_bytes, peak.submitted, peak.workers
                     );
                 }
-                if emitted.is_empty() && failure.is_none() {
-                    // Nothing emitted here: the pool takes every unit.
-                    return tsc_checker::ShardEagerState::Retained;
-                }
-                let mut stash = eager_emissions
-                    .lock()
-                    .expect("eager shard emissions are never poisoned");
-                if stash.len() <= shard {
-                    stash.resize_with(shard + 1, || None);
-                }
-                stash[shard] = Some((
-                    files.to_vec(),
-                    match failure {
-                        Some(error) => Err(error),
-                        None => Ok(emitted),
-                    },
-                ));
-                tsc_checker::ShardEagerState::Retained
-            };
-            let eager: tsc_checker::ShardEagerClosure<'_> = &eager;
-            let mut sharded_emit = ShardedEmit {
-                gate: &mut gate,
-                emit: &emit,
-                emissions: None,
-                eager: eager_emit_enabled.then_some(eager),
-                eager_verdict: None,
-                prelude: if eager_emit_enabled { prelude } else { None },
-            };
-            let checked = check_program_with_authoritative_modules_at_for_emit_with_checkers(
-                &inputs.libs,
-                &inputs.files,
-                &inputs.lib_metadata,
-                &inputs.file_metadata,
-                prepared.compiler_options(),
-                &inputs.current_directory,
-                &factory,
-                worker_budget,
-                checker_budget,
-                &mut sharded_emit,
-                IncrementalRequest {
-                    facts: incremental_facts_requested,
-                    planner: incremental_facts_requested
-                        .then_some(&mut planner as &mut IncrementalPlanner<'_>),
-                },
-                SyntacticDiagnosticsGate::CloseTheCheck,
-            )
-            .map_err(|failure| map_authoritative_failure(&prepared, failure))?;
-            (checked, sharded_emit.emissions.take())
-        };
-
-        if tsc_types::trace::detail() {
-            if let Some(pool) = &print_pool {
-                let peak = pool.peak();
-                eprintln!(
-                    "[emit-print] peak_units={} charged_bytes={} submitted={} workers={}",
-                    peak.units, peak.charged_bytes, peak.submitted, peak.workers
-                );
             }
-        }
-        // Owners consumed or canceled pending results before the guard's
-        // checkpoint. Canceled jobs have no checker borrow; join every print
-        // worker before finishing writes.
-        drop(print_pool);
+            // Owners consumed or canceled pending results before the guard's
+            // checkpoint. Canceled jobs have no checker borrow; join every print
+            // worker before finishing writes.
+            drop(print_pool);
+            Ok::<_, DriverError>((checked, emissions))
+        })?;
 
         // tsgo emitBuildInfo after the emit (or the skipped emit) of an
         // incremental program.

@@ -315,26 +315,28 @@ fn three_print_workers_cover_a_larger_spare_budget() {
 
 #[test]
 fn a_small_plan_limits_printer_heaps_before_jobs_start() {
-    let mut pool = EmitPrintPool::for_budget(10, 4, 64).unwrap();
-    pool.set_planned_units(187);
-    let barrier = Arc::new(Barrier::new(3));
-    let jobs = (0..5)
-        .map(|index| {
-            let barrier = Arc::clone(&barrier);
-            pool.submit(pool.acquire().unwrap(), move |_| {
-                if index < 2 {
-                    barrier.wait();
-                }
-                index
+    std::thread::scope(|scope| {
+        let mut pool = EmitPrintPool::for_budget(scope, 10, 4, 64, None).unwrap();
+        pool.set_planned_units(187);
+        let barrier = Arc::new(Barrier::new(3));
+        let jobs = (0..5)
+            .map(|index| {
+                let barrier = Arc::clone(&barrier);
+                pool.submit(pool.acquire().unwrap(), move |_| {
+                    if index < 2 {
+                        barrier.wait();
+                    }
+                    index
+                })
             })
-        })
-        .collect::<Vec<_>>();
-    barrier.wait();
-    assert_eq!(
-        jobs.into_iter()
-            .map(|job| job.finish().0)
-            .collect::<Vec<_>>(),
-        [0, 1, 2, 3, 4]
-    );
-    assert_eq!(pool.peak().workers, 2);
+            .collect::<Vec<_>>();
+        barrier.wait();
+        assert_eq!(
+            jobs.into_iter()
+                .map(|job| job.finish().0)
+                .collect::<Vec<_>>(),
+            [0, 1, 2, 3, 4]
+        );
+        assert_eq!(pool.peak().workers, 2);
+    });
 }
