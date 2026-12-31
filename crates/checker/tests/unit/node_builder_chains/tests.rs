@@ -405,11 +405,11 @@ fn the_index_of_external_modules_answers_as_the_scan_of_every_module() {
             "export { Shape as Form } from \"./source\";\nexport interface Own {}\n",
         ),
         ("/project/star.ts", "export * from \"./renamed\";\n"),
-        // `Beside` is not among the exports of a module with an `export =`,
+        // `beside` is not among the exports of a module with an `export =`,
         // and the module contains it all the same.
         (
             "/project/equals.ts",
-            "import { Circle } from \"./source\";\nexport interface Beside {}\nexport = Circle;\n",
+            "import { Circle } from \"./source\";\nexport const beside = 1;\nexport = Circle;\n",
         ),
         ("/project/script.ts", "interface Global {}\n"),
         ("/project/main.ts", "export {};\n"),
@@ -419,7 +419,7 @@ fn the_index_of_external_modules_answers_as_the_scan_of_every_module() {
             (0, SyntaxKind::InterfaceDeclaration, "Shape", vec![0, 1, 2]),
             (0, SyntaxKind::ClassDeclaration, "Circle", vec![0, 3]),
             (1, SyntaxKind::InterfaceDeclaration, "Own", vec![1, 2]),
-            (3, SyntaxKind::InterfaceDeclaration, "Beside", vec![3]),
+            (3, SyntaxKind::VariableDeclaration, "beside", vec![3]),
             (4, SyntaxKind::InterfaceDeclaration, "Global", vec![]),
         ];
         for (file, kind, name, expected) in cases {
