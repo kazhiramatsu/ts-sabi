@@ -1070,6 +1070,24 @@ fn parameter_properties_are_workspace_symbols() {
     );
 }
 
+/// tsgo answers the first 256 matches by score, name and file: here the
+/// two files' declarations of the first 128 names.
+#[test]
+fn workspace_symbols_are_the_first_256_of_every_file() {
+    let text: String = (0..200)
+        .map(|number| format!("const item{number:03} = {number};\n"))
+        .collect();
+    let files = [("/b.ts", text.as_str()), ("/a.ts", text.as_str())];
+    let found = workspace_symbols(&files, "item");
+    let names: Vec<String> = found.into_iter().map(|(name, ..)| name).collect();
+    let expected: Vec<String> = (0..256)
+        .map(|index| format!("item{:03}", index / 2))
+        .collect();
+    assert_eq!(names, expected);
+    // An upper case letter matches only itself.
+    assert!(workspace_symbols(&files, "Item").is_empty());
+}
+
 /// navigateToSymbolIterator: a computed name's property access is named by
 /// its property.
 #[test]

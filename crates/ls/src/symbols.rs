@@ -16,7 +16,7 @@ use tsc_lsproto::{
     SymbolKind, WorkspaceSymbolResponse,
 };
 use tsc_program::uri::file_name_to_document_uri;
-use tsc_syntax::{NodeData, NodeId, SourceFile, SyntaxKind};
+use tsc_syntax::{DeclarationMap, NodeData, NodeId, SourceFile, SyntaxKind};
 use tsc_types::ModifierFlags;
 
 use crate::language_service::{LanguageService, LsError};
@@ -918,6 +918,28 @@ fn module_name(source: &SourceFile, mut node: NodeId) -> String {
     result
 }
 
+/// The most symbols tsgo's `ProvideWorkspaceSymbols` answers.
+const MAX_WORKSPACE_SYMBOLS: usize = 256;
+
+/// What tsgo's `compareDeclarationInfos` orders a match by.
+struct MatchKey<'m> {
+    score: usize,
+    name: &'m str,
+    path: &'m str,
+    position: u32,
+}
+
+impl MatchKey<'_> {
+    fn compare(&self, other: &MatchKey<'_>) -> Ordering {
+        self.score
+            .cmp(&other.score)
+            .then_with(|| compare_strings_case_insensitive(self.name, other.name))
+            .then_with(|| self.name.cmp(other.name))
+            .then_with(|| self.path.cmp(other.path))
+            .then_with(|| self.position.cmp(&other.position))
+    }
+}
+
 /// A declaration matching a workspace symbol query (tsgo
 /// `DeclarationInfo`), with its answer.
 pub struct WorkspaceSymbolMatch {
@@ -931,15 +953,27 @@ pub struct WorkspaceSymbolMatch {
     symbol: Option<SymbolInformation>,
 }
 
+impl WorkspaceSymbolMatch {
+    fn key(&self) -> MatchKey<'_> {
+        MatchKey {
+            score: self.score,
+            name: &self.name,
+            path: &self.path,
+            position: self.position,
+        }
+    }
+}
+
 impl LanguageService<'_> {
     /// tsgo `ProvideWorkspaceSymbols`' part of one program: the matches of
     /// its files (the declaration files only of a program with TypeScript
     /// files; no library or `node_modules` file when the preferences leave
-    /// them out), by file path.
+    /// them out). Only the program's first [`MAX_WORKSPACE_SYMBOLS`] can be
+    /// among the answer's.
     pub fn workspace_symbol_matches(
         &mut self,
         query: &str,
-    ) -> Result<Vec<(String, Vec<WorkspaceSymbolMatch>)>, LsError> {
+    ) -> Result<Vec<WorkspaceSymbolMatch>, LsError> {
         let exclude_library_symbols =
             self.user_preferences().exclude_library_symbols_in_nav_to == Some(true);
         let matches = self.with_program_request(false, |request| {
@@ -954,8 +988,9 @@ impl LanguageService<'_> {
                         .to_string_lossy(),
                 )
             });
-            let mut files = Vec::new();
-            for file in 0..file_count {
+            let mut found: Vec<(MatchKey<'_>, &SourceFile, NodeId)> = Vec::new();
+            let paths: Vec<std::cell::OnceCell<String>> = vec![Default::default(); file_count];
+            for (file, path) in paths.iter().enumerate() {
                 let source = request.state.binder.source(file);
                 let file_name = source.file_name.to_string_lossy().into_owned();
                 let library = request
@@ -970,28 +1005,38 @@ impl LanguageService<'_> {
                 if !included || excluded {
                     continue;
                 }
-                let mut matches = Vec::new();
-                for (name, declarations) in declaration_map(request.state, source) {
-                    let Some(score) = match_score(&name, query) else {
+                for (name, declarations) in declaration_map(request.state, source).iter() {
+                    let Some(score) = match_score(name, query) else {
                         continue;
                     };
-                    for declaration in declarations {
-                        matches.push(WorkspaceSymbolMatch {
-                            path: path_key(request.prepared, &file_name),
-                            name: name.clone(),
+                    let path = path.get_or_init(|| path_key(request.prepared, &file_name));
+                    found.extend(declarations.iter().map(|&declaration| {
+                        let key = MatchKey {
                             score,
+                            name,
+                            path,
                             position: source.arena.node(declaration).pos,
-                            symbol: request.workspace_symbol_information(
-                                source,
-                                &name,
-                                declaration,
-                            ),
-                        });
-                    }
+                        };
+                        (key, source, declaration)
+                    }));
                 }
-                files.push((path_key(request.prepared, &file_name), matches));
             }
-            Ok(files)
+            if found.len() > MAX_WORKSPACE_SYMBOLS {
+                found.select_nth_unstable_by(MAX_WORKSPACE_SYMBOLS, |(left, ..), (right, ..)| {
+                    left.compare(right)
+                });
+                found.truncate(MAX_WORKSPACE_SYMBOLS);
+            }
+            Ok(found
+                .into_iter()
+                .map(|(key, source, declaration)| WorkspaceSymbolMatch {
+                    path: key.path.to_owned(),
+                    name: key.name.to_owned(),
+                    score: key.score,
+                    position: key.position,
+                    symbol: request.workspace_symbol_information(source, key.name, declaration),
+                })
+                .collect())
         })?;
         Ok(matches.unwrap_or_default())
     }
@@ -1000,25 +1045,21 @@ impl LanguageService<'_> {
 /// tsgo `ProvideWorkspaceSymbols`: the matches of every program's files (a
 /// file's last program's), by score, name, file and position; the first
 /// 256.
-pub fn workspace_symbols(
-    programs: Vec<Vec<(String, Vec<WorkspaceSymbolMatch>)>>,
-) -> WorkspaceSymbolResponse {
+pub fn workspace_symbols(programs: Vec<Vec<WorkspaceSymbolMatch>>) -> WorkspaceSymbolResponse {
     let mut files: BTreeMap<String, Vec<WorkspaceSymbolMatch>> = BTreeMap::new();
     for program in programs {
-        for (path, matches) in program {
-            files.insert(path, matches);
+        let mut program_files: BTreeMap<String, Vec<WorkspaceSymbolMatch>> = BTreeMap::new();
+        for found in program {
+            program_files
+                .entry(found.path.clone())
+                .or_default()
+                .push(found);
         }
+        files.extend(program_files);
     }
     let mut matches: Vec<WorkspaceSymbolMatch> = files.into_values().flatten().collect();
-    matches.sort_by(|left, right| {
-        left.score
-            .cmp(&right.score)
-            .then_with(|| compare_strings_case_insensitive(&left.name, &right.name))
-            .then_with(|| left.name.cmp(&right.name))
-            .then_with(|| left.path.cmp(&right.path))
-            .then_with(|| left.position.cmp(&right.position))
-    });
-    matches.truncate(256);
+    matches.sort_by(|left, right| left.key().compare(&right.key()));
+    matches.truncate(MAX_WORKSPACE_SYMBOLS);
     SymbolInformationsOrWorkspaceSymbolsOrNull::SymbolInformations(
         matches
             .into_iter()
@@ -1071,55 +1112,54 @@ impl Request<'_, '_> {
     }
 }
 
-/// tsgo `SourceFile.computeDeclarationMap`: a file's declarations by name
-/// (an overload group once, by its implementation when it has one).
-fn declaration_map(state: &CheckerState<'_>, source: &SourceFile) -> Vec<(String, Vec<NodeId>)> {
-    let mut map = DeclarationMap {
-        state,
-        source,
-        names: Vec::new(),
-    };
-    for child in children(source, source.root) {
-        map.visit(child);
-    }
-    map.names
+/// tsgo `SourceFile.GetDeclarationMap`: a file's declarations by name (an
+/// overload group once, by its implementation when it has one), computed
+/// once per file.
+fn declaration_map<'s>(state: &CheckerState<'_>, source: &'s SourceFile) -> &'s DeclarationMap {
+    source.declaration_map.get_or_init(|| {
+        let mut declarations = Declarations {
+            state,
+            source,
+            names: BTreeMap::new(),
+        };
+        declarations.visit_children(source.root);
+        DeclarationMap::new(&declarations.names)
+    })
 }
 
-struct DeclarationMap<'s, 'c> {
+/// tsgo `SourceFile.computeDeclarationMap`'s state.
+struct Declarations<'s, 'c> {
     state: &'s CheckerState<'c>,
     source: &'s SourceFile,
-    names: Vec<(String, Vec<NodeId>)>,
+    names: BTreeMap<String, Vec<NodeId>>,
 }
 
-impl DeclarationMap<'_, '_> {
-    fn entry(&mut self, name: String) -> &mut Vec<NodeId> {
-        let index = match self.names.iter().position(|(known, _)| *known == name) {
-            Some(index) => index,
-            None => {
-                self.names.push((name, Vec::new()));
-                self.names.len() - 1
-            }
-        };
-        &mut self.names[index].1
-    }
-
+impl Declarations<'_, '_> {
     fn add(&mut self, declaration: NodeId) {
         let name = get_declaration_name(self.source, declaration);
         if !name.is_empty() {
-            self.entry(name).push(declaration);
+            self.names.entry(name).or_default().push(declaration);
         }
     }
 
     fn visit_children(&mut self, node: NodeId) {
-        for child in children(self.source, node) {
-            self.visit(child);
+        let source = self.source;
+        if source.is_source_file_js() {
+            for child in children(source, node) {
+                self.visit(child);
+            }
+            return;
         }
+        tsc_syntax::for_each_child(&source.arena, source.arena.node(node), |child| {
+            self.visit(child);
+            false
+        });
     }
 
     fn visit(&mut self, node: NodeId) {
         let source = self.source;
-        let data = source.arena.node(node).data();
-        match source.arena.node(node).kind {
+        let record = source.arena.node(node);
+        match record.kind {
             SyntaxKind::FunctionDeclaration
             | SyntaxKind::FunctionExpression
             | SyntaxKind::MethodDeclaration
@@ -1127,7 +1167,7 @@ impl DeclarationMap<'_, '_> {
                 let name = get_declaration_name(source, node);
                 if !name.is_empty() {
                     let state = self.state;
-                    let declarations = self.entry(name);
+                    let declarations = self.names.entry(name).or_default();
                     match declarations.last().copied() {
                         // Check whether this declaration belongs to an "overload group".
                         Some(last)
@@ -1163,7 +1203,7 @@ impl DeclarationMap<'_, '_> {
                 self.visit_children(node);
             }
             SyntaxKind::ImportSpecifier | SyntaxKind::ExportSpecifier => {
-                let property_name = match data {
+                let property_name = match record.data() {
                     NodeData::ImportSpecifier(data) => data.property_name,
                     NodeData::ExportSpecifier(data) => data.property_name,
                     _ => None,
@@ -1203,7 +1243,7 @@ impl DeclarationMap<'_, '_> {
             SyntaxKind::ExportDeclaration => {
                 // Handle named exports case e.g.:
                 //    export {a, b as B} from "mod";
-                let NodeData::ExportDeclaration(export) = data else {
+                let NodeData::ExportDeclaration(export) = record.data() else {
                     return;
                 };
                 if let Some(clause) = export.export_clause {
@@ -1223,7 +1263,7 @@ impl DeclarationMap<'_, '_> {
                 }
             }
             SyntaxKind::ImportDeclaration => {
-                let NodeData::ImportDeclaration(import) = data else {
+                let NodeData::ImportDeclaration(import) = record.data() else {
                     return;
                 };
                 let Some(clause) = import.import_clause else {
@@ -1323,9 +1363,14 @@ fn match_score(name: &str, query: &str) -> Option<usize> {
         let exact = query_character.is_uppercase();
         loop {
             let character = characters.next()?;
-            if exact && character == query_character
-                || !exact && character.to_lowercase().eq(query_character.to_lowercase())
-            {
+            let same = if exact {
+                character == query_character
+            } else if character.is_ascii() && query_character.is_ascii() {
+                character.eq_ignore_ascii_case(&query_character)
+            } else {
+                character.to_lowercase().eq(query_character.to_lowercase())
+            };
+            if same {
                 break;
             }
             score += 1;

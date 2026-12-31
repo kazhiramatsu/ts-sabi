@@ -499,33 +499,78 @@ impl<'a> Tree<'a> {
                     }
                 }
             }
+            View::Comment(_) | View::List(..) | View::ImplicitModifiers(_) => {
+                out.extend(self.list_nodes(view).iter());
+            }
+            View::ImplicitExport(_) | View::CommentText(_) | View::TrailingCommentText(_) => {}
+        }
+    }
+
+    /// The nodes of the NodeList `list`, read in place.
+    pub fn list_nodes(&self, list: View) -> ListNodes<'_> {
+        let mut nodes = ListNodes {
+            tree: self,
+            nodes: &[],
+            elements: Elements::Plain,
+            last: None,
+        };
+        match list {
+            View::List(list, elements) => {
+                nodes.nodes = self.arena.node_array(list).nodes;
+                nodes.elements = elements;
+            }
             View::Comment(owner) => match self.comment(owner) {
-                Some(JSDocComment::Text { .. }) => out.push(View::CommentText(owner)),
+                Some(JSDocComment::Text { .. }) => nodes.last = Some(View::CommentText(owner)),
                 Some(JSDocComment::Nodes(list)) => {
-                    out.extend(
-                        self.arena
-                            .node_array(list)
-                            .nodes
-                            .iter()
-                            .map(|&id| View::Node(id)),
-                    );
+                    nodes.nodes = self.arena.node_array(list).nodes;
                     if self.trailing_comment_text(owner).is_some() {
-                        out.push(View::TrailingCommentText(owner));
+                        nodes.last = Some(View::TrailingCommentText(owner));
                     }
                 }
                 None => {}
             },
-            View::List(list, elements) => {
-                for &element in self.arena.node_array(list).nodes {
-                    out.push(match elements {
-                        Elements::HeritageTypes => self.heritage_element(element),
-                        Elements::Plain | Elements::TemplateTypeParameters => View::Node(element),
-                    });
-                }
-            }
-            View::ImplicitModifiers(pos) => out.push(View::ImplicitExport(pos)),
-            View::ImplicitExport(_) | View::CommentText(_) | View::TrailingCommentText(_) => {}
+            View::ImplicitModifiers(pos) => nodes.last = Some(View::ImplicitExport(pos)),
+            _ => unreachable!("a NodeList"),
         }
+        nodes
+    }
+}
+
+/// The nodes of a NodeList. A search of a long one (a file's statements)
+/// looks at a few of them, so none is copied.
+#[derive(Clone, Copy)]
+pub struct ListNodes<'t> {
+    tree: &'t Tree<'t>,
+    nodes: &'t [NodeId],
+    elements: Elements,
+    /// The node after `nodes` that tsc-rs's tree does not keep.
+    last: Option<View>,
+}
+
+impl<'t> ListNodes<'t> {
+    pub fn len(&self) -> usize {
+        self.nodes.len() + usize::from(self.last.is_some())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn get(&self, index: usize) -> View {
+        match self.nodes.get(index) {
+            Some(&element) => match self.elements {
+                Elements::HeritageTypes => self.tree.heritage_element(element),
+                Elements::Plain | Elements::TemplateTypeParameters => View::Node(element),
+            },
+            None => self
+                .last
+                .filter(|_| index == self.nodes.len())
+                .expect("an index of the list"),
+        }
+    }
+
+    pub fn iter(self) -> impl DoubleEndedIterator<Item = View> + 't {
+        (0..self.len()).map(move |index| self.get(index))
     }
 }
 

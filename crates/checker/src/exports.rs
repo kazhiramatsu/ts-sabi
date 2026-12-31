@@ -705,11 +705,8 @@ impl CheckerState<'_> {
             TransformSourceId,
         ) -> Result<T, EmitResolverError>,
     ) -> Result<T, String> {
-        // The display arena must know every file a type node may reach (a
-        // reused annotation, a declaration's name).
-        for index in 0..self.binder.file_count() {
-            self.emit_display_target(index);
-        }
+        // The node builder mounts the other files it reaches (a reused
+        // annotation's, a declaration's name's) on first use.
         let file_index =
             enclosing_declaration.map_or(0, |node| self.binder.file_index_of_node(node));
         let target = self.emit_display_target(file_index);

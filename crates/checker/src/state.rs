@@ -2911,16 +2911,25 @@ impl<'a> CheckerState<'a> {
         }
         assert!(file_index < self.binder.file_count());
         let source = self.binder.source(file_index);
+        let program_source = tsc_program::SourceFileId::from_raw(
+            u32::try_from(file_index).expect("checker source index exceeds u32"),
+        );
         let target = self.with_emit_display(|display| {
-            display
+            let arena = display
                 .arena_mut()
-                .expect("checker display result remains live")
-                .add_source(
-                    source,
-                    Some(tsc_program::SourceFileId::from_raw(
-                        u32::try_from(file_index).expect("checker source index exceeds u32"),
-                    )),
-                )
+                .expect("checker display result remains live");
+            // The node builder may have mounted the file already, for a
+            // node of it that another file's display reached.
+            let mounted = arena
+                .parse_tree_transform_node(tsc_emitter::EmitResolverNode::new(
+                    program_source,
+                    source.root,
+                ))
+                .expect("a file's root is a node of its parse tree");
+            match mounted {
+                Some(root) => root.source(),
+                None => arena.add_source(source, Some(program_source)),
+            }
         });
         self.emit_display_sources.insert(file_index, target);
         target

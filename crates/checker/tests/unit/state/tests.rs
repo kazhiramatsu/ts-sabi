@@ -308,3 +308,37 @@ fn colliding_member_lookups_check_the_table_and_clear_on_generation_wrap() {
         assert_eq!(state.lookup_member(ty, first, key), None);
     });
 }
+
+/// tsgo's node builder shares the program's nodes; the display arena copies
+/// a file's, so it copies a file only when a display reaches a node of it.
+#[test]
+fn a_type_display_mounts_only_the_files_it_reaches() {
+    let files = [
+        ("a.ts", "interface Shape { kind: \"a\" }\n"),
+        ("b.ts", "declare let shape: { inner: Shape };\n"),
+        ("c.ts", "declare let other: { kind: number };\n"),
+    ];
+    with_program_state(&files, &CompilerOptions::default(), |state| {
+        let mut display = |name: &str| {
+            let symbol = state
+                .resolve_file_scope_name(name, SymbolFlags::VARIABLE)
+                .expect("the variable resolves");
+            let declaration = state.binder.symbol(symbol).declarations()[0];
+            let ty = state.get_type_of_symbol(symbol).expect("the type resolves");
+            let text = state
+                .type_to_string_with_flags(ty, Some(declaration), 0, None)
+                .expect("the type displays");
+            let mounted = state.with_emit_display(|display| {
+                let sources = display.arena().sources().iter();
+                sources
+                    .map(|source| source.syntax().file_name.to_string_lossy().into_owned())
+                    .collect::<std::collections::BTreeSet<_>>()
+            });
+            (text, mounted.contains("b.ts"), mounted.contains("c.ts"))
+        };
+        let shape = ("{ inner: Shape; }".to_owned(), true, false);
+        assert_eq!(display("shape"), shape);
+        let other = ("{ kind: number; }".to_owned(), true, true);
+        assert_eq!(display("other"), other);
+    });
+}
