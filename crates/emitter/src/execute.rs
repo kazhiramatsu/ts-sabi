@@ -1147,6 +1147,17 @@ impl<'a, 'scope, 'env> PlannedUnitEmitter<'a, 'scope, 'env> {
         let mut emissions = Vec::with_capacity(requests.len());
         let mut pending = std::collections::VecDeque::<PendingUnitEmission<'scope>>::new();
         let mut failure = None;
+        // An owner's transforms are measured by the text they start from.
+        let text_len = |request: &UnitEmitRequest| {
+            let EmitRoot::SourceFile(source) = *self.preflight.plan().units()[request.unit].root();
+            self.host
+                .source_file(source)
+                .and_then(|source| source.syntax())
+                .map_or(0, |source| source.text().len())
+        };
+        let work = self
+            .print_pool
+            .map(|pool| pool.enter(requests.iter().map(text_len).sum()));
         for request in requests {
             // Retire completed products before mounting another tree. Their
             // owner frees text allocated by the print worker; the credit's
@@ -1168,13 +1179,21 @@ impl<'a, 'scope, 'env> PlannedUnitEmitter<'a, 'scope, 'env> {
                 let oldest = pending.pop_front().expect("oldest pending unit");
                 emissions.push(self.finish_unit(oldest, &mut others, &mut sink, settings)?);
             }
-            match self.prepare_unit(
+            // Make room for this unit's prints by running others that wait.
+            if let (Some(pool), Some(work)) = (self.print_pool, &work) {
+                while !pool.has_room(work) && pool.run_waiting(&mut others) {}
+            }
+            let prepared = self.prepare_unit(
                 *request,
                 &mut printer,
                 &mut sink,
                 settings,
                 !pending.is_empty(),
-            ) {
+            );
+            if let Some(work) = &work {
+                work.transformed(text_len(request));
+            }
+            match prepared {
                 Ok(unit) => {
                     if self.print_pool.is_none()
                         || (pending.is_empty() && !unit.has_pending_print())
@@ -1198,6 +1217,10 @@ impl<'a, 'scope, 'env> PlannedUnitEmitter<'a, 'scope, 'env> {
         // failure. Every earlier successful eager prefix remains published.
         while let Some(unit) = pending.pop_front() {
             emissions.push(self.finish_unit(unit, &mut others, &mut sink, settings)?);
+        }
+        // Then print what the owners that still transform leave waiting.
+        if let Some(pool) = self.print_pool {
+            while pool.run_waiting(&mut others) {}
         }
         match failure {
             Some(error) => Err(error),
@@ -1308,12 +1331,10 @@ impl<'a, 'scope, 'env> PlannedUnitEmitter<'a, 'scope, 'env> {
             .map(JsStr::to_owned);
 
         let mut legacy_parameter_map_names = Vec::new();
-        // A unit takes a credit (and may print on a worker) only while the
-        // pool has room; otherwise its owner prints it, as without a pool,
-        // instead of preparing an owned print to queue behind many others.
+        // A unit without a credit is printed by its owner, as without a pool;
+        // so is one whose input exceeds what is left of the byte limit.
         let unit_credit = self
             .print_pool
-            .filter(|pool| pool.has_room())
             .and_then(crate::print_pool::EmitPrintPool::acquire);
         // Such a unit's prints write its files themselves when the sink takes
         // writes from several threads.

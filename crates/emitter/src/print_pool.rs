@@ -5,15 +5,10 @@ use std::collections::VecDeque;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 
-/// Prints that may wait in the queue for each worker the pool may run.
-const JOBS_WAITING_PER_WORKER: usize = 2;
-
 /// Units an owner may retain before their results are published, the unit it
-/// prepares next included. The jobs in flight are bounded by
-/// [`EmitPrintPool::has_room`] and their inputs by the byte limit; this bounds
-/// the output text that waits behind an unfinished print: far enough that one
-/// long print does not stop its owner's transforms.
-pub(crate) const PENDING_UNITS_PER_OWNER: usize = 32;
+/// prepares next included. The byte limit bounds the inputs of the waiting
+/// prints; this bounds what is left of the finished ones behind them.
+pub(crate) const PENDING_UNITS_PER_OWNER: usize = 256;
 
 type Panic = Box<dyn Any + Send + 'static>;
 type Job<'scope> = Box<dyn FnOnce(&mut Option<crate::Printer>) + Send + 'scope>;
@@ -57,6 +52,10 @@ impl<'scope> WorkQueue<'scope> {
     /// The job that has waited longest.
     fn take(&self) -> Option<Job<'scope>> {
         self.jobs.lock().expect("emit queue").pop_front()
+    }
+
+    fn waits(&self) -> bool {
+        !self.jobs.lock().expect("emit queue").is_empty()
     }
 
     /// Queue a job and wake a worker for it. The job is in the queue before
@@ -131,6 +130,34 @@ impl Drop for CreditState {
     }
 }
 
+/// What an owner has still to transform, for as long as it emits.
+pub(crate) struct OwnerWork<'pool> {
+    remaining: &'pool Mutex<Vec<usize>>,
+    owner: usize,
+}
+
+impl OwnerWork<'_> {
+    /// `work` of what the owner announced is transformed.
+    pub(crate) fn transformed(&self, work: usize) {
+        self.remaining.lock().expect("emit work")[self.owner] -= work;
+    }
+
+    /// Whether no other owner has more to transform.
+    fn is_longest(&self) -> bool {
+        let remaining = self.remaining.lock().expect("emit work");
+        remaining.iter().all(|&work| work <= remaining[self.owner])
+    }
+}
+
+impl Drop for OwnerWork<'_> {
+    fn drop(&mut self) {
+        // Also reached by a panic, which must not become a second one.
+        if let Ok(mut remaining) = self.remaining.lock() {
+            remaining[self.owner] = 0;
+        }
+    }
+}
+
 pub(crate) struct PendingPrint<T> {
     result: mpsc::Receiver<(Result<T, Panic>, PrintCredit)>,
     ready: Option<(Result<T, Panic>, PrintCredit)>,
@@ -179,6 +206,8 @@ pub struct EmitPrintPool<'scope, 'env> {
     spare: std::sync::atomic::AtomicUsize,
     reserved: std::sync::atomic::AtomicUsize,
     active: Arc<std::sync::atomic::AtomicUsize>,
+    /// What every owner that emits has still to transform ([`OwnerWork`]).
+    remaining: Mutex<Vec<usize>>,
     owners: usize,
     print_limit: usize,
     start_failure: Arc<Mutex<Option<Panic>>>,
@@ -203,11 +232,14 @@ impl<'scope> EmitPrintPool<'scope, '_> {
     }
 
     /// An owner that has finished its own work gives its worker to the
-    /// prints: a later submission may start one more print worker (within
-    /// the print limit). The fast preset's checkers take every worker while
-    /// they check, so its pool starts with no spare worker and grows so.
+    /// prints: the pool may run one more print worker (within the print
+    /// limit). The fast preset's checkers take every worker while they check,
+    /// so its pool starts with no spare worker and grows so.
     pub fn release_owner(&self) {
         self.spare.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        if self.queue.waits() {
+            self.start_workers();
+        }
     }
 
     /// How many print workers the pool may run now.
@@ -220,20 +252,36 @@ impl<'scope> EmitPrintPool<'scope, '_> {
             .min(self.print_limit)
     }
 
-    /// Whether a unit prepared now should print in the pool: fewer jobs are
-    /// in flight than one running and [`JOBS_WAITING_PER_WORKER`] waiting for
-    /// each worker the pool may run. A worker that finishes a print then
-    /// finds its next one there, instead of idling while an owner transforms
-    /// the next unit. An owner whose unit would wait behind more jobs (or for
-    /// which no worker is allowed yet) prints it itself, without preparing
-    /// the owned print.
-    pub(crate) fn has_room(&self) -> bool {
-        self.active.load(std::sync::atomic::Ordering::Acquire)
-            < self.worker_limit() * (1 + JOBS_WAITING_PER_WORKER)
+    /// An owner starts to emit units with `work` to transform, in a measure
+    /// the owners share.
+    pub(crate) fn enter(&self, work: usize) -> OwnerWork<'_> {
+        let mut remaining = self.remaining.lock().expect("emit work");
+        remaining.push(work);
+        OwnerWork {
+            remaining: &self.remaining,
+            owner: remaining.len() - 1,
+        }
+    }
+
+    /// Whether a unit this owner prepares now should print in the pool. Any
+    /// thread can print, but only its owner can transform a unit (against
+    /// the checker that checked it), so the owner with the most left to
+    /// transform decides when the emit ends. The prints of the others may
+    /// wait in half of the byte limit; that owner has the other half to
+    /// itself and leaves its prints to them.
+    pub(crate) fn has_room(&self, owner: &OwnerWork<'_>) -> bool {
+        let charged = self
+            .credits
+            .usage
+            .lock()
+            .expect("emit credits")
+            .charged_bytes;
+        charged < self.credits.bytes / 2 || (charged < self.credits.bytes && owner.is_longest())
     }
 
     /// Run the print that has waited longest, if one waits: what an owner
-    /// does instead of sleeping until its own print is finished.
+    /// does when there is no room for its next one, and instead of sleeping
+    /// until its own print is finished.
     pub(crate) fn run_waiting(&self, printer: &mut Option<crate::Printer>) -> bool {
         match self.queue.take() {
             Some(job) => {
@@ -244,7 +292,10 @@ impl<'scope> EmitPrintPool<'scope, '_> {
         }
     }
 
-    fn start_workers(&self) -> bool {
+    /// Run as many workers as there are prints for, within the limit. With
+    /// none (every worker still belongs to an owner, or the system refused a
+    /// thread) the prints wait for the owners.
+    fn start_workers(&self) {
         use std::sync::atomic::Ordering;
         let mut workers = self.workers.lock().expect("emit workers");
         let limit = self.worker_limit().min(self.active.load(Ordering::Acquire));
@@ -306,7 +357,6 @@ impl<'scope> EmitPrintPool<'scope, '_> {
             .expect("emit credits")
             .peak
             .workers = workers.handles.len();
-        !workers.handles.is_empty()
     }
 
     /// A credit for one more unit, unless every unit credit is taken. It
@@ -324,6 +374,8 @@ impl<'scope> EmitPrintPool<'scope, '_> {
         })))
     }
 
+    /// Queue a print. A worker runs it, or an owner in
+    /// [`Self::run_waiting`]: whoever waits for the result calls that first.
     pub(crate) fn submit<T: Send + 'static>(
         &self,
         credit: PrintCredit,
@@ -347,13 +399,9 @@ impl<'scope> EmitPrintPool<'scope, '_> {
             // A canceled owner still releases the result and its credit here.
             let _ = sender.send((output, credit));
         });
-        if self.start_workers() {
-            // The producer acquired a unit credit before retaining this input.
-            self.queue.push(job);
-        } else {
-            // A refused thread leaves this exact work on its owner.
-            job(&mut None);
-        }
+        // The producer acquired a unit credit before retaining this input.
+        self.queue.push(job);
+        self.start_workers();
         PendingPrint {
             result,
             ready: None,
@@ -396,8 +444,8 @@ impl Drop for EmitPrintPool<'_, '_> {
 impl<'scope, 'env> EmitPrintPool<'scope, 'env> {
     /// A pool for `owners` within a budget of `workers`, whose threads run in
     /// `scope`; a one-worker budget has none. When the owners take every
-    /// worker, the pool starts without a spare one: its submissions run on
-    /// their owner until an owner releases its worker
+    /// worker, the pool starts without a spare one: its prints wait until an
+    /// owner runs them ([`Self::run_waiting`]) or releases its worker
     /// ([`Self::release_owner`]). With a `sink`, a print writes its files.
     pub fn for_budget(
         scope: &'scope std::thread::Scope<'scope, 'env>,
@@ -429,6 +477,7 @@ impl<'scope, 'env> EmitPrintPool<'scope, 'env> {
             spare: std::sync::atomic::AtomicUsize::new(spare),
             reserved: std::sync::atomic::AtomicUsize::new(0),
             active: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            remaining: Mutex::default(),
             owners,
             print_limit: 3,
             start_failure: Arc::new(Mutex::new(None)),
