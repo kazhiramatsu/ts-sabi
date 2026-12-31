@@ -255,30 +255,22 @@ impl<'a> CheckerState<'a> {
     /// tsrs-native: projects node.jsDoc presence from the immutable arena plus the
     /// getJSDocTagsWorker cache side effect
     pub(crate) fn has_jsdoc_property(&self, node: NodeId) -> bool {
-        self.binder
-            .source_of_node(node)
-            .arena
-            .node(node)
-            .js_doc()
-            .is_some()
-            || self.jsdoc_tag_cache.borrow().contains_key(&node)
+        self.binder.js_doc(node).is_some() || self.jsdoc_tag_cache.borrow().contains_key(&node)
     }
 
     /// tsc-port: hasJSDocNodes @6.0.3
     /// tsc-hash: 45123251ec15122f9da8fa85555784320976613ea79839fdaec4671cfb8e256d
     /// tsc-span: _tsc.js:12534-12538
     pub(crate) fn has_jsdoc_nodes(&self, node: NodeId) -> bool {
-        Published
-            .node(node)
-            .js_doc()
+        self.binder
+            .js_doc(node)
             .is_some_and(|docs| !Published.node_array(docs).nodes.is_empty())
     }
 
-    /// The parser-owned documents attached directly to this node.
+    /// The documents attached directly to this node.
     pub(crate) fn direct_jsdoc_documents(&self, node: NodeId) -> &'a [NodeId] {
-        Published
-            .node(node)
-            .js_doc()
+        self.binder
+            .js_doc(node)
             .map(|docs| Published.node_array(docs).nodes)
             .unwrap_or_default()
     }

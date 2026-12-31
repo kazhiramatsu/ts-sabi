@@ -60,7 +60,7 @@ impl LanguageService<'_> {
                 range.end_character,
             )
         });
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = rustc_hash::FxHashSet::default();
         ranges.retain(|range| {
             seen.insert((
                 range.start_line,

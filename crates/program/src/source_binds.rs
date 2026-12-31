@@ -4,15 +4,75 @@
 //! chain (the ordered walk, the graph's finish, the publication) is what the
 //! load waits for: the crew's threads start with the yielding threads' hook
 //! ([`crate::workers::set_yielding_thread_start_hook`]).
-use crate::{prepared::PendingSourceBind, WorkerBudget};
+use crate::{prepared::PendingSourceBind, PreparsedSyntax, WorkerBudget};
+use std::collections::BTreeMap;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Arc, Mutex, PoisonError,
 };
 use std::thread::JoinHandle;
 use tsc_types::IdentityDomain;
 
 pub(crate) const MIN_ROOTS: usize = 256;
+
+/// The source text a load without root stripes (an editor's) has parsed
+/// before a crew pays: about a millisecond of binding. A Program loaded again
+/// for a changed import parses one source and starts no thread.
+pub(crate) const MIN_TEXT_BYTES: usize = 256 << 10;
+
+/// The binds an editor's read-ahead makes while it waits: one source leads to
+/// the next, so a worker is often without one to read. It then binds what is
+/// parsed already, the smallest source first, to be soon back for the next
+/// source. What is left when the read-ahead ends is the crew's.
+///
+/// The identities are leased as the binds are made, in no particular order:
+/// an editor's documents have them in none, bound as its Programs load them.
+pub(crate) struct IdleBinds {
+    domain: IdentityDomain,
+    tracing: bool,
+    /// The parsed sources by length; the number tells equal ones apart.
+    parsed: Mutex<BTreeMap<(usize, usize), PreparsedSyntax>>,
+    offered: AtomicUsize,
+}
+
+impl IdleBinds {
+    pub(crate) fn new(domain: IdentityDomain, tracing: bool) -> Self {
+        Self {
+            domain,
+            tracing,
+            parsed: Mutex::default(),
+            offered: AtomicUsize::new(0),
+        }
+    }
+
+    /// A source of `bytes` bytes is parsed. One without a bind to make (its
+    /// parse is another Program's, or private) is left out.
+    pub(crate) fn offer(&self, bytes: usize, syntax: &PreparsedSyntax) {
+        if syntax.unreserved_bind_counts(&self.domain).is_some() {
+            let number = self.offered.fetch_add(1, Ordering::Relaxed);
+            self.parsed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert((bytes, number), syntax.clone());
+        }
+    }
+
+    /// Make one bind. False when none is waiting.
+    pub(crate) fn bind_next(&self) -> bool {
+        let next = self
+            .parsed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_first();
+        let Some((_, syntax)) = next else {
+            return false;
+        };
+        if let Some(bind) = syntax.lease_bind(&self.domain) {
+            bind.bind_reserved(&self.domain, self.tracing);
+        }
+        true
+    }
+}
 
 #[derive(Debug, Default)]
 struct Pending {
@@ -274,6 +334,57 @@ mod tests {
         drop(crew);
         assert!(was_bound(slots[0].take().unwrap()));
         assert!(!was_bound(slots[2].take().unwrap()));
+    }
+}
+
+#[cfg(test)]
+mod idle_tests {
+    use super::*;
+    use crate::PreparsedSourceFile;
+    use tsc_syntax::ParseOptions;
+
+    fn parsed(name: &str, text: &str, domain: &IdentityDomain) -> PreparsedSyntax {
+        let source = tsc_syntax::parse_source_file_from_snapshot_in_identity_domain(
+            name,
+            tsc_diagnostics::TextSnapshot::new(text, Default::default()),
+            ParseOptions::default(),
+            None,
+            domain,
+        )
+        .unwrap();
+        let now = std::time::Instant::now();
+        PreparsedSyntax::new(
+            Box::new(PreparsedSourceFile::new(ParseOptions::default(), source)),
+            (now, now),
+        )
+    }
+
+    #[test]
+    fn idle_binds_take_the_smallest_source_and_leave_the_rest() {
+        let domain = IdentityDomain::new();
+        let texts = [
+            "export const long = 'the longest';",
+            "const a = 1;",
+            "const b = 22;",
+        ];
+        let slots = texts.map(|text| parsed("/source.ts", text, &domain));
+        let elsewhere = parsed("/elsewhere.ts", "", &IdentityDomain::new());
+        let binds = IdleBinds::new(domain.clone(), false);
+        for (text, slot) in std::iter::zip(texts, &slots) {
+            binds.offer(text.len(), slot);
+        }
+        binds.offer(0, &elsewhere);
+        assert!(binds.bind_next());
+        assert!(binds.bind_next());
+        let bound = slots.each_ref().map(|slot| {
+            let (reservation, data, _source) = slot.take().unwrap().into_bind_parts();
+            assert_eq!(reservation.is_some(), data.is_some());
+            data.is_some_and(|data| data.identity_owned_by(&domain))
+        });
+        assert_eq!(bound, [false, true, true]);
+        // The longest is waiting, but a consumer has taken its tree.
+        assert!(binds.bind_next());
+        assert!(!binds.bind_next());
     }
 }
 

@@ -5,6 +5,7 @@
 //! written to the image. Restoration makes ordinary owned syntax objects.
 
 use super::*;
+use crate::nodes::LAZY_JS_DOC;
 use crate::{ExternalModuleIndicatorOptions, FileReference, JSDocParsingMode, SourceFile};
 use std::fmt;
 use tsc_types::{EscapedName, JsStr};
@@ -793,6 +794,34 @@ impl SyntaxImage {
             out.word(flags);
         }
         out.finish(b"TSCLIBE1", schema())
+    }
+
+    /// What a parse of all JSDoc comments ([`JSDocParsingMode::ParseAll`])
+    /// adds to this tree of a command's mode: the hosts of the comments it
+    /// leaves to their first reader, each with whether it is deprecated.
+    /// Nothing else differs between the two trees.
+    pub fn encode_comments(&self, all: &Self) -> Result<Vec<u8>> {
+        let mut marked = self.clone();
+        marked.mode = JSDocParsingMode::ParseAll;
+        let mut hosts = Vec::new();
+        for (index, (node, other)) in (0u32..).zip(marked.nodes.iter_mut().zip(&all.nodes)) {
+            if node == other {
+                continue;
+            }
+            let deprecated = node.flags != other.flags;
+            node.literal_flags |= LAZY_JS_DOC;
+            if deprecated {
+                node.flags |= NodeFlags::DEPRECATED.bits();
+            }
+            hosts.push((index << 1) | u32::from(deprecated));
+        }
+        if self.mode != JSDocParsingMode::ParseForTypeErrors || &marked != all {
+            return Err(ImageError("the trees differ by more than comments"));
+        }
+        let mut out = Encoder::default();
+        out.wide(fingerprint(self.text.as_bytes()));
+        out.words(&hosts)?;
+        out.finish(b"TSCLIBC1", schema())
     }
 
     pub fn apply_binding_edits(&mut self, bytes: &[u8]) -> Result<()> {

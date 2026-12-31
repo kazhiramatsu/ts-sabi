@@ -10,8 +10,9 @@
 //! own.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
+use rustc_hash::FxHashSet;
 use tsc_checker::state::CheckResult;
 use tsc_checker::{ImportModuleSpecifierEndingPreference, ModuleSpecifierEnding};
 use tsc_diagnostics::{DocumentVersion, JsStr, TextSnapshot};
@@ -463,7 +464,7 @@ impl Completions<'_, '_, '_> {
         extension_options: &ExtensionOptions,
         result: &mut ModuleCompletions,
     ) {
-        let mut seen = HashSet::new();
+        let mut seen = FxHashSet::default();
         for root in self.effective_type_roots() {
             self.completion_entries_from_typings_directory(
                 &root,
@@ -491,7 +492,7 @@ impl Completions<'_, '_, '_> {
         directory: &str,
         fragment_directory: &str,
         extension_options: &ExtensionOptions,
-        seen: &mut HashSet<String>,
+        seen: &mut FxHashSet<String>,
         result: &mut ModuleCompletions,
     ) {
         let host = self.request.host;
@@ -686,7 +687,7 @@ impl Completions<'_, '_, '_> {
             })
             .collect::<Vec<_>>();
         directories.push(script_directory.to_owned());
-        let mut seen_directories = HashSet::new();
+        let mut seen_directories = FxHashSet::default();
         directories.retain(|directory| seen_directories.insert(directory.clone()));
 
         let mut all = Vec::new();
@@ -703,7 +704,7 @@ impl Completions<'_, '_, '_> {
             all.extend(result.into_values());
         }
         // Each name, kind and extension once.
-        let mut seen = HashSet::new();
+        let mut seen = FxHashSet::default();
         all.retain(|completion| {
             seen.insert((
                 completion.name.clone(),

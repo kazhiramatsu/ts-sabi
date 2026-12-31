@@ -3,8 +3,7 @@
 //! binding patterns, import and export clauses, import attributes, local
 //! named exports, class and interface members, and JSX attributes.
 
-use std::collections::HashSet;
-
+use rustc_hash::FxHashSet;
 use tsc_binder::node_util;
 use tsc_checker::state::CheckResult;
 use tsc_syntax::{identifier_to_keyword_kind, NodeData, NodeId, SyntaxKind};
@@ -48,7 +47,7 @@ impl Completions<'_, '_, '_> {
         let existing_names = existing_members
             .iter()
             .map(|&member| self.raw_symbol_name(member))
-            .collect::<HashSet<_>>();
+            .collect::<FxHashSet<_>>();
         collector.symbols.extend(
             members
                 .into_iter()
@@ -547,12 +546,12 @@ impl Completions<'_, '_, '_> {
         &mut self,
         members: Vec<SymbolId>,
         existing_members: &[NodeId],
-    ) -> CheckResult<(Vec<SymbolId>, HashSet<String>)> {
-        let mut spread_member_names = HashSet::new();
+    ) -> CheckResult<(Vec<SymbolId>, FxHashSet<String>)> {
+        let mut spread_member_names = FxHashSet::default();
         if existing_members.is_empty() {
             return Ok((members, spread_member_names));
         }
-        let mut existing_names = HashSet::new();
+        let mut existing_names = FxHashSet::default();
         for &member in existing_members {
             // Not an omitted expression of a missing member.
             if !matches!(
@@ -619,7 +618,7 @@ impl Completions<'_, '_, '_> {
     fn set_member_declared_by_spread_assignment(
         &mut self,
         declaration: NodeId,
-        members: &mut HashSet<String>,
+        members: &mut FxHashSet<String>,
     ) -> CheckResult<()> {
         let Some(expression) = self.expression_of(declaration) else {
             return Ok(());
@@ -718,7 +717,7 @@ impl Completions<'_, '_, '_> {
             NodeData::NamedExports(data) => self.node_list(data.elements),
             _ => &[],
         };
-        let mut existing = HashSet::new();
+        let mut existing = FxHashSet::default();
         for &element in elements {
             if self.is_currently_editing_node(Touching::Node(element), self.position) {
                 continue;
@@ -790,7 +789,7 @@ impl Completions<'_, '_, '_> {
             .iter()
             .filter_map(|&element| self.name_of(element))
             .map(|name| self.module_export_name_text(name))
-            .collect::<HashSet<_>>();
+            .collect::<FxHashSet<_>>();
         let ty = self.request.state.get_type_at_location(attributes)?;
         for symbol in self.request.state.get_apparent_properties(ty)? {
             if !existing.contains(&self.symbol_name(symbol)) {
@@ -1126,7 +1125,7 @@ impl Completions<'_, '_, '_> {
         existing_members: &[NodeId],
         modifier_flags: ModifierFlags,
     ) -> Vec<SymbolId> {
-        let mut existing_names = HashSet::new();
+        let mut existing_names = FxHashSet::default();
         for &member in existing_members {
             // Not an omitted expression of a missing member.
             if !matches!(
@@ -1388,9 +1387,9 @@ impl Completions<'_, '_, '_> {
         &mut self,
         symbols: Vec<SymbolId>,
         attributes: &[NodeId],
-    ) -> CheckResult<(Vec<SymbolId>, HashSet<String>)> {
-        let mut existing_names = HashSet::new();
-        let mut spread_member_names = HashSet::new();
+    ) -> CheckResult<(Vec<SymbolId>, FxHashSet<String>)> {
+        let mut existing_names = FxHashSet::default();
+        let mut spread_member_names = FxHashSet::default();
         for &attribute in attributes {
             // Not the attribute being written.
             if self.is_currently_editing_node(Touching::Node(attribute), self.position) {

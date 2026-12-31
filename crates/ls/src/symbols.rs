@@ -31,7 +31,7 @@ const MAX_LENGTH: usize = 150;
 #[derive(Default)]
 struct DocumentSymbols {
     symbols: Vec<DocumentSymbol>,
-    expando_targets: std::collections::HashSet<String>,
+    expando_targets: rustc_hash::FxHashSet<String>,
 }
 
 impl LanguageService<'_> {
@@ -49,12 +49,14 @@ impl LanguageService<'_> {
                     .source_projections(file)
                     .into_iter()
                     .flat_map(|projection| {
-                        files.document_symbols_for_children(files.binder.source(projection).root)
+                        let source = files.binder.source(projection);
+                        source.parse_all_js_doc();
+                        files.document_symbols_for_children(source.root)
                     })
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = rustc_hash::FxHashSet::default();
         let symbols: Vec<DocumentSymbol> = symbols
             .into_iter()
             .filter(|symbol| {
@@ -270,7 +272,7 @@ impl Files<'_, '_> {
             let mut hosts = Vec::new();
             self.hoisted_jsdoc_hosts(node, &mut hosts);
             hosts.push(node);
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = rustc_hash::FxHashSet::default();
             for host in hosts {
                 let Some(js_doc) = self.binder.node_record(host).js_doc() else {
                     continue;
@@ -282,7 +284,7 @@ impl Files<'_, '_> {
                 }
             }
         }
-        if let Some(js_doc) = record.js_doc() {
+        if let Some(js_doc) = self.binder.js_doc(node) {
             let comments = self.binder.node_array(js_doc).nodes.to_vec();
             for &comment in &comments {
                 let Some(data) = self.binder.node_record(comment).as_js_doc() else {

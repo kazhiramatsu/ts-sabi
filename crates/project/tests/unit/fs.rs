@@ -299,6 +299,132 @@ fn a_listing_keeps_the_files_the_snapshot_read() {
 }
 
 #[test]
+fn a_name_that_is_its_own_path_is_looked_up_as_it_is() {
+    let own = |paths: &Paths, name: &str| matches!(paths.key(name), Cow::Borrowed(_));
+    let sensitive = paths();
+    let insensitive = Paths {
+        case_sensitive: false,
+        ..paths()
+    };
+    for (name, path, folded) in [
+        ("/p/A.ts", "/p/A.ts", "/p/a.ts"),
+        ("/p/..A/.b", "/p/..A/.b", "/p/..a/.b"),
+        ("/", "/", "/"),
+        ("/p/./A.ts", "/p/A.ts", "/p/a.ts"),
+        ("/p/x/../A.ts", "/p/A.ts", "/p/a.ts"),
+        ("A.ts", "/A.ts", "/a.ts"),
+        ("C:\\p\\A.ts", "C:/p/A.ts", "c:/p/a.ts"),
+    ] {
+        assert_eq!(sensitive.to_path(name), path);
+        assert_eq!(insensitive.to_path(name), folded);
+        assert_eq!(sensitive.absolute(name), path);
+        assert_eq!(own(&sensitive, name), name == path, "{name}");
+        assert!(!own(&insensitive, name));
+    }
+}
+
+/// A file system whose reads end once two of them run, or after a while.
+struct ReadsInPairs {
+    files: Arc<MemFs>,
+    reading: std::sync::atomic::AtomicUsize,
+}
+
+impl FileSystem for ReadsInPairs {
+    fn case_sensitive(&self) -> bool {
+        self.files.case_sensitive()
+    }
+    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.reading.fetch_add(1, SeqCst);
+        let started = std::time::Instant::now();
+        while self.reading.load(SeqCst) < 2 {
+            if started.elapsed().as_secs() >= 10 {
+                return Err(io::Error::from(io::ErrorKind::TimedOut));
+            }
+            std::thread::yield_now();
+        }
+        self.files.read(path)
+    }
+    fn metadata(&self, path: &str) -> io::Result<Metadata> {
+        self.files.metadata(path)
+    }
+    fn read_dir(&self, path: &str) -> io::Result<Vec<DirEntry>> {
+        self.files.read_dir(path)
+    }
+    fn canonicalize(&self, path: &str) -> io::Result<String> {
+        self.files.canonicalize(path)
+    }
+    fn write(&self, path: &str, contents: &[u8]) -> io::Result<()> {
+        self.files.write(path, contents)
+    }
+    fn append(&self, path: &str, contents: &[u8]) -> io::Result<()> {
+        self.files.append(path, contents)
+    }
+    fn create_dir_all(&self, path: &str) -> io::Result<()> {
+        self.files.create_dir_all(path)
+    }
+    fn remove(&self, path: &str) -> io::Result<()> {
+        self.files.remove(path)
+    }
+    fn set_modified(&self, path: &str, modified: SystemTime) -> io::Result<()> {
+        self.files.set_modified(path, modified)
+    }
+}
+
+#[test]
+fn workers_read_files_at_the_same_time() {
+    // The loader's workers read through one build: a read must not keep the
+    // others waiting, and a file two of them read has one content.
+    let files = memory(&[
+        ("/p/a.ts", Seed::file("export const a = 1;")),
+        ("/p/b.ts", Seed::file("export const b = 1;")),
+    ]);
+    for names in [["/p/a.ts", "/p/b.ts"], ["/p/a.ts", "/p/a.ts"]] {
+        let build = SnapshotFsBuilder::new(
+            Arc::new(ReadsInPairs {
+                files: Arc::clone(&files),
+                reading: Default::default(),
+            }),
+            Files::default(),
+            Aliases::default(),
+            paths(),
+            Arc::default(),
+        );
+        let build = &build;
+        let read = std::thread::scope(|scope| {
+            names
+                .map(|name| scope.spawn(move || build.get(name)))
+                .map(|read| read.join().unwrap().expect("the reads met"))
+        });
+        assert_eq!(
+            Arc::ptr_eq(&read[0], &read[1]),
+            names[0] == names[1],
+            "{names:?}"
+        );
+        for (name, read) in std::iter::zip(names, &read) {
+            assert_eq!(read.file_name, name);
+            assert!(Arc::ptr_eq(read, &build.get(name).expect("the file")));
+        }
+    }
+}
+
+#[test]
+fn a_files_size_is_known_without_reading_it() {
+    // The loader orders its reads by the sizes of a project's files.
+    let fs = memory(&[("/p/a.ts", Seed::file("export const a = 1;"))]);
+    let build = builder(&fs, &empty(&fs));
+    let source = SourceFs::tracking(&build);
+    let size = || source.metadata("/p/a.ts").map(|file| file.len());
+    assert_eq!(size().unwrap(), 19);
+    assert!(build.cached_file("/p/a.ts").is_none());
+    assert!(source.metadata("/p").unwrap().is_dir());
+    // What the build has read keeps its size.
+    build.get("/p/a.ts").expect("the file");
+    fs.write("/p/a.ts", b"").expect("empty the file");
+    assert_eq!(size().unwrap(), 19);
+}
+
+#[test]
 fn a_snapshot_reads_a_file_it_did_not_cache_once() {
     // TestSnapshotFS "GetFile reads from fs when not cached": a snapshot
     // reads such a file once (tsgo readFiles), whatever the disk holds later.
@@ -393,11 +519,10 @@ fn a_created_path_that_was_looked_for_and_missing_dirties() {
     // each directory above it: a link created where the program looked for
     // a missing node_modules.
     let seen = SeenFiles {
-        files: [(
+        files: Arc::new(BTreeMap::from([(
             "/project/index.ts".to_owned(),
             "/project/index.ts".to_owned(),
-        )]
-        .into(),
+        )])),
         missing_directories: ["/project/node_modules".to_owned()].into(),
     };
     assert!(seen.seen_file_or_missing_parent_directory("/project/node_modules"));

@@ -2,8 +2,7 @@
 //! from the literal types it may be, the properties it may name or the
 //! paths and modules it may import (`paths.rs`).
 
-use std::collections::HashSet;
-
+use rustc_hash::FxHashSet;
 use tsc_binder::node_util;
 use tsc_checker::state::CheckResult;
 use tsc_emitter::LiteralQuote;
@@ -217,7 +216,7 @@ impl Completions<'_, '_, '_> {
                     })
                     .is_some()
                 {
-                    let mut uniques = HashSet::new();
+                    let mut uniques = FxHashSet::default();
                     let contextual = self
                         .request
                         .state
@@ -397,7 +396,7 @@ impl Completions<'_, '_, '_> {
             NodeData::NamedExports(data) => self.node_list(data.elements),
             _ => &[],
         };
-        let existing: HashSet<String> = elements
+        let existing: FxHashSet<String> = elements
             .iter()
             .filter_map(|&element| {
                 let (property_name, name) = match self.data(element) {
@@ -433,7 +432,7 @@ impl Completions<'_, '_, '_> {
         node: NodeId,
     ) -> CheckResult<Option<CompletionsFromTypes>> {
         let contextual = self.request.contextual_type_from_parent(node, flags)?;
-        let types = self.string_literal_types(contextual, &mut HashSet::new())?;
+        let types = self.string_literal_types(contextual, &mut FxHashSet::default())?;
         Ok(to_completions_from_types(types))
     }
 
@@ -461,7 +460,7 @@ impl Completions<'_, '_, '_> {
                     .request
                     .state
                     .get_type_argument_constraint(type_argument)?;
-                let types = self.string_literal_types(constraint, &mut HashSet::new())?;
+                let types = self.string_literal_types(constraint, &mut FxHashSet::default())?;
                 Ok(Some(StringLiteralCompletions::Types(
                     CompletionsFromTypes {
                         types,
@@ -529,7 +528,7 @@ impl Completions<'_, '_, '_> {
             SyntaxKind::PropertySignature => {
                 let constraint =
                     self.constraint_of_type_argument_property(Touching::Node(grandparent))?;
-                let types = self.string_literal_types(constraint, &mut HashSet::new())?;
+                let types = self.string_literal_types(constraint, &mut FxHashSet::default())?;
                 Ok(Some(StringLiteralCompletions::Types(
                     CompletionsFromTypes {
                         types,
@@ -611,7 +610,7 @@ impl Completions<'_, '_, '_> {
             .state
             .get_candidate_signatures_for_string_literal_completions(call, editing_argument)?;
         let mut is_new_identifier = false;
-        let mut uniques = HashSet::new();
+        let mut uniques = FxHashSet::default();
         let mut types = Vec::new();
         for candidate in candidates {
             let signature = self.request.state.signature_of(candidate);
@@ -662,7 +661,7 @@ impl Completions<'_, '_, '_> {
     fn string_literal_types(
         &mut self,
         ty: Option<TypeId>,
-        uniques: &mut HashSet<Vec<u16>>,
+        uniques: &mut FxHashSet<Vec<u16>>,
     ) -> CheckResult<Vec<TypeId>> {
         let Some(ty) = ty else {
             return Ok(Vec::new());

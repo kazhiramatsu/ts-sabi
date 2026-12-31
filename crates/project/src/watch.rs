@@ -207,7 +207,7 @@ impl<T> WatchedFiles<T> {
 
 /// tsgo's `programFilesWatch`: of the files a build looked at (path to
 /// file name).
-pub(crate) type ProgramFilesWatch = WatchedFiles<BTreeMap<String, String>>;
+pub(crate) type ProgramFilesWatch = WatchedFiles<Arc<BTreeMap<String, String>>>;
 
 /// tsgo's `contentMapperWatch`: of the content mappers' files.
 pub(crate) type ContentMapperWatch = WatchedFiles<Vec<String>>;

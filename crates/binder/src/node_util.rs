@@ -117,7 +117,12 @@ pub fn jsdoc_statement_host(tree: &impl NodeLookup, host: NodeId) -> NodeId {
 pub fn get_jsdoc_host(tree: &impl NodeLookup, node: NodeId) -> Option<NodeId> {
     let js_doc = get_jsdoc_root(tree, node)?;
     let host = parent_of(tree, js_doc)?;
-    let docs = tree.node(host).js_doc()?;
+    let host_node = tree.node(host);
+    if host_node.has_lazy_js_doc() {
+        // tsgo `GetJSDocHost`: the comment's parent, whichever comment it is.
+        return Some(host);
+    }
+    let docs = host_node.js_doc()?;
     (tree.node_array(docs).nodes.last().copied() == Some(js_doc)).then_some(host)
 }
 

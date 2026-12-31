@@ -1276,7 +1276,7 @@ impl ConfigRootPlan {
         self
     }
 
-    /// The finite command consumes the loader's completed source binds.
+    /// The Program's consumer takes the loader's completed source binds.
     pub fn with_source_binding(mut self) -> Self {
         self.module_resolution_options.program_options = self
             .module_resolution_options

@@ -3,9 +3,9 @@
 //! import, the names an import gives it) and the module references of a
 //! module (imports and `<reference>` directives).
 
-use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use tsc_binder::node_util;
 use tsc_checker::state::CheckResult;
 use tsc_syntax::{NodeData, NodeId, SyntaxKind};
@@ -72,13 +72,13 @@ pub(super) enum ModuleReference {
 /// tsgo `createImportTracker`: the map of each module symbol to the import
 /// statements that reference it, made on first use.
 pub(super) struct ImportTracker {
-    all_direct_imports: HashMap<SymbolId, Vec<NodeId>>,
+    all_direct_imports: FxHashMap<SymbolId, Vec<NodeId>>,
 }
 
 impl ImportTracker {
     /// tsgo `getDirectImportsMap`.
     pub(super) fn new(request: &mut Request<'_, '_>, files: &[usize]) -> CheckResult<Self> {
-        let mut all_direct_imports: HashMap<SymbolId, Vec<NodeId>> = HashMap::new();
+        let mut all_direct_imports: FxHashMap<SymbolId, Vec<NodeId>> = FxHashMap::default();
         for &file in files {
             for (import, module_specifier) in for_each_import(request, file) {
                 if let Some(module_symbol) =
@@ -100,7 +100,7 @@ impl ImportTracker {
         &self,
         request: &mut Request<'_, '_>,
         files: &[usize],
-        file_set: &HashSet<usize>,
+        file_set: &FxHashSet<usize>,
         export_symbol: SymbolId,
         export_info: ExportInfo,
         is_for_rename: bool,
@@ -352,8 +352,8 @@ struct Importers<'t> {
     is_available_through_global: bool,
     direct_imports: Vec<NodeId>,
     indirect_user_declarations: Vec<NodeId>,
-    seen_direct_imports: HashSet<NodeId>,
-    seen_indirect_users: HashSet<NodeId>,
+    seen_direct_imports: FxHashSet<NodeId>,
+    seen_indirect_users: FxHashSet<NodeId>,
 }
 
 impl<'t> Importers<'t> {
@@ -361,7 +361,7 @@ impl<'t> Importers<'t> {
         tracker: &'t ImportTracker,
         request: &mut Request<'_, '_>,
         files: &[usize],
-        file_set: &HashSet<usize>,
+        file_set: &FxHashSet<usize>,
         export_info: ExportInfo,
     ) -> CheckResult<(Vec<NodeId>, Vec<usize>)> {
         let value_declaration = request
@@ -378,8 +378,8 @@ impl<'t> Importers<'t> {
             ),
             direct_imports: Vec::new(),
             indirect_user_declarations: Vec::new(),
-            seen_direct_imports: HashSet::new(),
-            seen_indirect_users: HashSet::new(),
+            seen_direct_imports: FxHashSet::default(),
+            seen_indirect_users: FxHashSet::default(),
         };
         importers.handle_direct_imports(request, export_info.exporting_module_symbol)?;
         let indirect_users = importers.get_indirect_users(request, files, file_set)?;
@@ -598,7 +598,7 @@ impl<'t> Importers<'t> {
         &mut self,
         request: &mut Request<'_, '_>,
         files: &[usize],
-        file_set: &HashSet<usize>,
+        file_set: &FxHashSet<usize>,
     ) -> CheckResult<Vec<usize>> {
         if self.is_available_through_global {
             // It has `export as namespace`, so anything could potentially use it.

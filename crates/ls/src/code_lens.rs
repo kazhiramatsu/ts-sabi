@@ -2,8 +2,7 @@
 //! file's declarations (`textDocument/codeLens`), and their counts with
 //! the locations when resolved (`codeLens/resolve`).
 
-use std::collections::HashSet;
-
+use rustc_hash::FxHashSet;
 use tsc_binder::node_util;
 use tsc_diagnostics::gen;
 use tsc_diagnostics::spanmap::{Fidelity, FEATURE_CODE_LENS};
@@ -37,7 +36,7 @@ impl LanguageService<'_> {
                 uri,
                 preferences,
                 lenses: Vec::new(),
-                seen: HashSet::new(),
+                seen: FxHashSet::default(),
                 last_symbol: None,
                 supplemental_file_index: None,
             };
@@ -137,7 +136,7 @@ struct CodeLensCollector<'u, 'p> {
     uri: &'u DocumentUri,
     preferences: &'p CodeLensUserPreferences,
     lenses: Vec<CodeLens>,
-    seen: HashSet<(String, (u32, u32, u32, u32))>,
+    seen: FxHashSet<(String, (u32, u32, u32, u32))>,
     last_symbol: Option<Option<SymbolId>>,
     /// The projection's index among the file's supplemental outputs.
     supplemental_file_index: Option<i32>,

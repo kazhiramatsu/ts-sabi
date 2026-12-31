@@ -62,6 +62,25 @@ fn normalize_resolves_segments_separators_and_drive_roots() {
 }
 
 #[test]
+fn a_path_is_rooted_where_it_has_a_normal_form() {
+    for path in [
+        "/",
+        "/a/../b",
+        "\\\\server\\share",
+        "c:",
+        "C:\\Work",
+        "c:/work",
+        "",
+        "relative/x.ts",
+        "cc:/work",
+        "bundled:///libs/lib.d.ts",
+        "^/untitled/ts-nul-authority/a.ts",
+    ] {
+        assert_eq!(is_rooted(path), normalize(path).is_ok(), "{path}");
+    }
+}
+
+#[test]
 fn insensitive_names_fold_and_keep_their_spelling() {
     for spelling in ["foo", "Foo"] {
         let upper = spelling == "Foo";
@@ -666,6 +685,35 @@ fn os_writes_report_go_path_errors() {
         .unwrap();
     assert_eq!(fs.read(&format!("{root_path}/new/dir/a.js")).unwrap(), b"x");
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A text the process's file system reads is shared from there on; one with
+/// a byte order mark, or not UTF-8, is still the bytes to decode.
+#[test]
+fn os_reads_share_the_text_that_needs_no_decoding() {
+    let root = std::env::temp_dir().join(format!("tsc-rs-osfs-read-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let fs = OsFs::new(true);
+    let path = root.join("a.ts");
+    let path = path.to_str().unwrap();
+    let cases: [(&[u8], bool); 4] = [
+        ("const a = 'é';".as_bytes(), true),
+        (b"", true),
+        (b"\xEF\xBB\xBFconst a = 1;", false),
+        (b"const a = '\xFF';", false),
+    ];
+    for (contents, shared) in cases {
+        std::fs::write(path, contents).unwrap();
+        let read = fs.read_contents(path).unwrap();
+        assert_eq!(matches!(read, crate::SourceRead::Text(_)), shared);
+        assert_eq!(read.as_bytes(), contents);
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(
+        fs.read_contents(path).err().unwrap().kind(),
+        io::ErrorKind::NotFound
+    );
 }
 
 /// tsgo `osvfs.WriteFile` truncates as it opens. The process's file system

@@ -43,6 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("parsed", image.syntax),
             ("edits", image.edits),
             ("binding", image.binding),
+            ("comments", image.comments),
         ] {
             let destination = output.join(format!("{name}.{label}.{part}.bin"));
             if check {

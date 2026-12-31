@@ -2,8 +2,7 @@
 //! `completionInfoFromData`, `getCompletionEntriesFromSymbols`,
 //! `createCompletionItem` and what they use.
 
-use std::collections::{HashMap, HashSet};
-
+use rustc_hash::{FxHashMap, FxHashSet};
 use tsc_binder::node_util;
 use tsc_checker::exports::ConstantValue;
 use tsc_checker::state::CheckResult;
@@ -36,7 +35,11 @@ use super::{
 
 /// tsgo `getCompletionEntriesFromSymbols`' results: the names it took, its
 /// items, and each item's symbol (tsgo `CompletionItem.Symbol`).
-type SymbolEntries = (HashSet<String>, Vec<CompletionItem>, Vec<Option<SymbolId>>);
+type SymbolEntries = (
+    FxHashSet<String>,
+    Vec<CompletionItem>,
+    Vec<Option<SymbolId>>,
+);
 
 impl Completions<'_, '_, '_> {
     /// tsgo `completionInfoFromData`.
@@ -98,7 +101,7 @@ impl Completions<'_, '_, '_> {
                     }
                     // The origins are by index: keep them with their symbols.
                     if kept.len() != data.symbols.len() {
-                        let mut origins = HashMap::new();
+                        let mut origins = FxHashMap::default();
                         let mut index = 0;
                         for (old_index, &symbol) in data.symbols.iter().enumerate() {
                             if kept.get(index) == Some(&symbol) {
@@ -326,7 +329,7 @@ impl Completions<'_, '_, '_> {
         // Whether a name shadows later symbols: true for locals, false for
         // globals and module exports, of which there may be several. Locals
         // come first, then globals, then module exports.
-        let mut uniques: HashMap<String, bool> = HashMap::new();
+        let mut uniques: FxHashMap<String, bool> = FxHashMap::default();
         for (index, &symbol) in data.symbols.iter().enumerate() {
             let origin = data.symbol_to_origin_info_map.get(&index);
             let (name, needs_convert_property_access) = self
@@ -1197,7 +1200,8 @@ impl Completions<'_, '_, '_> {
         }
         if data.is_type_only_location {
             // A type, or a namespace with one.
-            return self.symbol_can_be_referenced_at_type_location(symbol, &mut HashSet::new());
+            return self
+                .symbol_can_be_referenced_at_type_location(symbol, &mut FxHashSet::default());
         }
         // An expression is in value space (value namespaces included).
         Ok(all_flags.intersects(SymbolFlags::VALUE))
@@ -1403,7 +1407,7 @@ impl Completions<'_, '_, '_> {
     /// text.
     fn js_completion_entries(
         &self,
-        unique_names: &mut HashSet<String>,
+        unique_names: &mut FxHashSet<String>,
         entries: &mut Vec<CompletionItem>,
     ) {
         for (name, &pos) in self.request.name_table(self.source) {
@@ -1601,9 +1605,9 @@ impl Completions<'_, '_, '_> {
 /// tsgo `caseClauseTracker`.
 #[derive(Default)]
 pub(crate) struct CaseClauseTracker {
-    strings: HashSet<String>,
+    strings: FxHashSet<String>,
     numbers: Vec<f64>,
-    big_ints: HashSet<String>,
+    big_ints: FxHashSet<String>,
 }
 
 impl CaseClauseTracker {

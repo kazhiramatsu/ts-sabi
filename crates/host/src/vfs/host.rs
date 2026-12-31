@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use tsc_diagnostics::{JsStr, JsString};
 
-use super::{normalize, FileSystem};
+use super::{is_rooted, FileSystem};
 use crate::{
     CompilerHost, DirectoryListingEntry, DirectoryListingKind, HostError, HostErrorKind,
     HostOperation,
@@ -42,7 +42,7 @@ impl<F: FileSystem> VfsCompilerHost<F> {
         // tsgo roots a dynamic name (`^/`, an untitled or other non-file
         // document's) as it roots a URL.
         Ok(
-            if normalize(&path).is_ok() || path.contains("://") || path.starts_with("^/") {
+            if is_rooted(&path) || path.contains("://") || path.starts_with("^/") {
                 path.into_owned()
             } else {
                 format!("{}/{path}", self.current_directory.trim_end_matches('/'))
@@ -78,11 +78,14 @@ impl<F: FileSystem> VfsCompilerHost<F> {
         operation: HostOperation,
     ) -> Result<Vec<DirectoryListingEntry>, HostError> {
         let directory = self.query(path, operation)?;
-        if let Err(error) = self.fs.read_dir(&directory) {
-            self.error(operation, &directory, error)?;
+        let entries = self.fs.accessible_entries(&directory);
+        if entries.files.is_empty() && entries.directories.is_empty() {
+            // A directory that cannot be read has no entries: ask why.
+            if let Err(error) = self.fs.read_dir(&directory) {
+                self.error(operation, &directory, error)?;
+            }
             return Ok(Vec::new());
         }
-        let entries = self.fs.accessible_entries(&directory);
         Ok(entries
             .files
             .iter()

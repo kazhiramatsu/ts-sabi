@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 use std::sync::Arc;
 use tsc_lsproto::{AddAsTypeOnly, AutoImportFix, AutoImportFixKind, ImportKind, TextEdit};
 
@@ -481,7 +481,7 @@ struct AutoImportableReference<'v, 'c> {
     checker: &'v CheckerState<'c>,
     arena: &'v mut TransformArena,
     source: TransformSourceId,
-    id_to_symbol: HashMap<TransformNode, SymbolId>,
+    id_to_symbol: FxHashMap<TransformNode, SymbolId>,
     symbols: Vec<SymbolId>,
 }
 

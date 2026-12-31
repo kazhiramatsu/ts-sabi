@@ -872,8 +872,8 @@ impl MissingMemberFixer<'_, '_, '_> {
         in_js: bool,
     ) -> FixResult<Vec<TransformNode>> {
         let mut parameters = Vec::with_capacity(argument_count);
-        let mut parameter_name_counts: std::collections::HashMap<String, usize> =
-            std::collections::HashMap::new();
+        let mut parameter_name_counts: rustc_hash::FxHashMap<String, usize> =
+            rustc_hash::FxHashMap::default();
         for index in 0..argument_count {
             let mut parameter_name = names
                 .get(index)

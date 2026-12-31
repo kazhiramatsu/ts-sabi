@@ -573,20 +573,32 @@ pub fn build_library_image(
     ))
 }
 
-/// The three sections the compiler's host build embeds for command parsing.
+/// The sections the compiler's host build embeds: a command's parse and bind,
+/// and what an editor's parse adds to them.
 pub struct CommandLibraryImage {
     pub syntax: Vec<u8>,
     pub binding: Vec<u8>,
     pub edits: Vec<u8>,
+    pub comments: Vec<u8>,
 }
 
 pub fn build_command_library_image(name: &str, text: &str) -> Result<CommandLibraryImage> {
     let (parsed, bound, binding) =
         build_library_image(name, text, tsc_syntax::JSDocParsingMode::ParseForTypeErrors)?;
+    let all = tsc_syntax::parse_source_file(
+        name,
+        text,
+        tsc_syntax::ParseOptions {
+            js_doc_parsing_mode: tsc_syntax::JSDocParsingMode::ParseAll,
+            ..Default::default()
+        },
+        None,
+    );
     Ok(CommandLibraryImage {
         syntax: parsed.encode()?,
         binding: binding.encode()?,
         edits: parsed.encode_binding_edits(&bound)?,
+        comments: parsed.encode_comments(&SyntaxImage::capture(&all)?)?,
     })
 }
 

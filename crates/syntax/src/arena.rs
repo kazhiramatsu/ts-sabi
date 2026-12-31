@@ -799,7 +799,21 @@ impl NodeArena {
         if id == TextId::EMPTY {
             return &[];
         }
-        tsc_store::texts::text_in(&self.texts, (id.index() - self.text_base) as usize)
+        match self.text_index(id) {
+            Some(index) => tsc_store::texts::text_in(&self.texts, index),
+            None => {
+                std::hint::cold_path();
+                crate::nodes::published_text(id)
+            }
+        }
+    }
+
+    /// Where the tree's texts have `id`; nowhere when it is a text of a JSDoc
+    /// comment parsed later.
+    #[inline]
+    fn text_index(&self, id: TextId) -> Option<usize> {
+        let index = id.index().wrapping_sub(self.text_base) as usize;
+        (index < self.texts.len()).then_some(index)
     }
 
     /// This tree's literal text `id` as a `str`, unless its bytes are not
@@ -808,7 +822,13 @@ impl NodeArena {
         if id == TextId::EMPTY {
             return Some("");
         }
-        tsc_store::texts::text_str_in(&self.texts, (id.index() - self.text_base) as usize)
+        match self.text_index(id) {
+            Some(index) => tsc_store::texts::text_str_in(&self.texts, index),
+            None => {
+                std::hint::cold_path();
+                crate::nodes::published_text_str(id)
+            }
+        }
     }
 
     /// This tree's literal text `id` as a JavaScript string view.
@@ -829,6 +849,29 @@ impl NodeArena {
 
     fn text_word_count_u32(&self) -> u32 {
         u32::try_from(self.texts.len()).expect("text store exceeds u32")
+    }
+
+    /// The records of each identity space: nodes, arrays, array elements and
+    /// text words.
+    pub(crate) fn record_counts(&self) -> [u32; 4] {
+        [
+            self.nodes.len(),
+            self.arrays.len(),
+            self.array_items.len(),
+            self.texts.len(),
+        ]
+        .map(|len| u32::try_from(len).expect("a tree's records fit u32"))
+    }
+
+    /// One past the last identity of each space.
+    pub(crate) fn record_ends(&self) -> [u32; 4] {
+        let [nodes, arrays, items, texts] = self.record_counts();
+        [
+            self.node_base + nodes,
+            self.array_base + arrays,
+            self.item_base + items,
+            self.text_base + texts,
+        ]
     }
 
     pub fn node_base(&self) -> u32 {
@@ -1043,9 +1086,16 @@ impl NodeArena {
     /// The hottest cross-crate accessor of the checker (root's frozen W2e
     /// profiles): inline the base subtraction and the Vec bounds check.
     /// Arena-domain checks remain debug assertions.
+    /// A node outside the tree is one of a JSDoc comment parsed later.
     #[inline]
     pub fn node(&self, id: NodeId) -> &Node {
-        &self.nodes[self.node_index(id)]
+        match self
+            .nodes
+            .get(id.index().wrapping_sub(self.node_base) as usize)
+        {
+            Some(node) => node,
+            None => lazy_js_doc_node(id),
+        }
     }
 
     pub fn node_mut(&mut self, id: NodeId) -> &mut Node {
@@ -1131,7 +1181,12 @@ impl NodeArena {
     /// The array `id` with its elements.
     #[inline]
     pub fn node_array(&self, id: NodeArrayId) -> NodeArray<'_> {
-        let record = &self.arrays[self.array_index(id)];
+        let Some(record) = self
+            .arrays
+            .get(id.index().wrapping_sub(self.array_base) as usize)
+        else {
+            return lazy_js_doc_array(id);
+        };
         NodeArray {
             nodes: &self.array_items[self.item_range(record)],
             pos: record.pos,
@@ -1448,9 +1503,12 @@ impl NodeArena {
     /// The JSDoc roots attached to `host` get `host` as their parent (tsgo
     /// sets `parsed.Parent` when it attaches a host's JSDoc).
     pub fn attach_js_doc(&mut self, host: NodeId) {
-        let Some(js_doc) = self.node(host).js_doc() else {
-            return;
-        };
+        if let Some(js_doc) = self.node(host).js_doc() {
+            self.set_js_doc_parent(js_doc, host);
+        }
+    }
+
+    pub(crate) fn set_js_doc_parent(&mut self, js_doc: NodeArrayId, host: NodeId) {
         let items = self.item_range(&self.arrays[self.array_index(js_doc)]);
         for item in items {
             let index = self.node_index(self.array_items[item]);
@@ -1716,6 +1774,28 @@ impl NodeArena {
         debug_assert!(index < self.arrays.len(), "invalid NodeArrayId: {id:?}");
         index
     }
+}
+
+/// A node of a JSDoc comment that `SourceFile::js_doc` parsed: its tree is
+/// published wherever its file's is. A call here would make the callers of
+/// `NodeArena::node` keep their registers for it; the address is computed in
+/// place instead.
+#[inline(always)]
+fn lazy_js_doc_node(id: NodeId) -> &'static Node {
+    std::hint::cold_path();
+    let node = crate::nodes::published_node(id);
+    debug_assert!(
+        NodeFlags::from_bits(node.flags).contains(NodeFlags::JS_DOC),
+        "invalid NodeId: {id:?}"
+    );
+    node
+}
+
+/// The counterpart of [`lazy_js_doc_node`] for a list.
+#[inline(always)]
+fn lazy_js_doc_array(id: NodeArrayId) -> NodeArray<'static> {
+    std::hint::cold_path();
+    crate::nodes::published_node_array(id)
 }
 
 fn shifted_position(position: u32, delta: i64) -> u32 {

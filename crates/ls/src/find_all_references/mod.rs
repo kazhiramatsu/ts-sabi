@@ -6,7 +6,7 @@
 mod import_tracker;
 mod search;
 
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 use std::ops::Range;
 use tsc_diagnostics::spanmap::{Features, FEATURE_IMPLEMENTATION, FEATURE_REFERENCES};
 
@@ -189,7 +189,7 @@ impl LanguageService<'_> {
             let position = request.state.binder.node_record(name).pos;
             let entries = referenced_symbols_for_api(request, position, name)?;
             // The declarations' names: usages are not declarations.
-            let mut declaration_names = HashSet::new();
+            let mut declaration_names = FxHashSet::default();
             for entry in &entries {
                 if let Some(symbol) = entry.definition.as_ref().and_then(|d| d.symbol) {
                     for &declaration in request.state.binder.symbol(symbol).declarations() {
@@ -705,8 +705,8 @@ impl Request<'_, '_> {
         }
         let mut implementation_entries = Vec::new();
         let mut queue = std::collections::VecDeque::new();
-        let mut seen_nodes: HashSet<Option<Touching>> = HashSet::new();
-        let mut seen_definitions: HashSet<Option<SymbolId>> = HashSet::new();
+        let mut seen_nodes: FxHashSet<Option<Touching>> = FxHashSet::default();
+        let mut seen_definitions: FxHashSet<Option<SymbolId>> = FxHashSet::default();
         let mut add_to_queue =
             |symbol_and_entries: Vec<SymbolAndEntries>,
              queue: &mut std::collections::VecDeque<ReferenceEntry>| {
@@ -781,7 +781,7 @@ impl Request<'_, '_> {
         include_declaration: bool,
     ) -> ReferencesResponse {
         let mut locations = Vec::new();
-        let mut seen_locations: HashSet<LocationKey> = HashSet::new();
+        let mut seen_locations: FxHashSet<LocationKey> = FxHashSet::default();
         for symbol in data
             .map(|data| data.symbols_and_entries.as_slice())
             .unwrap_or_default()
@@ -808,7 +808,7 @@ impl Request<'_, '_> {
         links: bool,
         drop_origin: Option<u32>,
     ) -> ImplementationResponse {
-        let mut seen_nodes: HashSet<Option<Touching>> = HashSet::new();
+        let mut seen_nodes: FxHashSet<Option<Touching>> = FxHashSet::default();
         let mut entries = Vec::new();
         for entry in data
             .map(|data| data.symbols_and_entries.as_slice())

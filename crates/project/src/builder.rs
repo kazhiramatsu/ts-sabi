@@ -503,7 +503,7 @@ impl<'a> ProjectCollectionBuilder<'a> {
                 project.program_files_watch = project
                     .program_files_watch
                     .as_ref()
-                    .map(|watch| Arc::new(watch.clone_with(seen.files().clone())));
+                    .map(|watch| Arc::new(watch.clone_with(Arc::clone(seen.files()))));
             }
             project.seen = Arc::new(seen);
             project.dirty = false;
@@ -569,7 +569,7 @@ impl<'a> ProjectCollectionBuilder<'a> {
             format!("program files for {}", project.id),
             WATCH_ALL,
             relative_pattern_support,
-            move |files: &BTreeMap<String, String>| {
+            move |files: &Arc<BTreeMap<String, String>>| {
                 resolution_lookup_globs(
                     &workspace,
                     &library,
@@ -791,7 +791,8 @@ impl<'a> ProjectCollectionBuilder<'a> {
                         .with_added_root_files(project.typings_roots())
                         .with_document_script_kinds(document_script_kinds)
                         .with_parse_cache(self.host.parse_cache())
-                        .with_identity_domain(identity_domain.clone());
+                        .with_identity_domain(identity_domain.clone())
+                        .with_source_binding();
                     match typings_location {
                         Some(typings_location) => plan.with_typings_location(typings_location),
                         None => plan,
@@ -822,7 +823,8 @@ impl<'a> ProjectCollectionBuilder<'a> {
                     .clone()
                     .with_document_script_kinds(document_script_kinds)
                     .with_parse_cache(self.host.parse_cache())
-                    .with_identity_domain(identity_domain.clone());
+                    .with_identity_domain(identity_domain.clone())
+                    .with_source_binding();
                 if let Some(project) = self.content_mapper_project(&program_options) {
                     program_options = program_options.with_content_mapper_project(project);
                 }

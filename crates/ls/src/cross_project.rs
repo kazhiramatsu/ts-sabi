@@ -4,7 +4,8 @@
 //! the project and the original locations of the definitions, which lead to
 //! more projects — and the combination of the projects' answers.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::collections::BTreeMap;
 use tsc_diagnostics::spanmap::{FEATURE_IMPLEMENTATION, FEATURE_REFERENCES, FEATURE_RENAME};
 
 use tsc_binder::node_util;
@@ -457,7 +458,7 @@ impl Request<'_, '_> {
 /// tsgo `combineReferences`: every project's locations, each once.
 pub fn combine_references(responses: Vec<ReferencesResponse>) -> ReferencesResponse {
     let mut combined = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen = FxHashSet::default();
     for response in responses {
         if let LocationsOrNull::Locations(locations) = response {
             combine_locations(&mut combined, locations, &mut seen);
@@ -470,7 +471,7 @@ pub fn combine_references(responses: Vec<ReferencesResponse>) -> ReferencesRespo
 fn combine_locations(
     combined: &mut Vec<Location>,
     locations: Vec<Location>,
-    seen: &mut HashSet<LocationKey>,
+    seen: &mut FxHashSet<LocationKey>,
 ) {
     for location in locations {
         if seen.insert(LocationKey::of(&location)) {
@@ -488,7 +489,7 @@ pub fn combine_vs_references(responses: Vec<VSReferencesResponse>) -> VSReferenc
         let VSReferenceItemsOrNull::VSReferenceItems(items) = response else {
             continue;
         };
-        let mut ids = HashMap::new();
+        let mut ids = FxHashMap::default();
         for mut item in items {
             ids.insert(item._vs_id, next_id);
             item._vs_id = next_id;
@@ -507,7 +508,7 @@ pub fn combine_vs_references(responses: Vec<VSReferencesResponse>) -> VSReferenc
 /// locations each once.
 pub fn combine_implementations(responses: Vec<ImplementationResponse>) -> ImplementationResponse {
     let mut combined = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen = FxHashSet::default();
     for response in &responses {
         match response {
             LocationOrLocationsOrDefinitionLinksOrNull::DefinitionLinks(links) => {
@@ -522,7 +523,7 @@ pub fn combine_implementations(responses: Vec<ImplementationResponse>) -> Implem
             }
             LocationOrLocationsOrDefinitionLinksOrNull::Locations(_) => {
                 let mut combined = Vec::new();
-                let mut seen = HashSet::new();
+                let mut seen = FxHashSet::default();
                 for response in responses {
                     if let LocationOrLocationsOrDefinitionLinksOrNull::Locations(locations) =
                         response
@@ -543,9 +544,10 @@ pub fn combine_implementations(responses: Vec<ImplementationResponse>) -> Implem
 pub fn combine_rename(responses: Vec<RenameResponse>) -> RenameResponse {
     type Change = TextDocumentEditOrCreateFileOrRenameFileOrDeleteFile;
     let mut combined: BTreeMap<DocumentUri, Vec<TextEdit>> = BTreeMap::new();
-    let mut seen_changes: HashMap<DocumentUri, HashSet<(u32, u32, u32, u32)>> = HashMap::new();
+    let mut seen_changes: FxHashMap<DocumentUri, FxHashSet<(u32, u32, u32, u32)>> =
+        FxHashMap::default();
     let mut document_changes = Vec::new();
-    let mut seen_renames = HashSet::new();
+    let mut seen_renames = FxHashSet::default();
     for response in responses {
         let WorkspaceEditOrNull::WorkspaceEdit(edit) = response else {
             continue;
@@ -590,7 +592,7 @@ pub fn combine_incoming_calls(
     responses: Vec<CallHierarchyIncomingCallsResponse>,
 ) -> CallHierarchyIncomingCallsResponse {
     let mut combined = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen = FxHashSet::default();
     for response in responses {
         if let CallHierarchyIncomingCallsOrNull::CallHierarchyIncomingCalls(calls) = response {
             for call in calls {

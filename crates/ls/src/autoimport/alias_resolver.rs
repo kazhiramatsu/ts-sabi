@@ -11,11 +11,14 @@
 //! checker takes its files up front, so it is built again with the files it
 //! resolved modules to until it resolved none it lacked. [`AliasFiles`] keeps
 //! the files between these checkers: each is read, parsed and its modules
-//! resolved once.
+//! resolved once. The next extraction of a package starts with the files its
+//! last one ended with ([`KeptFiles`]).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use rustc_hash::FxHashMap;
 use tsc_checker::live::{LiveChecker, LiveCheckerInputs};
 use tsc_checker::state::CheckerState;
 use tsc_checker::{
@@ -53,6 +56,8 @@ pub(super) struct AliasResolver {
     pub(super) program_file_count: usize,
     pub(super) failed: Arc<Mutex<FailedLookups>>,
     wanted: Arc<Mutex<WantedFiles>>,
+    /// Which of `files` the checker resolved a module to.
+    resolved_to: Arc<[AtomicBool]>,
 }
 
 /// tsgo's alias resolver reads a module's file when its checker resolves
@@ -61,6 +66,9 @@ pub(super) struct AliasResolver {
 /// it resolved modules to files it had not read, again over a checker with
 /// those files too. The last answer is returned with its checker. A checker is
 /// kept until the next is built, so the next takes the documents both read.
+/// The first checker has the files the package's last extraction resolved
+/// modules to, in that extraction's order: outside the program, a file no
+/// module resolves to any more changes nothing.
 ///
 /// The checker's program is `program_files`, with `other_files` read outside
 /// it (the second pass's files that failed a lookup); a file that cannot be
@@ -81,6 +89,9 @@ pub(super) fn extract_from_resolved_files<'r, T>(
         return None;
     }
     files.read(resolver, other_files);
+    if let Some(kept) = files.kept {
+        files.read(resolver, &kept.outside_program);
+    }
     let mut previous: Option<AliasResolver> = None;
     loop {
         let mut alias = AliasResolver::new(&files, program_file_count, record_failures)?;
@@ -107,11 +118,17 @@ pub(super) struct AliasFiles<'a> {
     files: Vec<Arc<AliasFile>>,
     /// Where `files` has each file asked for so far, by path: nowhere when
     /// it cannot be read.
-    indices: Arc<HashMap<String, Option<usize>>>,
+    indices: Arc<FxHashMap<String, Option<usize>>>,
 }
 
-/// The files an extraction read, by path.
-pub(super) type KeptFiles = HashMap<String, Arc<AliasFile>>;
+/// The files an extraction's last checker used.
+#[derive(Debug, Default)]
+pub(super) struct KeptFiles {
+    by_path: FxHashMap<String, Arc<AliasFile>>,
+    /// The names of those it resolved a module to outside the program, in its
+    /// order.
+    outside_program: Vec<String>,
+}
 
 /// One file the checker reads.
 #[derive(Debug)]
@@ -123,7 +140,7 @@ pub(super) struct AliasFile {
     /// ones find that checker's document in the registry.
     syntax: PreparsedSyntax,
     /// The module requests' answers, by specifier.
-    requests: HashMap<String, ModuleAnswer>,
+    requests: FxHashMap<String, ModuleAnswer>,
 }
 
 /// What a module request resolves to.
@@ -222,7 +239,7 @@ impl<'a> AliasFiles<'a> {
             .flatten()?;
         let text = tsc_program::decode_host_text(bytes).ok()?;
         let snapshot = TextSnapshot::new(text, DocumentVersion::default());
-        if let Some(kept) = self.kept.and_then(|kept| kept.get(&path)) {
+        if let Some(kept) = self.kept.and_then(|kept| kept.by_path.get(&path)) {
             if kept.file_name == file_name && kept.snapshot.has_text_of(&snapshot) {
                 return Some(Arc::clone(kept));
             }
@@ -329,11 +346,14 @@ impl AliasResolver {
     ) -> Option<Self> {
         let failed = Arc::new(Mutex::new(FailedLookups::default()));
         let wanted = Arc::new(Mutex::new(WantedFiles::default()));
+        let resolved_to: Arc<[AtomicBool]> =
+            files.files.iter().map(|_| AtomicBool::new(false)).collect();
         let provider = AliasModuleProvider {
             files: files.files.clone(),
             indices: Arc::clone(&files.indices),
             failed: record_failures.then(|| Arc::clone(&failed)),
             wanted: Arc::clone(&wanted),
+            resolved_to: Arc::clone(&resolved_to),
         };
         let file_metadata = files
             .files
@@ -387,15 +407,28 @@ impl AliasResolver {
             program_file_count,
             failed,
             wanted,
+            resolved_to,
         })
     }
 
-    /// The checker's files, for the package's next extraction.
+    /// Whether the checker used its file at `index`: one of its program, or
+    /// one it resolved a module to.
+    fn is_used(&self, index: usize) -> bool {
+        index < self.program_file_count || self.resolved_to[index].load(Ordering::Relaxed)
+    }
+
+    /// The files the checker used, for the package's next extraction.
     pub(super) fn kept_files(&self) -> KeptFiles {
-        self.sources
-            .iter()
-            .map(|file| (file.path.clone(), Arc::clone(file)))
-            .collect()
+        let mut kept = KeptFiles::default();
+        for (index, file) in self.sources.iter().enumerate() {
+            if self.is_used(index) {
+                if index >= self.program_file_count {
+                    kept.outside_program.push(file.file_name.clone());
+                }
+                kept.by_path.insert(file.path.clone(), Arc::clone(file));
+            }
+        }
+        kept
     }
 
     /// The files the checker resolved a module to but has not read.
@@ -407,9 +440,10 @@ impl AliasResolver {
             .clone()
     }
 
-    /// The parsed and bound documents of the checker's files.
+    /// The parsed and bound documents of the files the checker used.
     pub(super) fn documents(&self) -> Vec<Arc<BoundDocument>> {
         (0..self.files.len())
+            .filter(|&index| self.is_used(index))
             .filter_map(|index| self.checker.document(index).cloned())
             .collect()
     }
@@ -498,9 +532,11 @@ struct AliasModuleProvider {
     /// By file token.
     files: Vec<Arc<AliasFile>>,
     /// [`AliasFiles::indices`].
-    indices: Arc<HashMap<String, Option<usize>>>,
+    indices: Arc<FxHashMap<String, Option<usize>>>,
     failed: Option<Arc<Mutex<FailedLookups>>>,
     wanted: Arc<Mutex<WantedFiles>>,
+    /// [`AliasResolver::resolved_to`].
+    resolved_to: Arc<[AtomicBool]>,
 }
 
 /// The files the checker resolved a module to but has not read, in the
@@ -524,7 +560,10 @@ impl AuthoritativeModuleProvider for AliasModuleProvider {
                 file_name,
                 path,
             }) => match self.indices.get(path) {
-                Some(Some(target)) => resolved(module, *target),
+                Some(Some(target)) => {
+                    self.resolved_to[*target].store(true, Ordering::Relaxed);
+                    resolved(module, *target)
+                }
                 Some(None) => not_found(),
                 None => {
                     // Resolved: no failed lookup. The next checker reads the file.

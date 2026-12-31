@@ -162,6 +162,7 @@ fn a_mixed_library_prefix_reserves_before_restoring_image_binds() {
                 syntax: Box::leak(image.syntax.into_boxed_slice()),
                 binding: Box::leak(image.binding.into_boxed_slice()),
                 edits: Box::leak(image.edits.into_boxed_slice()),
+                comments: Box::leak(image.comments.into_boxed_slice()),
             }
         })
         .collect::<Vec<_>>()

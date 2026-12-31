@@ -2840,6 +2840,7 @@ mod direct_library_tests {
             syntax: Box::leak(bytes.into_boxed_slice()),
             binding: &[],
             edits: &[],
+            comments: &[],
         }]));
         tsc_syntax::library_image::register(catalog);
         let image = &catalog[0];
@@ -3094,6 +3095,7 @@ mod direct_library_tests {
                 syntax: Box::leak(image_bytes.into_boxed_slice()),
                 binding: &[],
                 edits: &[],
+                comments: &[],
             };
             let metadata = image
                 .metadata(source.path().display(), source.snapshot(), &image_options)

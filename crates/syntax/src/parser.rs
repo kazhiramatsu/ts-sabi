@@ -551,6 +551,17 @@ fn comment_has_jsdoc_tag(comment: &str, tags: &[&str]) -> bool {
     })
 }
 
+/// The comments of `ranges` that belong to a host ending at `host_end`.
+fn attached_comments(
+    ranges: &[(usize, usize)],
+    host_end: usize,
+) -> impl Iterator<Item = (usize, usize)> + '_ {
+    ranges
+        .iter()
+        .copied()
+        .filter(move |&(_, end)| end <= host_end)
+}
+
 pub fn jsdoc_comment_ranges(text: &str, kind: SyntaxKind, pos: usize) -> Vec<(usize, usize)> {
     let mut ranges = if matches!(
         kind,
@@ -10507,12 +10518,11 @@ impl<'text> Parser<'text> {
         statements: crate::NodeArrayId,
         end_of_file_token: NodeId,
         filter_reparsed_nodes: bool,
-    ) -> usize {
+    ) {
         if !self.has_jsdoc_comments {
             debug_assert!(self.jsdoc_candidates.is_empty());
-            return 0;
+            return;
         }
-        let mut lazy_nodes = 0;
         let mut hosts = std::mem::take(&mut self.jsdoc_candidates);
         if filter_reparsed_nodes {
             let reachable = self.reachable_node_mask_before_root(statements, end_of_file_token);
@@ -10551,9 +10561,17 @@ impl<'text> Parser<'text> {
             let ranges: &[(usize, usize)] = range_cache
                 .entry((kind, pos))
                 .or_insert_with(|| jsdoc_comment_ranges(self.source_text, kind, pos));
-            let mark = self.start_node_list();
-            let mut deprecated = false;
             let javascript = self.javascript_file;
+            // tsgo withJSDoc: a TypeScript file's comments are parsed when
+            // they are first read, but for those with a `@see` or `@link`
+            // tag, and mark a deprecated host from the scanner's text scan
+            // of the comment (a `@deprecated` followed by whitespace, `}`,
+            // `*` or the comment's end: scanner.go hasJSDocTag); a JavaScript
+            // file's parse marks any `@deprecated`.
+            let mut deprecated = !javascript
+                && attached_comments(ranges, end).any(|(start, comment_end)| {
+                    comment_has_deprecated_tag(&self.source_text[start..comment_end])
+                });
             let eager = javascript
                 || ranges.iter().any(|&(start, end)| {
                     comment_has_jsdoc_tag(
@@ -10561,55 +10579,48 @@ impl<'text> Parser<'text> {
                         &["see", "link", "linkcode", "linkplain"],
                     )
                 });
-            for &(start, comment_end) in ranges {
-                if comment_end <= end {
-                    let before = self.arena.factory_node_count();
-                    let parsed = jsdoc::parse_jsdoc_comment(self, start, comment_end, flags);
-                    // tsgo eagerly parses TS comments with @see/@link;
-                    // other TS JSDoc belongs to a separate lazy factory.
-                    if !eager {
-                        lazy_nodes += self.arena.factory_node_count() - before;
-                    }
-                    self.node_stack.push(parsed.node);
-                    // tsgo parses a TypeScript file's JSDoc lazily and marks
-                    // a deprecated host from the scanner's text scan of the
-                    // comment (a `@deprecated` followed by whitespace, `}`,
-                    // `*` or the comment's end: scanner.go hasJSDocTag); a
-                    // JavaScript file's eager parse marks any `@deprecated`.
-                    deprecated |= if javascript {
-                        parsed.deprecated
-                    } else {
-                        comment_has_deprecated_tag(&self.source_text[start..comment_end])
-                    };
-                }
+            if eager {
+                let Some((js_doc, has_deprecated_tag)) =
+                    self.parse_attached_comments(ranges, end, flags)
+                else {
+                    continue;
+                };
+                deprecated |= javascript && has_deprecated_tag;
+                self.arena.set_js_doc(host, js_doc);
+                self.arena.attach_js_doc(host);
+            } else if attached_comments(ranges, end).next().is_some() {
+                self.arena.node_mut_preserving_kind(host).set_lazy_js_doc();
             }
-            if self.node_stack.len() == mark {
-                self.truncate_node_list(mark);
-                continue;
-            }
-            let array_start = self.arena.node(self.node_stack[mark]).pos as usize;
-            let array_end = self
-                .arena
-                .node(
-                    *self.node_stack[mark..]
-                        .last()
-                        .expect("non-empty JSDoc list"),
-                )
-                .end as usize;
-            let js_doc = self.finish_node_list(
-                mark,
-                array_start,
-                array_end,
-                false,
-                crate::NodeArrayRole::Children,
-            );
-            self.arena.set_js_doc(host, js_doc);
-            self.arena.attach_js_doc(host);
             if deprecated {
                 self.arena.node_mut_preserving_kind(host).flags |= NodeFlags::DEPRECATED.bits();
             }
         }
-        lazy_nodes
+    }
+
+    /// The comments of `ranges` before `host_end` as the list of their host,
+    /// if any, and whether one has a `@deprecated` tag.
+    fn parse_attached_comments(
+        &mut self,
+        ranges: &[(usize, usize)],
+        host_end: usize,
+        host_flags: NodeFlags,
+    ) -> Option<(crate::NodeArrayId, bool)> {
+        let mark = self.start_node_list();
+        let mut deprecated = false;
+        for (start, end) in attached_comments(ranges, host_end) {
+            let parsed = jsdoc::parse_jsdoc_comment(self, start, end, host_flags);
+            self.node_stack.push(parsed.node);
+            deprecated |= parsed.deprecated;
+        }
+        let comments = &self.node_stack[mark..];
+        let (Some(&first), Some(&last)) = (comments.first(), comments.last()) else {
+            self.truncate_node_list(mark);
+            return None;
+        };
+        let start = self.arena.node(first).pos as usize;
+        let end = self.arena.node(last).end as usize;
+        let list = self.finish_node_list(mark, start, end, false, crate::NodeArrayRole::Children);
+        Some((list, deprecated))
     }
 
     fn jsdoc_flags(&self) -> NodeFlags {
@@ -11021,6 +11032,36 @@ pub fn parse_source_file_from_snapshot(
     .0
 }
 
+/// tsgo `parseJSDocForNode` of each of `hosts`, whose comments the parse of
+/// `source` left out ([`Node::has_lazy_js_doc`](crate::Node::has_lazy_js_doc)):
+/// a tree of the comments, and each host's list in it.
+pub(crate) fn parse_js_doc_of(
+    source: &SourceFile,
+    hosts: &[NodeId],
+) -> (NodeArena, Vec<crate::NodeArrayId>) {
+    let mut parser = Parser::new_with_positions(
+        source.file_name.clone(),
+        source.text(),
+        source.snapshot().shared_positions(),
+        source.language_variant,
+        source.is_source_file_js(),
+    );
+    let lists = hosts
+        .iter()
+        .map(|&host| {
+            let node = source.arena.node(host);
+            let ranges = jsdoc_comment_ranges(source.text(), node.kind, node.pos as usize);
+            // As the file's parse made them: with the host's context.
+            let flags = NodeFlags::from_bits(node.flags);
+            parser
+                .parse_attached_comments(&ranges, node.end as usize, flags)
+                .expect("a marked host has a comment")
+                .0
+        })
+        .collect();
+    (std::mem::take(&mut parser.arena), lists)
+}
+
 pub(crate) fn parse_source_file_from_snapshot_incrementally(
     file_name: JsString,
     snapshot: Arc<TextSnapshot>,
@@ -11110,12 +11151,8 @@ fn parse_source_file_from_snapshot_worker(
     // tsgo allocates the original SourceFile before reparsing top-level await
     // and another afterwards. This parser allocates only the final root.
     let roots = 1 + usize::from(reparse_top_level_await);
-    let lazy_nodes = parser.materialize_jsdoc_attachments(
-        statements,
-        end_of_file_token,
-        reparse_top_level_await,
-    );
-    let parse_nodes = parser.arena.factory_node_count() + roots - lazy_nodes;
+    parser.materialize_jsdoc_attachments(statements, end_of_file_token, reparse_top_level_await);
+    let parse_nodes = parser.arena.factory_node_count() + roots;
     parser.arena.set_parse_node_count(parse_nodes);
     let finished = parser.finish(statements, end_of_file_token, true);
     let external_module_indicator = detected_external_module_indicator
@@ -11157,6 +11194,7 @@ fn parse_source_file_from_snapshot_worker(
         declaration_map: crate::DerivedCell::default(),
         module_references: crate::DerivedCell::default(),
         module_names: crate::DerivedCell::default(),
+        lazy_js_doc: Default::default(),
     };
     (source, incremental_stats)
 }
@@ -11347,6 +11385,7 @@ fn parse_json_text_with_options(
         declaration_map: crate::DerivedCell::default(),
         module_references: crate::DerivedCell::default(),
         module_names: crate::DerivedCell::default(),
+        lazy_js_doc: Default::default(),
     }
 }
 

@@ -87,10 +87,12 @@ impl DiscoveredRooms {
 
     /// Plan `source` over a parse in `room`. A room that cannot hold the
     /// source is retired and another leased (a source larger than a room
-    /// gets one of its own size). A bundled library keeps its image path and
-    /// a mapped file its own; when the domain has no room left the parse is
-    /// private and admission relocates it, as before. A parse another Program
-    /// holds is taken from `cache` and needs no room.
+    /// gets one of its own size). A command's bundled library is left to its
+    /// checker session, which builds it from its image, and a mapped file has
+    /// a path of its own; an editor, whose Programs share parses, builds its
+    /// libraries from their images here. When the domain has no room left the
+    /// parse is private and admission relocates it, as before. A parse another
+    /// Program holds is taken from `cache` and needs no room.
     pub(super) fn plan(
         &self,
         room: &mut DiscoveredRoom,
@@ -98,9 +100,9 @@ impl DiscoveredRooms {
         options: &CompilerOptions,
         cache: Option<&dyn crate::ParseCache>,
     ) -> Result<(crate::module_requests::LoaderRequestPlan, PreparsedSyntax), ResolutionError> {
-        if source.path().display().starts_with("bundled:///libs/")
-            || source.content_mapped().is_some()
-        {
+        let deferred_library =
+            cache.is_none() && source.path().display().starts_with("bundled:///libs/");
+        if deferred_library || source.content_mapped().is_some() {
             return crate::module_requests::plan_retaining_syntax(source, options, cache);
         }
         let counts = |bytes: usize, entries: usize| {
@@ -217,7 +219,7 @@ impl CompletedStripe {
     }
 }
 
-struct BindAdmission {
+pub(super) struct BindAdmission {
     domain: tsc_types::IdentityDomain,
     expected: VecDeque<usize>,
     parked: BTreeMap<usize, CompletedStripe>,
@@ -248,7 +250,7 @@ impl BindAdmission {
         }
     }
 
-    fn syntax(source: &ReadAheadSource) -> Option<&PreparsedSyntax> {
+    pub(super) fn syntax(source: &ReadAheadSource) -> Option<&PreparsedSyntax> {
         match &source.read {
             PrefetchedRead::Parsed {
                 decoded: Ok(parsed),
@@ -610,20 +612,70 @@ fn stripe_job(
 }
 
 impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolver> {
-    pub(super) fn bind_while_finishing(
-        &self,
-        root_count: usize,
-    ) -> Option<Arc<crate::source_binds::SourceBinds>> {
-        if root_count < crate::source_binds::MIN_ROOTS
-            || !self.direct_layout
-            || !self.limits.workers.is_parallel()
-            || !self.program_options.binds_sources()
-            || self.compiler_options.list_files_only == Some(true)
-        {
-            return None;
-        }
+    /// Start the crew of the binds the read-ahead has reserved, if it has.
+    pub(super) fn bind_while_finishing(&self) -> Option<Arc<crate::source_binds::SourceBinds>> {
         let binds = self.pending_source_binds.as_ref()?;
         binds.activate().then(|| Arc::clone(binds))
+    }
+
+    /// Whether binds run beside the walk when there are enough of them.
+    fn binds_beside_walk(&self) -> bool {
+        self.limits.workers.is_parallel()
+            && self.program_options.binds_sources()
+            && self.compiler_options.list_files_only != Some(true)
+    }
+
+    /// The binds the read-ahead's workers make while they wait, for a load
+    /// whose Program shares its parses with others (an editor's).
+    pub(super) fn idle_binds(&self) -> Option<crate::source_binds::IdleBinds> {
+        self.program_options.parse_cache()?;
+        let domain = self.program_options.identity_domain()?;
+        self.binds_beside_walk().then(|| {
+            crate::source_binds::IdleBinds::new(
+                domain.clone(),
+                self.compiler_options.generate_trace.is_some(),
+            )
+        })
+    }
+
+    /// The binds of the sources a load without root stripes parsed in its
+    /// rooms (an editor's, whose Programs share parses): reserved in the
+    /// order of `sources`, as [`BindAdmission::reserve_discovered`] does for
+    /// a command's. The crew takes the largest first: what it has not started
+    /// when the walk and the publication end is left to the checker session,
+    /// which should not wait there for a long one.
+    pub(super) fn reserve_read_ahead_binds(&mut self, sources: &[ReadAheadSource]) {
+        let Some(domain) = self
+            .program_options
+            .identity_domain()
+            .filter(|_| self.binds_beside_walk())
+        else {
+            return;
+        };
+        let parsed: Vec<_> = sources
+            .iter()
+            .filter_map(|source| {
+                let syntax = BindAdmission::syntax(source)?;
+                syntax.unreserved_bind_counts(domain)?;
+                Some((source.read.reserved_bytes().unwrap_or(0), syntax))
+            })
+            .collect();
+        let text_bytes: usize = parsed.iter().map(|(bytes, _)| bytes).sum();
+        if text_bytes < crate::source_binds::MIN_TEXT_BYTES {
+            return;
+        }
+        let mut jobs: Vec<_> = parsed
+            .into_iter()
+            .filter_map(|(bytes, syntax)| Some((bytes, syntax.lease_bind(domain)?)))
+            .collect();
+        jobs.sort_by_key(|(bytes, _)| std::cmp::Reverse(*bytes));
+        let binds = crate::source_binds::SourceBinds::pending(
+            domain.clone(),
+            self.limits.workers,
+            self.compiler_options.generate_trace.is_some(),
+        );
+        binds.register(jobs.into_iter().map(|(_, job)| job).collect());
+        self.pending_source_binds = Some(binds);
     }
 
     pub(super) fn read_ahead_direct(&mut self, seeds: &[ProgramPath], root_count: usize) -> bool {
@@ -864,17 +916,15 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
             outcomes
         };
         let parse_started = std::time::Instant::now();
-        let binds = (root_count >= crate::source_binds::MIN_ROOTS
-            && workers.is_parallel()
-            && program_options.binds_sources()
-            && options.list_files_only != Some(true))
-        .then(|| {
-            crate::source_binds::SourceBinds::pending(
-                identity_domain.clone(),
-                workers,
-                options.generate_trace.is_some(),
-            )
-        });
+        let binds_beside_walk = self.binds_beside_walk();
+        let binds =
+            (root_count >= crate::source_binds::MIN_ROOTS && binds_beside_walk).then(|| {
+                crate::source_binds::SourceBinds::pending(
+                    identity_domain.clone(),
+                    workers,
+                    options.generate_trace.is_some(),
+                )
+            });
         self.pending_source_binds = binds.clone();
         let bind_admission = (options.list_files_only != Some(true)).then(|| {
             Mutex::new(BindAdmission::new(
@@ -883,10 +933,7 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
                 binds,
             ))
         });
-        let bind_libraries = root_count < crate::source_binds::MIN_ROOTS
-            && workers.is_parallel()
-            && program_options.binds_sources()
-            && options.list_files_only != Some(true);
+        let bind_libraries = root_count < crate::source_binds::MIN_ROOTS && binds_beside_walk;
         let stream = Mutex::new(RootStream {
             identity_domain: identity_domain.clone(),
             bind_admission: bind_admission.as_ref(),

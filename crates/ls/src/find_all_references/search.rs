@@ -3,8 +3,7 @@
 //! string literals, modules) and the symbol search over the program's files
 //! (`refState`).
 
-use std::collections::{HashMap, HashSet};
-
+use rustc_hash::{FxHashMap, FxHashSet};
 use tsc_binder::node_util;
 use tsc_checker::state::CheckResult;
 use tsc_syntax::{NodeData, NodeId, SourceFile, SyntaxKind};
@@ -40,7 +39,7 @@ pub(crate) fn get_referenced_symbols_for_node(
     files: &[usize],
     options: RefOptions,
 ) -> CheckResult<Vec<SymbolAndEntries>> {
-    let file_set: HashSet<usize> = files.iter().copied().collect();
+    let file_set: FxHashSet<usize> = files.iter().copied().collect();
     let node = if matches!(
         options.use_,
         ReferenceUse::References | ReferenceUse::Rename
@@ -297,7 +296,7 @@ fn get_referenced_symbols_for_module_if_declared_by_source_file(
     request: &mut Request<'_, '_>,
     symbol: Option<SymbolId>,
     files: &[usize],
-    file_set: &HashSet<usize>,
+    file_set: &FxHashSet<usize>,
     options: RefOptions,
 ) -> CheckResult<Option<Vec<SymbolAndEntries>>> {
     let Some(symbol) = symbol else {
@@ -833,7 +832,7 @@ fn get_referenced_symbols_for_module(
     symbol: SymbolId,
     exclude_import_type_of_export_equals: bool,
     files: &[usize],
-    file_set: &HashSet<usize>,
+    file_set: &FxHashSet<usize>,
 ) -> CheckResult<Vec<SymbolAndEntries>> {
     let module_references = find_module_references(request, files, symbol)?;
     let mut references = Vec::new();
@@ -1010,7 +1009,7 @@ fn get_referenced_symbols_for_symbol(
     original_symbol: SymbolId,
     node: Option<Touching>,
     files: &[usize],
-    file_set: &HashSet<usize>,
+    file_set: &FxHashSet<usize>,
     options: RefOptions,
 ) -> CheckResult<Vec<SymbolAndEntries>> {
     let symbol = skip_past_export_or_import_specifier_or_union(
@@ -1036,12 +1035,12 @@ fn get_referenced_symbols_for_symbol(
         search_meaning,
         options,
         result: Vec::new(),
-        inherits_from_cache: HashMap::new(),
-        seen_containing_type_references: HashSet::new(),
-        seen_re_export_rhs: HashSet::new(),
+        inherits_from_cache: FxHashMap::default(),
+        seen_containing_type_references: FxHashSet::default(),
+        seen_re_export_rhs: FxHashSet::default(),
         import_tracker: None,
-        symbol_to_references: HashMap::new(),
-        file_to_seen_symbols: HashMap::new(),
+        symbol_to_references: FxHashMap::default(),
+        file_to_seen_symbols: FxHashMap::default(),
     };
 
     let export_specifier = if is_for_rename_with_prefix_and_suffix_text(options) {
@@ -1267,17 +1266,17 @@ impl RefSearch {
 struct RefState<'r, 's, 'a, 'f> {
     request: &'r mut Request<'s, 'a>,
     files: &'f [usize],
-    file_set: &'f HashSet<usize>,
+    file_set: &'f FxHashSet<usize>,
     special_search_kind: SpecialSearchKind,
     search_meaning: SemanticMeaning,
     options: RefOptions,
     result: Vec<SymbolAndEntries>,
-    inherits_from_cache: HashMap<(SymbolId, SymbolId), bool>,
-    seen_containing_type_references: HashSet<NodeId>,
-    seen_re_export_rhs: HashSet<NodeId>,
+    inherits_from_cache: FxHashMap<(SymbolId, SymbolId), bool>,
+    seen_containing_type_references: FxHashSet<NodeId>,
+    seen_re_export_rhs: FxHashSet<NodeId>,
     import_tracker: Option<ImportTracker>,
-    symbol_to_references: HashMap<SymbolId, usize>,
-    file_to_seen_symbols: HashMap<usize, HashSet<SymbolId>>,
+    symbol_to_references: FxHashMap<SymbolId, usize>,
+    file_to_seen_symbols: FxHashMap<usize, FxHashSet<SymbolId>>,
 }
 
 /// How `forEachRelatedSymbol` reports a related symbol: tsgo's callbacks of
@@ -2888,7 +2887,7 @@ fn get_property_symbols_from_base_types(
     symbol: SymbolId,
     property_name: EscapedName,
 ) -> CheckResult<Vec<SymbolId>> {
-    let mut seen = HashSet::new();
+    let mut seen = FxHashSet::default();
     let mut result = Vec::new();
     property_symbols_from_base_types_worker(
         request,
@@ -2904,7 +2903,7 @@ fn property_symbols_from_base_types_worker(
     request: &mut Request<'_, '_>,
     symbol: SymbolId,
     property_name: EscapedName,
-    seen: &mut HashSet<SymbolId>,
+    seen: &mut FxHashSet<SymbolId>,
     result: &mut Vec<SymbolId>,
 ) -> CheckResult<()> {
     // Use `addToSeen` to ensure we don't infinitely recurse in this situation:

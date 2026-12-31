@@ -1032,7 +1032,7 @@ impl Request<'_, '_> {
         if record.kind == SyntaxKind::TypeParameter {
             return None;
         }
-        let list = record.js_doc()?;
+        let list = self.state.binder.js_doc(node)?;
         self.state.binder.node_array(list).nodes.last().copied()
     }
 
@@ -1088,7 +1088,7 @@ impl crate::language_service::LanguageService<'_> {
     ) -> Result<String, crate::language_service::LsError> {
         let documentation = self.with_program_request(false, |request| {
             let mut parts: Vec<String> = Vec::new();
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = rustc_hash::FxHashSet::default();
             let declarations = request.state.binder.symbol(symbol).declaration_list();
             for declaration in declarations {
                 if !seen.insert(declaration) {
@@ -1121,7 +1121,7 @@ impl crate::language_service::LanguageService<'_> {
         let tags = self.with_program_request(false, |request| {
             let state = &*request.state;
             let mut infos = Vec::new();
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = rustc_hash::FxHashSet::default();
             for &declaration in state.binder.symbol(symbol).declarations() {
                 if !seen.insert(declaration) {
                     continue;
@@ -1172,8 +1172,7 @@ fn declaration_js_doc_tags(state: &CheckerState<'_>, node: NodeId) -> Vec<NodeId
     while let Some(node) = current {
         let last = state
             .binder
-            .node_record(node)
-            .js_doc()
+            .js_doc(node)
             .and_then(|list| state.binder.node_array(list).nodes.last().copied());
         if let Some(last) = last {
             if let Some(js_doc) = state.binder.node_record(last).as_js_doc() {

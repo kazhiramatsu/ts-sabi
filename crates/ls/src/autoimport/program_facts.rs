@@ -3,8 +3,9 @@
 //! `getResolvedPackageNames`), the packages imported by a deep path that
 //! has no `exports` map, and the outputs of the project's references.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
+use rustc_hash::FxHashMap;
 use tsc_checker::program::ProgramFileId;
 use tsc_checker::state::CheckerState;
 use tsc_program::{
@@ -94,7 +95,7 @@ fn collect_package_names(state: &CheckerState<'_>, prepared: &PreparedProgram) -
     let mut names = PackageNames::default();
     // Whether the package.json files have an `exports` field, by address:
     // each is parsed once.
-    let mut has_exports: HashMap<*const PackageMetadata, bool> = HashMap::new();
+    let mut has_exports: FxHashMap<*const PackageMetadata, bool> = FxHashMap::default();
     for file in 0..state.binder.file_count() {
         if state
             .binder

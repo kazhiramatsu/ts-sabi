@@ -1,8 +1,7 @@
 //! tsgo `getCompletionData`: what the completion at a position offers (the
 //! symbols, keywords and literals) and the facts its items need.
 
-use std::collections::{HashMap, HashSet};
-
+use rustc_hash::{FxHashMap, FxHashSet};
 use tsc_binder::node_util;
 use tsc_checker::state::CheckResult;
 use tsc_lsproto::{CompletionItem, CompletionItemKind, Range};
@@ -101,8 +100,8 @@ pub(crate) struct CompletionDataData {
     pub(crate) location: Touching,
     pub(crate) keyword_filters: KeywordCompletionFilters,
     pub(crate) literals: Vec<LiteralValueOwned>,
-    pub(crate) symbol_to_origin_info_map: HashMap<usize, SymbolOriginInfo>,
-    pub(crate) symbol_to_sort_text_map: HashMap<SymbolId, String>,
+    pub(crate) symbol_to_origin_info_map: FxHashMap<usize, SymbolOriginInfo>,
+    pub(crate) symbol_to_sort_text_map: FxHashMap<SymbolId, String>,
     pub(crate) recommended_completion: Option<SymbolId>,
     pub(crate) context_token: Option<Touching>,
     pub(crate) jsx_initializer: JsxInitializer,
@@ -168,9 +167,9 @@ fn keyword_filters_from_syntax_kind(keyword: SyntaxKind) -> KeywordCompletionFil
 /// The state `getCompletionData`'s closures share.
 pub(super) struct Collector {
     pub(super) symbols: Vec<SymbolId>,
-    pub(super) symbol_to_origin_info_map: HashMap<usize, SymbolOriginInfo>,
-    pub(super) symbol_to_sort_text_map: HashMap<SymbolId, String>,
-    pub(super) seen_property_symbols: HashSet<SymbolId>,
+    pub(super) symbol_to_origin_info_map: FxHashMap<usize, SymbolOriginInfo>,
+    pub(super) symbol_to_sort_text_map: FxHashMap<SymbolId, String>,
+    pub(super) seen_property_symbols: FxHashSet<SymbolId>,
     pub(super) completion_kind: CompletionKind,
     pub(super) is_new_identifier_location: bool,
     pub(super) keyword_filters: KeywordCompletionFilters,
@@ -507,9 +506,9 @@ impl Completions<'_, '_, '_> {
 
         let mut collector = Collector {
             symbols: Vec::new(),
-            symbol_to_origin_info_map: HashMap::new(),
-            symbol_to_sort_text_map: HashMap::new(),
-            seen_property_symbols: HashSet::new(),
+            symbol_to_origin_info_map: FxHashMap::default(),
+            symbol_to_sort_text_map: FxHashMap::default(),
+            seen_property_symbols: FxHashSet::default(),
             completion_kind: CompletionKind::None,
             is_new_identifier_location,
             keyword_filters,
@@ -725,12 +724,12 @@ impl Completions<'_, '_, '_> {
                             // import equals declaration.
                             self.symbol_can_be_referenced_at_type_location(
                                 exported_symbol,
-                                &mut HashSet::new(),
+                                &mut FxHashSet::default(),
                             )? || self.is_valid_value_access(value_access_node, exported_symbol)?
                         } else if is_type_location || facts.inside_js_doc_tag_type_expression {
                             self.symbol_can_be_referenced_at_type_location(
                                 exported_symbol,
-                                &mut HashSet::new(),
+                                &mut FxHashSet::default(),
                             )?
                         } else {
                             self.is_valid_value_access(value_access_node, exported_symbol)?
@@ -1645,7 +1644,7 @@ impl Completions<'_, '_, '_> {
     pub(super) fn symbol_can_be_referenced_at_type_location(
         &mut self,
         symbol: SymbolId,
-        seen_modules: &mut HashSet<SymbolId>,
+        seen_modules: &mut FxHashSet<SymbolId>,
     ) -> CheckResult<bool> {
         // An alias may merge with a local declaration: the alias and its
         // target both count.
@@ -1667,7 +1666,7 @@ impl Completions<'_, '_, '_> {
     fn non_alias_can_be_referenced_at_type_location(
         &mut self,
         symbol: SymbolId,
-        seen_modules: &mut HashSet<SymbolId>,
+        seen_modules: &mut FxHashSet<SymbolId>,
     ) -> CheckResult<bool> {
         let flags = self.request.state.symbol_flags(symbol);
         if flags.intersects(SymbolFlags::TYPE) || self.request.state.is_unknown_symbol(symbol) {

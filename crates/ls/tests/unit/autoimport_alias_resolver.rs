@@ -146,14 +146,17 @@ fn a_kept_file_is_taken_while_its_text_stands() {
         files.read(&mut resolver, &wanted);
         files.files
     };
-    let kept: KeptFiles = read(&host(), None)
-        .into_iter()
-        .map(|file| (file.path.clone(), file))
-        .collect();
+    let kept = KeptFiles {
+        by_path: read(&host(), None)
+            .into_iter()
+            .map(|file| (file.path.clone(), file))
+            .collect(),
+        outside_program: Vec::new(),
+    };
     let mut edited = PACKAGE;
     edited[0].1 = "export * from \"./b\";\n";
     for file in read(&host_of(&edited), Some(&kept)) {
-        let same = Arc::ptr_eq(&file, &kept[&file.path]);
+        let same = Arc::ptr_eq(&file, &kept.by_path[&file.path]);
         assert_eq!(same, file.path != "/repo/lib/index.ts", "{}", file.path);
         assert_eq!(
             file.requests.contains_key("./b"),
@@ -195,4 +198,61 @@ fn only_syntax_makes_a_file_a_module() {
     .expect("a program");
     assert_eq!(modules, [true, false]);
     assert!(alias.with_checker(|_| ()).is_some());
+}
+
+#[test]
+fn a_package_extracted_again_starts_with_the_files_its_last_extraction_ended_with() {
+    let index = "/repo/lib/index.ts".to_owned();
+    // The names each checker finds in the module, and what is kept.
+    let extract = |host: &MemoryCompilerHost, kept: Option<&KeptFiles>| {
+        let options = alias_options();
+        let mut resolver = ModuleResolver::new(host, &options).expect("a resolver");
+        let mut answers = Vec::new();
+        let (alias, ()) = extract_from_resolved_files(
+            AliasFiles::new(host, None, WorkerBudget::serial(), &path_of, kept),
+            &mut resolver,
+            std::slice::from_ref(&index),
+            &[],
+            true,
+            |alias, _| {
+                let names = alias.with_checker(|checker| {
+                    let root = checker.binder.source(0).root;
+                    let module = checker.binder.node_symbol(root).expect("a module");
+                    let exports = checker
+                        .get_exports_of_module_symbols(module)
+                        .expect("the module's exports");
+                    let mut names: Vec<_> = exports
+                        .iter()
+                        .map(|&symbol| {
+                            let symbol = checker.binder.symbol(symbol);
+                            let name = symbol.escaped_name.unescape();
+                            name.to_string_lossy().into_owned()
+                        })
+                        .collect();
+                    names.sort();
+                    names
+                });
+                answers.push(names.expect("a program with files"));
+            },
+        )
+        .expect("a program");
+        (answers, alias.kept_files())
+    };
+    let deep = vec!["deep".to_owned()];
+    // The re-exports lead to one file after the other.
+    let (answers, kept) = extract(&host(), None);
+    assert_eq!(answers, [vec![], vec![], deep.clone()]);
+    assert_eq!(kept.outside_program, ["/repo/lib/a.js", "/repo/lib/b.tsx"]);
+    // Again: one checker has them all.
+    let mut edited = PACKAGE;
+    edited[0].1 = "export * from \"./a.js\";\n";
+    let (answers, kept) = extract(&host_of(&edited), Some(&kept));
+    assert_eq!(answers, [deep]);
+    assert_eq!(kept.outside_program, ["/repo/lib/a.js", "/repo/lib/b.tsx"]);
+    // A file no module resolves to any more is read once more, and not kept.
+    edited[0].1 = "export * from \"./unused\";\n";
+    let (answers, kept) = extract(&host_of(&edited), Some(&kept));
+    assert_eq!(answers, [vec![], vec!["unused".to_owned()]]);
+    assert_eq!(kept.outside_program, ["/repo/lib/unused.ts"]);
+    assert_eq!(kept.by_path.len(), 2);
 }

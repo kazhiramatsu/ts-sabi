@@ -20,7 +20,12 @@ fn library_bundles_match_jsdoc_mode_even_for_the_same_snapshot() {
         second.documents[0].source().js_doc_parsing_mode,
         JSDocParsingMode::ParseForTypeErrors
     );
-    assert!(first.documents[0].source().arena.len() > second.documents[0].source().arena.len());
+    let keeps_comments = |bundle: &LibBundle| {
+        let nodes = bundle.documents[0].source().arena.nodes();
+        nodes.iter().any(|node| node.has_lazy_js_doc())
+    };
+    assert!(keeps_comments(first));
+    assert!(!keeps_comments(second));
     assert!(std::ptr::eq(first, lib_bundle(&[&all])));
     assert!(std::ptr::eq(second, lib_bundle(&[&types])));
     let prepared = PreparedHarnessLibBundle { bundle: first };

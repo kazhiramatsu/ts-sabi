@@ -3,7 +3,8 @@
 //! (`textDocument/rename`) — its references, with prefix or suffix text
 //! where an alias keeps the other name.
 
-use std::collections::{BTreeMap, HashMap};
+use rustc_hash::FxHashMap;
+use std::collections::BTreeMap;
 use tsc_diagnostics::spanmap::FEATURE_RENAME;
 
 use tsc_checker::state::CheckResult;
@@ -506,7 +507,7 @@ impl Request<'_, '_> {
         }
 
         // tsgo `deduplicateRenameEdits`.
-        let mut texts: HashMap<EditKey, String> = HashMap::new();
+        let mut texts: FxHashMap<EditKey, String> = FxHashMap::default();
         let mut changes: BTreeMap<DocumentUri, Vec<TextEdit>> = BTreeMap::new();
         for (uri, edit) in edits {
             let range = &edit.range;

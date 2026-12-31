@@ -760,9 +760,7 @@ impl<'a> TemplateFile<'a> {
     /// The last JSDoc comment of a node (tsgo `node.JSDoc(file)`'s last).
     fn last_js_doc(&self, node: NodeId) -> Option<NodeId> {
         self.source
-            .arena
-            .node(node)
-            .js_doc()
+            .js_doc(node)
             .and_then(|docs| self.source.arena.node_array(docs).nodes.last().copied())
     }
 

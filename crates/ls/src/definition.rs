@@ -1,6 +1,6 @@
 //! tsgo `ls/definition.go`: go to definition and go to type definition.
 
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 use std::ops::Range;
 use tsc_diagnostics::spanmap::{Features, FEATURE_DEFINITION, FEATURE_TYPE_DEFINITION};
 
@@ -421,7 +421,7 @@ impl<'a> Request<'_, 'a> {
         feature: Features,
     ) -> DefinitionResponse {
         let mut locations = Vec::new();
-        let mut location_ranges: HashSet<(String, usize, usize)> = HashSet::new();
+        let mut location_ranges: FxHashSet<(String, usize, usize)> = FxHashSet::default();
         if let Some(reference) = reference {
             let target = tsc_lsproto::Range::default();
             locations.push(LocationLink {

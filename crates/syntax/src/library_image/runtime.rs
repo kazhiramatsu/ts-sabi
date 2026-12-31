@@ -14,6 +14,23 @@ pub struct StaticLibraryImage {
     pub syntax: &'static [u8],
     pub binding: &'static [u8],
     pub edits: &'static [u8],
+    /// The hosts of the comments an editor's parse leaves to their first
+    /// reader ([`super::SyntaxImage::encode_comments`]).
+    pub comments: &'static [u8],
+}
+
+/// The options whose trees the images hold: a command's parse, and an
+/// editor's, which differs from it by the marks of `comments`.
+fn supported_options(options: &ParseOptions) -> ParseOptions {
+    ParseOptions {
+        js_doc_parsing_mode: match options.js_doc_parsing_mode {
+            JSDocParsingMode::ParseAll => JSDocParsingMode::ParseAll,
+            _ => JSDocParsingMode::ParseForTypeErrors,
+        },
+        node_id_base: options.node_id_base,
+        node_array_id_base: options.node_array_id_base,
+        ..ParseOptions::default()
+    }
 }
 
 /// A pristine compiler-derived tree. No mutable borrow is exposed before this
@@ -81,7 +98,7 @@ impl StaticLibraryImage {
     pub fn apply_binding_edits_to(&self, source: &mut SourceFile) -> Result<()> {
         let mut input = Decoder::open_static(self.edits, b"TSCLIBE1", schema())?;
         if input.bytes()? != source.file_name.as_js().as_bytes()
-            || input.word()? != source.js_doc_parsing_mode as u32
+            || input.word()? != JSDocParsingMode::ParseForTypeErrors as u32
             || input.wide()? != self.source_fingerprint
         {
             return Err(ImageError("library binding edits belong to another source"));
@@ -95,7 +112,10 @@ impl StaticLibraryImage {
             }
             let id = NodeId::new(source.arena.node_base() + index - 1);
             previous = index;
-            source.arena.node_mut(id).flags = flags;
+            // The edits' flags are a command's tree's: a host an editor's
+            // tree marks as deprecated stays so.
+            let node = source.arena.node_mut(id);
+            node.flags = flags | (node.flags & NodeFlags::DEPRECATED.bits());
         }
         input.end()
     }
@@ -132,13 +152,7 @@ fn lookup_in(
     snapshot: &TextSnapshot,
     options: &ParseOptions,
 ) -> Option<&'static StaticLibraryImage> {
-    let supported = ParseOptions {
-        js_doc_parsing_mode: JSDocParsingMode::ParseForTypeErrors,
-        node_id_base: options.node_id_base,
-        node_array_id_base: options.node_array_id_base,
-        ..ParseOptions::default()
-    };
-    if options != &supported {
+    if options != &supported_options(options) {
         return None;
     }
     let name = file_name.as_bytes().strip_prefix(b"bundled:///libs/")?;
@@ -160,7 +174,7 @@ use crate::{
 };
 use std::sync::Arc;
 use tsc_store::texts::TextWord;
-use tsc_types::EscapedName;
+use tsc_types::{EscapedName, NodeFlags};
 
 /// The complete request-bearing facts of the supported declaration image.
 /// Only successful validation of a compiler-derived frame produces this.
@@ -190,13 +204,7 @@ impl StaticLibraryImage {
         snapshot: &TextSnapshot,
         options: &ParseOptions,
     ) -> Result<Opened> {
-        let supported = ParseOptions {
-            js_doc_parsing_mode: JSDocParsingMode::ParseForTypeErrors,
-            node_id_base: options.node_id_base,
-            node_array_id_base: options.node_array_id_base,
-            ..ParseOptions::default()
-        };
-        if options != &supported
+        if options != &supported_options(options)
             || file_name.as_bytes().strip_prefix(b"bundled:///libs/") != Some(self.name.as_bytes())
             || snapshot.text().len() != self.source.len()
             || (snapshot.text().as_ptr() != self.source.as_str().as_ptr()
@@ -450,6 +458,9 @@ impl StaticLibraryImage {
             arena.texts.push(TextWord(texts.word()?));
         }
         texts.end()?;
+        if options.js_doc_parsing_mode == JSDocParsingMode::ParseAll {
+            self.mark_comments(&mut arena)?;
+        }
         arena.finish_record_installation();
         arena.identifier_count = metadata.identifiers;
         arena.symbol_bound = metadata.symbol_bound;
@@ -468,10 +479,31 @@ impl StaticLibraryImage {
             true,
             ExternalModuleIndicatorOptions::default(),
         );
-        source.js_doc_parsing_mode = JSDocParsingMode::ParseForTypeErrors;
+        source.js_doc_parsing_mode = options.js_doc_parsing_mode;
         source.external_module_indicator = external;
         source.lib_reference_directives = metadata.references;
         Ok(source)
+    }
+
+    /// Make a command's tree an editor's.
+    fn mark_comments(&self, arena: &mut NodeArena) -> Result<()> {
+        let mut input = Decoder::open_static(self.comments, b"TSCLIBC1", schema())?;
+        if input.wide()? != self.source_fingerprint {
+            return Err(ImageError("library comments belong to another source"));
+        }
+        for _ in 0..input.count(4)? {
+            let host = input.word()?;
+            let index = (host >> 1) as usize;
+            if index >= arena.nodes.len() {
+                return Err(ImageError("a comment's host outside source"));
+            }
+            let node = &mut arena.nodes[index];
+            node.set_lazy_js_doc();
+            if host & 1 != 0 {
+                node.flags |= NodeFlags::DEPRECATED.bits();
+            }
+        }
+        input.end()
     }
 }
 
@@ -577,6 +609,7 @@ mod tests {
             syntax: Box::leak(image.encode().unwrap().into_boxed_slice()),
             binding: &[],
             edits: &[],
+            comments: &[],
         }
     }
 
@@ -725,16 +758,17 @@ mod tests {
         let separately_owned =
             TextSnapshot::new(snapshot.text(), DocumentVersion::new("another-version"));
         assert!(lookup_in(catalog, name, &separately_owned, &options).is_some());
-        for mode in [
-            JSDocParsingMode::ParseAll,
-            JSDocParsingMode::ParseNone,
-            JSDocParsingMode::ParseForTypeInfo,
+        for (mode, held) in [
+            (JSDocParsingMode::ParseAll, true),
+            (JSDocParsingMode::ParseNone, false),
+            (JSDocParsingMode::ParseForTypeInfo, false),
         ] {
             let changed = ParseOptions {
                 js_doc_parsing_mode: mode,
                 ..options.clone()
             };
-            assert!(lookup_in(catalog, name, &snapshot, &changed).is_none());
+            let image = lookup_in(catalog, name, &snapshot, &changed);
+            assert_eq!(image.is_some(), held, "{mode:?}");
         }
         let changed = TextSnapshot::new("export interface A {}", DocumentVersion::default());
         assert!(lookup_in(catalog, name, &changed, &options).is_none());

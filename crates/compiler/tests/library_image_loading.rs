@@ -6,13 +6,41 @@ use tsc_compiler::{
     system::{NativeSystem, System},
     LiveProgram,
 };
-use tsc_program::{load_no_lib_program, ProgramLoadLimits, ProgramOptions, WorkerBudget};
+use tsc_program::{
+    load_no_lib_program, CachedParse, ParseCache, ParseCacheHandle, ProgramLoadLimits,
+    ProgramOptions, WorkerBudget,
+};
 use tsc_syntax::{library_image::SyntaxImage, JSDocParsingMode, ParseOptions};
 use tsc_types::CompilerOptions;
 
+/// The parses of an editor that has no other Program open.
+#[derive(Default)]
+struct NoOtherProgram;
+impl ParseCache for NoOtherProgram {
+    fn find(
+        &self,
+        _: tsc_types::JsStr<'_>,
+        _: &tsc_diagnostics::TextSnapshot,
+        _: &ParseOptions,
+    ) -> Option<CachedParse> {
+        None
+    }
+}
+
+/// A command's load, and an editor's: its Programs share parses, and it reads
+/// all JSDoc comments.
 #[test]
 fn generated_trees_keep_snapshot_and_placed_addresses_at_each_worker_budget() {
-    tsc_program::set_default_js_doc_parsing_mode(JSDocParsingMode::ParseForTypeErrors);
+    for (mode, shares_parses) in [
+        (JSDocParsingMode::ParseForTypeErrors, false),
+        (JSDocParsingMode::ParseAll, true),
+    ] {
+        tsc_program::set_default_js_doc_parsing_mode(mode);
+        generated_trees_keep_snapshot_and_placed_addresses(mode, shares_parses);
+    }
+}
+
+fn generated_trees_keep_snapshot_and_placed_addresses(mode: JSDocParsingMode, shares_parses: bool) {
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
         "../../vendor/typescript-native/7.1.0-dev-aa814927/upstream/tsc/internal/bundled/libs",
     );
@@ -49,6 +77,11 @@ fn generated_trees_keep_snapshot_and_placed_addresses_at_each_worker_budget() {
             } else {
                 program_options
             };
+            let program_options = if shares_parses {
+                program_options.with_parse_cache(ParseCacheHandle::new(Arc::new(NoOtherProgram)))
+            } else {
+                program_options
+            };
             let program = load_no_lib_program(
                 &*host,
                 &roots,
@@ -62,11 +95,14 @@ fn generated_trees_keep_snapshot_and_placed_addresses_at_each_worker_budget() {
             )
             .unwrap();
             assert_eq!(program.source_files().len(), roots.len());
+            // An editor's trees are placed by its load's workers; without
+            // workers they are left to the checker, as without a domain.
+            let placed = direct && (!shares_parses || workers > 1);
             for source in program.source_files() {
                 assert_eq!(
                     source.preparsed_syntax().is_available(),
-                    direct,
-                    "{:?}: direct={direct}, workers={workers}",
+                    placed,
+                    "{:?}: {mode:?}, direct={direct}, workers={workers}",
                     source.path().display()
                 );
             }
@@ -76,7 +112,11 @@ fn generated_trees_keep_snapshot_and_placed_addresses_at_each_worker_budget() {
                 .cloned();
             assert_eq!(
                 layout.as_ref().map_or(0, |layout| layout.len()),
-                if direct { roots.len() } else { 0 }
+                if direct && !shares_parses {
+                    roots.len()
+                } else {
+                    0
+                }
             );
             let snapshots: Vec<_> = program
                 .source_files()
@@ -102,7 +142,7 @@ fn generated_trees_keep_snapshot_and_placed_addresses_at_each_worker_budget() {
                     actual.file_name.clone(),
                     snapshot,
                     ParseOptions {
-                        js_doc_parsing_mode: JSDocParsingMode::ParseForTypeErrors,
+                        js_doc_parsing_mode: mode,
                         ..Default::default()
                     },
                     None,

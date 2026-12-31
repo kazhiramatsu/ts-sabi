@@ -959,7 +959,7 @@ fn load_program_worker(
     // Read/parse work has priority over binding. Only the ordered walk below
     // can overlap this owned crew; publishing the Program never joins it.
     let bind_started = std::time::Instant::now();
-    let source_binds = graph.bind_while_finishing(normalized_root_count);
+    let source_binds = graph.bind_while_finishing();
     tsc_types::trace::mark("load: source bind crew start", bind_started);
     let phase_started = std::time::Instant::now();
     let mut root_timer = tsc_types::trace::Timer::new();
@@ -2031,6 +2031,9 @@ struct PrefetchedSource {
 /// The fewest read-ahead roots for which the parse workers read the sources
 /// themselves (see `StagedGraph::prefetch_roots`).
 pub const PARALLEL_READ_AHEAD_MIN_ROOTS: usize = 64;
+
+/// The roots whose sizes one worker asks for at a time.
+const SIZE_HINT_CHUNK: usize = 256;
 
 enum PrefetchedRead {
     /// `read_file_js` answered `Ok(None)`; the visit records the miss.
@@ -3460,10 +3463,20 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
         // project, which blocks the worker that makes it: one mapped root
         // goes first to start that while the other roots are read, and the
         // other mapped roots go last, so the workers do not all wait for it.
-        let sizes: Vec<Option<u64>> = seeds
-            .iter()
-            .map(|(path, _)| self.host.file_size_hint_js(path.display()).ok().flatten())
-            .collect();
+        // A project's thousands of roots are a system call each: the workers
+        // share them.
+        let sizes: Vec<Option<u64>> = workers
+            .map_ordered(
+                seeds.chunks(SIZE_HINT_CHUNK).collect(),
+                |chunk| chunk.len(),
+                |chunk| {
+                    let size = |(path, _): &(ProgramPath, usize)| {
+                        host.file_size_hint_js(path.display()).ok().flatten()
+                    };
+                    chunk.iter().map(size).collect::<Vec<_>>()
+                },
+            )
+            .concat();
         let first_mapped = seeds
             .iter()
             .position(|(path, _)| pass.mapper_for(path).is_some());
@@ -3487,7 +3500,8 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
                 .collect();
         }
         let package_loads = self.resolver.shared_package_loads().cloned();
-        let finished = workers.map_spawning(
+        let binds = self.idle_binds();
+        let finished = workers.map_spawning_with_idle_work(
             seeds,
             || {
                 (
@@ -3501,7 +3515,20 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
                 )
             },
             |(resolver, room), (path, order), spawned| {
-                pass.read_source(resolver, room, path, order, spawned)
+                let source = pass.read_source(resolver, room, path, order, spawned)?;
+                if let (Some(binds), Some(bytes), Some(syntax)) = (
+                    &binds,
+                    source.read.reserved_bytes(),
+                    level_zero_placement::BindAdmission::syntax(&source),
+                ) {
+                    binds.offer(bytes, syntax);
+                }
+                Some(source)
+            },
+            || {
+                binds
+                    .as_ref()
+                    .is_some_and(crate::source_binds::IdleBinds::bind_next)
             },
             |(resolver, mut room)| {
                 if let Some(rooms) = &pass.discovered {
@@ -3517,6 +3544,8 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
                     .unwrap_or_default()
             },
         );
+        // The crew leases what the workers left before the walk begins.
+        drop(binds);
         let ParallelReadAhead {
             resolutions,
             target_resolutions,
@@ -3536,6 +3565,7 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
                 .cmp(&right.order)
                 .then_with(|| left.path.canonical().cmp(right.path.canonical()))
         });
+        self.reserve_read_ahead_binds(&sources);
         let read = sources.len();
         let mut follows = FollowCounts::default();
         for source in sources {

@@ -5,7 +5,7 @@
 
 use crate::lsconv::compare_ranges;
 use crate::lsconv::Script;
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 use std::ops::Range;
 use tsc_diagnostics::spanmap::{Fidelity, FEATURE_CALL_HIERARCHY};
 
@@ -1175,7 +1175,7 @@ impl Request<'_, '_> {
 /// is the sort's after).
 fn group_call_sites(sites: Vec<CallSite>) -> Vec<Vec<CallSite>> {
     let mut groups: Vec<Vec<CallSite>> = Vec::new();
-    let mut index: HashMap<NodeId, usize> = HashMap::new();
+    let mut index: FxHashMap<NodeId, usize> = FxHashMap::default();
     for site in sites {
         match index.get(&site.declaration) {
             Some(&group) => groups[group].push(site),

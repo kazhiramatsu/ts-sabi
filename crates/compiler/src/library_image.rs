@@ -82,12 +82,19 @@ mod tests {
         let _serials = domain
             .lease(tsc_types::IdentitySpace::PrivateNameSerial, 4321)
             .unwrap();
-        for entry in EMBEDDED_LIBRARY_IMAGES {
+        let modes = [
+            JSDocParsingMode::ParseForTypeErrors,
+            JSDocParsingMode::ParseAll,
+        ];
+        let parses = EMBEDDED_LIBRARY_IMAGES
+            .iter()
+            .flat_map(|entry| modes.map(|mode| (entry, mode)));
+        for (entry, js_doc_parsing_mode) in parses {
             let name = format!("bundled:///libs/{}", entry.name);
             let snapshot =
                 TextSnapshot::from_text(entry.source.clone(), DocumentVersion::new("bind-proof"));
             let options = ParseOptions {
-                js_doc_parsing_mode: JSDocParsingMode::ParseForTypeErrors,
+                js_doc_parsing_mode,
                 ..Default::default()
             };
             let fresh = entry
@@ -187,12 +194,19 @@ mod tests {
         use tsc_diagnostics::{DocumentVersion, TextSnapshot};
         register();
         let domain = tsc_types::IdentityDomain::new();
-        for entry in EMBEDDED_LIBRARY_IMAGES {
+        let modes = [
+            JSDocParsingMode::ParseForTypeErrors,
+            JSDocParsingMode::ParseAll,
+        ];
+        let parses = EMBEDDED_LIBRARY_IMAGES
+            .iter()
+            .flat_map(|entry| modes.map(|mode| (entry, mode)));
+        for (entry, js_doc_parsing_mode) in parses {
             let file_name = format!("bundled:///libs/{}", entry.name);
             let snapshot =
                 TextSnapshot::from_text(entry.source.clone(), DocumentVersion::new("image-proof"));
             let options = ParseOptions {
-                js_doc_parsing_mode: JSDocParsingMode::ParseForTypeErrors,
+                js_doc_parsing_mode,
                 ..ParseOptions::default()
             };
             let mut ordinary = tsc_syntax::parse_source_file_from_snapshot(
@@ -242,7 +256,7 @@ mod tests {
                 entry.name
             );
             let fallback = ParseOptions {
-                js_doc_parsing_mode: JSDocParsingMode::ParseAll,
+                js_doc_parsing_mode: JSDocParsingMode::ParseForTypeInfo,
                 ..options.clone()
             };
             assert!(tsc_syntax::library_image::lookup(
@@ -299,7 +313,10 @@ mod tests {
                 "binding {}",
                 entry.name
             );
-            bytes += entry.syntax.len() + entry.binding.len() + entry.edits.len();
+            bytes += [entry.syntax, entry.binding, entry.edits, entry.comments]
+                .iter()
+                .map(|section| section.len())
+                .sum::<usize>();
         }
         assert!(bytes <= 12 * 1024 * 1024);
         eprintln!(

@@ -363,6 +363,26 @@ impl WorkerBudget {
         T: Send,
         U: Send,
     {
+        self.map_spawning_with_idle_work(seeds, state, work, || false, finish)
+    }
+
+    /// [`Self::map_spawning`] whose workers call `idle` while no job is
+    /// queued and one still runs, which may spawn more. It does one piece of
+    /// lesser work and answers whether it had any; what it has left when the
+    /// last job ends stays undone. A serial budget never calls it.
+    pub(crate) fn map_spawning_with_idle_work<J, S, T, U>(
+        self,
+        seeds: Vec<J>,
+        state: impl Fn() -> S + Sync,
+        work: impl Fn(&mut S, J, &mut Vec<J>) -> Option<T> + Sync,
+        idle: impl Fn() -> bool + Sync,
+        finish: impl Fn(S) -> U + Sync,
+    ) -> Vec<(U, Vec<T>)>
+    where
+        J: Send,
+        T: Send,
+        U: Send,
+    {
         if seeds.is_empty() {
             return Vec::new();
         }
@@ -405,7 +425,9 @@ impl WorkerBudget {
                     if pool.pending.load(Ordering::SeqCst) == 0 {
                         break;
                     }
-                    pool.wait();
+                    if !idle() {
+                        pool.wait();
+                    }
                     continue;
                 };
                 results.extend(work(&mut worker_state, job, &mut spawned));
@@ -679,6 +701,39 @@ mod tests {
         assert!(WorkerBudget::automatic()
             .map_spawning(Vec::<usize>::new(), || (), |_, job, _| Some(job), |()| ())
             .is_empty());
+    }
+
+    /// The one job ends only when the other worker has done the lesser work
+    /// it finds while it waits; without another worker nobody asks for it.
+    #[test]
+    fn a_worker_without_a_job_does_lesser_work_while_one_runs() {
+        for workers in [1, 2] {
+            let left = AtomicUsize::new(3);
+            let done = AtomicUsize::new(0);
+            let finished = WorkerBudget::new(NonZeroUsize::new(workers).unwrap())
+                .map_spawning_with_idle_work(
+                    vec![()],
+                    || (),
+                    |(), (), _| {
+                        while workers > 1 && done.load(Ordering::SeqCst) < 3 {
+                            std::thread::yield_now();
+                        }
+                        Some(done.load(Ordering::SeqCst))
+                    },
+                    || {
+                        let had = left
+                            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                                left.checked_sub(1)
+                            })
+                            .is_ok();
+                        done.fetch_add(usize::from(had), Ordering::SeqCst);
+                        had
+                    },
+                    |()| (),
+                );
+            let results: Vec<_> = finished.into_iter().flat_map(|(_, done)| done).collect();
+            assert_eq!(results, [if workers > 1 { 3 } else { 0 }]);
+        }
     }
 
     #[test]
