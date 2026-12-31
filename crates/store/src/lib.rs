@@ -203,6 +203,18 @@ const REGION_BYTES: usize = 1 << 38;
 /// Two further regions belong only to the store unit-test binary.
 const REGIONS: usize = claimed::RECORD_REGION_END + 2 * cfg!(test) as usize;
 
+/// The region of the checkers' type records.
+pub const TYPE_REGION: usize = 7;
+
+/// The regions that ask Linux for huge pages: one fault then backs 2 MiB
+/// instead of 4 KiB, and the records are read through far fewer TLB entries.
+/// A checker's types fill their room without gaps, so all but the last huge
+/// page of a list holds records. The trees' regions have gaps: a stripe of
+/// sources gets room for the most its text can need, and huge pages would
+/// back the unused end of every room (a tenth more peak memory).
+#[cfg(target_os = "linux")]
+const HUGE_PAGE_REGIONS: [usize; 1] = [TYPE_REGION];
+
 /// The size of the pages the kernel hands out, which covers both 4 KiB and
 /// 16 KiB systems: only whole multiples of it are returned to the kernel.
 const RETURN_GRANULE: usize = 1 << 14;
@@ -478,7 +490,19 @@ mod system {
             "could not map {bytes} bytes of a store at {start:#x}: {}",
             std::io::Error::last_os_error()
         );
+        #[cfg(target_os = "linux")]
+        ask_for_huge_pages(region, start, bytes);
         MAPPED[region].store(target, Ordering::Release);
+    }
+
+    /// Ask for huge pages in a new mapping of a region that takes them.
+    #[cfg(target_os = "linux")]
+    fn ask_for_huge_pages(region: usize, start: usize, bytes: usize) {
+        if super::HUGE_PAGE_REGIONS.contains(&region) {
+            // SAFETY: advice about a mapping of this store. A kernel that
+            // gives no huge pages refuses it, and the mapping works as it is.
+            unsafe { libc::madvise(start as *mut libc::c_void, bytes, libc::MADV_HUGEPAGE) };
+        }
     }
 
     /// Give whole pages back; they read as zeros from here on. Pages past
@@ -512,6 +536,8 @@ mod system {
             "could not return a dropped store range: {}",
             std::io::Error::last_os_error()
         );
+        #[cfg(target_os = "linux")]
+        ask_for_huge_pages(offset / REGION_BYTES, start, bytes);
     }
 }
 
