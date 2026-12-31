@@ -1628,6 +1628,14 @@ impl<'a> ProgramBinder<'a> {
             .unwrap_or_else(|| panic!("NodeId {} is outside every program arena", node.index()))
     }
 
+    /// The counterpart of [`Self::file_index_of_lazy_js_doc`] for
+    /// [`Self::source_of_node`], which calls it last: nothing is kept across.
+    #[cold]
+    #[inline(never)]
+    fn source_of_lazy_js_doc(&self, node: NodeId) -> &'a SourceFile {
+        self.sources[self.file_index_of_lazy_js_doc(node)]
+    }
+
     /// tsgo `Node.JSDoc`: the JSDoc comments of `node`, parsed now if its
     /// file's parse left them out.
     pub fn js_doc(&self, node: NodeId) -> Option<NodeArrayId> {
@@ -1668,7 +1676,10 @@ impl<'a> ProgramBinder<'a> {
     /// carries the SourceFile/object relationship directly.
     #[inline]
     pub fn source_of_node(&self, node: NodeId) -> &'a SourceFile {
-        self.sources[self.file_index_of_node(node)]
+        match self.try_file_index_of_node(node) {
+            Some(index) => self.sources[index],
+            None => self.source_of_lazy_js_doc(node),
+        }
     }
 
     fn binder_of_node(&self, node: NodeId) -> &BindData {

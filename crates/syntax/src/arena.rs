@@ -801,7 +801,10 @@ impl NodeArena {
         }
         match self.text_index(id) {
             Some(index) => tsc_store::texts::text_in(&self.texts, index),
-            None => crate::nodes::published_text(id),
+            None => {
+                std::hint::cold_path();
+                crate::nodes::published_text(id)
+            }
         }
     }
 
@@ -821,7 +824,10 @@ impl NodeArena {
         }
         match self.text_index(id) {
             Some(index) => tsc_store::texts::text_str_in(&self.texts, index),
-            None => crate::nodes::published_text_str(id),
+            None => {
+                std::hint::cold_path();
+                crate::nodes::published_text_str(id)
+            }
         }
     }
 
@@ -1771,12 +1777,14 @@ impl NodeArena {
 }
 
 /// A node of a JSDoc comment that `SourceFile::js_doc` parsed: its tree is
-/// published wherever its file's is.
-#[cold]
-#[inline(never)]
+/// published wherever its file's is. A call here would make the callers of
+/// `NodeArena::node` keep their registers for it; the address is computed in
+/// place instead.
+#[inline(always)]
 fn lazy_js_doc_node(id: NodeId) -> &'static Node {
+    std::hint::cold_path();
     let node = crate::nodes::published_node(id);
-    assert!(
+    debug_assert!(
         NodeFlags::from_bits(node.flags).contains(NodeFlags::JS_DOC),
         "invalid NodeId: {id:?}"
     );
@@ -1784,9 +1792,9 @@ fn lazy_js_doc_node(id: NodeId) -> &'static Node {
 }
 
 /// The counterpart of [`lazy_js_doc_node`] for a list.
-#[cold]
-#[inline(never)]
+#[inline(always)]
 fn lazy_js_doc_array(id: NodeArrayId) -> NodeArray<'static> {
+    std::hint::cold_path();
     crate::nodes::published_node_array(id)
 }
 
