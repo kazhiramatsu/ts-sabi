@@ -403,7 +403,7 @@ mod relative_segment_tests {
                 if kept {
                     assert_eq!(
                         normalized_absolute_path(text.as_str().into(), "/base".into()),
-                        text.as_str().into(),
+                        text.as_str(),
                         "{text:?}"
                     );
                 }
