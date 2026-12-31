@@ -179,7 +179,7 @@ fn replace_scalar(text: JsStr<'_>, separator: &str, replacement: &str) -> JsStri
 /// A pure path operation can retain its input until a changed spelling or
 /// the public owned-returning boundary actually needs storage.
 #[derive(Clone)]
-pub(crate) enum PathText<'p> {
+pub enum PathText<'p> {
     Borrowed(JsStr<'p>),
     Owned(JsString),
 }
@@ -194,14 +194,14 @@ impl<'p> PathText<'p> {
         }
     }
 
-    pub(crate) fn as_js(&self) -> JsStr<'_> {
+    pub fn as_js(&self) -> JsStr<'_> {
         match self {
             Self::Borrowed(path) => *path,
             Self::Owned(path) => path.as_js(),
         }
     }
 
-    pub(crate) fn into_owned(self) -> JsString {
+    pub fn into_owned(self) -> JsString {
         match self {
             Self::Borrowed(path) => crate::loader_counters::js_owned("path.owned", path),
             Self::Owned(path) => path,
@@ -284,9 +284,29 @@ fn has_relative_segment(path: JsStr<'_>) -> bool {
     segment == b"." || segment == b".."
 }
 
+/// Whether `path` starts at `/` and is spelled as every absolute
+/// normalization here spells it: no backslash, no empty, `.` or `..`
+/// component, no trailing separator (and no NUL, which some callers reject).
+/// Nearly every path a program asks about is. The pass over the bytes takes
+/// no early exit, so it reads many of them at a time; only a name that
+/// starts with a dot needs the look at its component.
+pub fn is_normalized_rooted_path(path: JsStr<'_>) -> bool {
+    let bytes = path.as_bytes();
+    let [b'/', rest @ ..] = bytes else {
+        return false;
+    };
+    let (mut respelled, mut dotted) = (false, false);
+    for (&previous, &byte) in bytes.iter().zip(rest) {
+        let starts_component = previous == b'/';
+        respelled |= (byte == b'\\') | (byte == 0) | (starts_component & (byte == b'/'));
+        dotted |= starts_component & (byte == b'.');
+    }
+    !respelled && rest.last() != Some(&b'/') && !(dotted && has_relative_segment(path))
+}
+
 #[cfg(test)]
 mod relative_segment_tests {
-    use super::has_relative_segment;
+    use super::{has_relative_segment, is_normalized_rooted_path, normalized_absolute_path};
 
     /// The form before the single pass: a search for each separator.
     fn by_separator_search(path: &[u8]) -> bool {
@@ -351,6 +371,45 @@ mod relative_segment_tests {
             assert_eq!(by_separator_search(path.as_bytes()), relative, "{path:?}");
         }
     }
+
+    /// Every string of up to six characters over a separator of either kind,
+    /// a dot, a letter and NUL: a `/`-rooted path is reported exactly when
+    /// the normalization by components keeps its spelling (NUL aside).
+    #[test]
+    fn a_normalized_rooted_path_is_one_that_normalizing_keeps() {
+        let alphabet = *b"/\\.a\0";
+        for length in 0..=6u32 {
+            for code in 0..alphabet.len().pow(length) {
+                let mut rest = code;
+                let text: String = (0..length)
+                    .map(|_| {
+                        let byte = alphabet[rest % alphabet.len()];
+                        rest /= alphabet.len();
+                        char::from(byte)
+                    })
+                    .collect();
+                let components: Vec<_> = text.split('/').skip(1).collect();
+                let kept = text == "/"
+                    || text.starts_with('/')
+                        && components
+                            .iter()
+                            .all(|part| !matches!(*part, "" | "." | ".."))
+                        && !text.contains(['\\', '\0']);
+                assert_eq!(
+                    is_normalized_rooted_path(text.as_str().into()),
+                    kept,
+                    "{text:?}"
+                );
+                if kept {
+                    assert_eq!(
+                        normalized_absolute_path(text.as_str().into(), "/base".into()),
+                        text.as_str().into(),
+                        "{text:?}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 fn simple_normalize(path: PathText<'_>) -> Result<PathText<'_>, PathText<'_>> {
@@ -396,6 +455,9 @@ pub fn normalized_absolute_path(path: JsStr<'_>, current_directory: JsStr<'_>) -
         Some(current_directory),
         false,
     );
+    if is_normalized_rooted_path(path) {
+        return crate::loader_counters::js_owned("path.owned", path);
+    }
     let mut root_length = root_end_byte(path);
     let path = if root_length == 0 && !current_directory.is_empty() {
         let combined = combine_paths(current_directory, path);

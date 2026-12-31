@@ -639,7 +639,6 @@ struct PreparedEmitHost<'program> {
     collect_source_map_observations: bool,
     source_files: Vec<SourceFileId>,
     common_source_directory: JsString,
-    symlinks: tsc_program::SymlinkFacts,
     emit_route: EmitRouteKind,
     /// Caller file-name spellings (SourceApiFacts::file_name): the parsed
     /// syntax carries this name, so the checked host matches documents by it.
@@ -687,14 +686,12 @@ impl<'program> PreparedEmitHost<'program> {
                     })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let symlinks = tsc_program::discover_symlink_facts(prepared);
         let mut host = Self {
             prepared,
             collect_emitted_files: false,
             collect_source_map_observations: true,
             source_files,
             common_source_directory: prepared.current_directory().display().to_owned(),
-            symlinks,
             canonical_index: std::sync::OnceLock::new(),
             emit_route,
             display_names,
@@ -812,12 +809,12 @@ impl EmitHost for PreparedEmitHost<'_> {
         self.emit_route
     }
 
-    fn symlinked_files(&self) -> Vec<(JsString, JsString)> {
-        self.symlinks.files.clone()
+    fn symlinked_files(&self) -> &[(JsString, JsString)] {
+        &self.prepared.symlink_facts().files
     }
 
-    fn symlinked_directories(&self) -> Vec<(JsString, JsString)> {
-        self.symlinks.directories.clone()
+    fn symlinked_directories(&self) -> &[(JsString, JsString)] {
+        &self.prepared.symlink_facts().directories
     }
 
     fn project_reference_source_of_output(&self, id: SourceFileId) -> Option<JsString> {
@@ -986,11 +983,11 @@ impl EmitHost for CheckedEmitHost<'_, '_> {
         self.prepared.emit_route()
     }
 
-    fn symlinked_files(&self) -> Vec<(JsString, JsString)> {
+    fn symlinked_files(&self) -> &[(JsString, JsString)] {
         self.prepared.symlinked_files()
     }
 
-    fn symlinked_directories(&self) -> Vec<(JsString, JsString)> {
+    fn symlinked_directories(&self) -> &[(JsString, JsString)] {
         self.prepared.symlinked_directories()
     }
 
@@ -1221,8 +1218,8 @@ impl<P: std::borrow::Borrow<PreparedProgram> + Sync> AuthoritativeModuleProvider
         Some(self.prepared().path_context())
     }
 
-    fn symlink_facts(&self) -> Option<tsc_program::SymlinkFacts> {
-        Some(tsc_program::discover_symlink_facts(self.prepared()))
+    fn symlink_facts(&self) -> Option<Arc<tsc_program::SymlinkFacts>> {
+        Some(Arc::clone(self.prepared().symlink_facts()))
     }
 
     fn has_import_extension_file(&self, path: JsStr<'_>) -> bool {
@@ -2132,7 +2129,7 @@ impl ProgramSession {
                 self.inner.package_json_value(file_name, snapshot)
             }
 
-            fn symlink_facts(&self) -> Option<tsc_program::SymlinkFacts> {
+            fn symlink_facts(&self) -> Option<Arc<tsc_program::SymlinkFacts>> {
                 self.inner.symlink_facts()
             }
 

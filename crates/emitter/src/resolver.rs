@@ -284,11 +284,11 @@ pub trait EmitModuleSpecifierHost {
     ) -> EmitResolutionMode;
 
     // Capability-optional surfaces (typed absent defaults).
-    fn symlinked_directories(&self) -> Vec<(tsc_types::JsString, tsc_types::JsString)> {
-        Vec::new()
+    fn symlinked_directories(&self) -> &[(tsc_types::JsString, tsc_types::JsString)] {
+        &[]
     }
-    fn symlinked_files(&self) -> Vec<(tsc_types::JsString, tsc_types::JsString)> {
-        Vec::new()
+    fn symlinked_files(&self) -> &[(tsc_types::JsString, tsc_types::JsString)] {
+        &[]
     }
     fn get_nearest_ancestor_directory_with_package_json(
         &self,

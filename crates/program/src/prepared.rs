@@ -2433,9 +2433,23 @@ pub struct PreparedProgram {
     import_extension_files: Vec<JsString>,
     resolutions: ResolutionTable,
     dependency_symlinks: Vec<DependencySymlink>,
+    symlink_facts: SymlinkFactsCell,
     diagnostics: PreparationDiagnostics,
     pub(crate) include_details: IncludeDetailsCache,
 }
+
+/// See [`PreparedProgram::symlink_facts`]. Derived from the resolutions the
+/// program compares, so it takes no part in the comparison.
+#[derive(Clone, Debug, Default)]
+struct SymlinkFactsCell(OnceLock<Arc<crate::SymlinkFacts>>);
+
+impl PartialEq for SymlinkFactsCell {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for SymlinkFactsCell {}
 
 /// The absolute fallback belongs to a keyed processing diagnostic; it is
 /// attached only when the diagnostic collection is first requested.
@@ -2898,6 +2912,15 @@ impl PreparedProgram {
     /// the same cache (see [`crate::discover_symlink_facts`]).
     pub fn dependency_symlinks(&self) -> &[DependencySymlink] {
         &self.dependency_symlinks
+    }
+
+    /// tsgo `Program.GetSymlinkCache`: the symlinks the program knows, found
+    /// when they are first asked for and kept for every checker and host of
+    /// the program.
+    pub fn symlink_facts(&self) -> &Arc<crate::SymlinkFacts> {
+        self.symlink_facts
+            .0
+            .get_or_init(|| Arc::new(crate::discover_symlink_facts(self)))
     }
 
     pub fn diagnostics(&self) -> &PreparationDiagnostics {
@@ -3694,6 +3717,7 @@ impl PreparedProgramBuilder {
             import_extension_files: self.import_extension_files,
             resolutions,
             dependency_symlinks: self.dependency_symlinks,
+            symlink_facts: SymlinkFactsCell::default(),
             include_details: self.diagnostics.include_details.clone(),
             diagnostics: self.diagnostics,
         }

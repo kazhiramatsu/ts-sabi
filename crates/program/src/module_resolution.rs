@@ -8715,6 +8715,15 @@ pub fn normalize_absolute_js_path_lexical(
     normalize_absolute_js_path(path, base, false)
 }
 
+/// [`normalize_absolute_js_path_lexical`] for a caller that only reads the
+/// result: a path already in that form is not copied.
+pub fn normalize_absolute_js_path_text<'p>(
+    path: JsStr<'p>,
+    base: Option<JsStr<'_>>,
+) -> Result<crate::js_path::PathText<'p>, ResolutionError> {
+    normalize_absolute_js_path_worker(path, base, false)
+}
+
 fn normalize_absolute_path_worker(
     path: &Path,
     base: Option<&str>,
@@ -8738,7 +8747,19 @@ pub(crate) fn normalize_absolute_js_path(
     base: Option<JsStr<'_>>,
     reject_nul: bool,
 ) -> Result<JsString, ResolutionError> {
+    normalize_absolute_js_path_worker(text, base, reject_nul)
+        .map(crate::js_path::PathText::into_owned)
+}
+
+fn normalize_absolute_js_path_worker<'p>(
+    text: JsStr<'p>,
+    base: Option<JsStr<'_>>,
+    reject_nul: bool,
+) -> Result<crate::js_path::PathText<'p>, ResolutionError> {
     crate::loader_counters::path("absolute", text, base, reject_nul);
+    if crate::js_path::is_normalized_rooted_path(text) {
+        return Ok(crate::js_path::PathText::Borrowed(text));
+    }
     if text.is_empty() || (reject_nul && text.contains("\0")) {
         return Err(ResolutionError::canonicalization_js(
             Some(text),
@@ -8769,7 +8790,9 @@ pub(crate) fn normalize_absolute_js_path(
             "path has no supported absolute root",
         ));
     }
-    Ok(crate::js_path::normalized_slashed_absolute_path(absolute))
+    Ok(crate::js_path::PathText::Owned(
+        crate::js_path::normalized_slashed_absolute_path(absolute),
+    ))
 }
 
 fn join_normalized<'p, 'c>(parent: impl Into<JsStr<'p>>, child: impl Into<JsStr<'c>>) -> JsString {
