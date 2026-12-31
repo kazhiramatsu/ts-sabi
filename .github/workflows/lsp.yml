@@ -16,11 +16,10 @@ jobs:
     strategy:
       matrix:
         include:
-          - {side: base, repository: "${{ github.repository }}", ref: a022d415c0f166a2ea6e5769c95c315828cbbda1, package: tsc-rs-cli, binary: tsc-rs}
-          - {side: small, repository: "${{ github.repository }}", ref: d156e0b3380f949b2a0519e3a8433956f5ee21d3, package: tsc-rs-cli, binary: tsc-rs}
-          - {side: small100, repository: "${{ github.repository }}", ref: 027daaa7bbf5ce49c0503ff70439e2f2c8e769d0, package: tsc-rs-cli, binary: tsc-rs}
-          - {side: small300, repository: "${{ github.repository }}", ref: 5969c20bbf55298971dfd38860c9df1a810be9e0, package: tsc-rs-cli, binary: tsc-rs}
-          - {side: docs100, repository: "${{ github.repository }}", ref: 2cc36c1ba6515ea9f54f17d49adb22c8c538ba98, package: tsc-rs-cli, binary: tsc-rs}
+          - {side: base, repository: "${{ github.repository }}", ref: e1a05d55452a0bc317cc63406f0c33ef9ad2a133, package: tsc-rs-cli, binary: tsc-rs}
+          - {side: jsdoc, repository: "${{ github.repository }}", ref: b4650b77d2e68400978f877a1f39572af4a8c4f5, package: tsc-rs-cli, binary: tsc-rs}
+          - {side: libs, repository: "${{ github.repository }}", ref: 1546ea8e7a403fb3d3b67fb71d6a1d95e62ea9fc, package: tsc-rs-cli, binary: tsc-rs}
+          - {side: bind, repository: "${{ github.repository }}", ref: 7396eee8ebe5138754e087e70618cd7e04cd8e06, package: tsc-rs-cli, binary: tsc-rs}
           - {side: tsrs, repository: oxc-project/tsrs, ref: v7.1.0-beta.tsrs3, package: tsrs_cli, binary: tsrs}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -67,6 +66,8 @@ jobs:
           pattern: compiler-*
           path: ${{ runner.temp }}/compilers
       - name: Measure
+        env:
+          OPENINGS: "21"
         run: |
           set -euo pipefail
           chmod +x "$RUNNER_TEMP"/compilers/*/compiler

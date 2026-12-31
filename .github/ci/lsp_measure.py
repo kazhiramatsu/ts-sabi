@@ -386,6 +386,30 @@ def measure_project(name, root, compilers, out, rounds):
     print(f"{name}: {len(files)} files; edited: {edited.relative_to(root)} ({edited.stat().st_size} bytes)", flush=True)
     result = {"project": name, "files": len(files), "edited": str(edited.relative_to(root)),
               "size": edited.stat().st_size, "sides": sides, "answers": {}, "sessions": []}
+    if os.environ.get("OPENINGS"):
+        text = edited.read_bytes().decode("utf-8-sig", "replace")
+        for number in range(int(os.environ["OPENINGS"]) + 1):
+            for side in sides[number % len(sides):] + sides[:number % len(sides)]:
+                source = built[0] if side == "again" else side
+                command = [str(compilers / f"compiler-{source}" / "compiler"), *ARGUMENTS.get(source, OURS)]
+                with open(out / f"{side}.stderr", "ab") as errors:
+                    session = Session(command, directory, root, errors, number == 0)
+                    session.start(edited, text)
+                    peak = session.server.memory()["VmHWM"]
+                    session.server.close()
+                if number == 0:
+                    result["answers"][side] = session.answers
+                else:
+                    result["sessions"].append({"round": number, "side": side, "rows": session.rows, "peak": peak})
+        (out / "measurement.json").write_text(json.dumps(result))
+        kinds = [row[1] for row in result["sessions"][0]["rows"]]
+        for side in sides:
+            mine = [session for session in result["sessions"] if session["side"] == side]
+            times = [statistics.median(session["rows"][index][2] for session in mine) for index in range(len(kinds))]
+            print(f"{name} {side:8} peak {statistics.median(session['peak'] for session in mine):6.0f} MiB  "
+                  + "  ".join(f"{kind} {time:.1f}" for kind, time in zip(kinds, times))
+                  + ("" if result["answers"][side] == result["answers"][built[0]] or side == "tsrs" else "  ANSWERS DIFFER"), flush=True)
+        return
     for number in range(rounds + 1):
         order = sides[number % len(sides):] + sides[:number % len(sides)]
         for side in order:
