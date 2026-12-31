@@ -4015,15 +4015,12 @@ fn statements_after_standard_decorators(
     let arena = result.arena();
     let syntax = arena.source(source).expect("transform source").syntax();
     let root = arena.root(source).expect("transformed source root");
+    let record = arena.node(root).expect("root record");
     let mut statements = Vec::new();
-    for_each_child(
-        &syntax.arena,
-        arena.node(root).expect("root record"),
-        |child| {
-            statements.push(child);
-            false
-        },
-    );
+    for_each_child(&syntax.arena, record, |child| {
+        statements.push(child);
+        false
+    });
     let nodes = arena.node_count();
     let printed = create_printer(
         PrinterOptions::new(NewLineKind::LineFeed).with_target(ScriptTarget::ES2022),
@@ -4129,7 +4126,8 @@ fn target_temps_avoid_the_names_an_earlier_transform_removed() {
     .text()
     .to_owned();
     assert!(!printed.contains("_a"), "{printed}");
-    assert!(printed.contains("_b") && printed.contains("_d"), "{printed}");
+    assert!(printed.contains("_b"), "{printed}");
+    assert!(printed.contains("_d"), "{printed}");
     assert_eq!(printed.matches("_c").count(), 1, "{printed}");
 }
 
