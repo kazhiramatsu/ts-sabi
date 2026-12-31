@@ -948,6 +948,7 @@ name = "tsc-rs-ls"
 version = "0.1.0"
 dependencies = [
  "memchr",
+ "rustc-hash",
  "serde",
  "serde_json",
  "tsc-rs-binder",

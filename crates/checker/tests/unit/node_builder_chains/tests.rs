@@ -730,6 +730,7 @@ fn prepared_package_fixture() -> (BasicModuleSpecifierHost, PreparedPackageProvi
         modes: HashMap::default(),
         symlinks: Default::default(),
         project_references: None,
+        packages: std::sync::Mutex::default(),
     };
     (
         fallback,
@@ -770,10 +771,15 @@ fn prepared_package_inputs_reuse_only_the_confirmed_snapshot() {
         fallback: &fallback,
         package_provider: Some(&provider),
     };
-    let Some(EmitPackageJsonInput::Text(text)) = host.read_package_json_input(name.as_js()) else {
-        panic!("a different snapshot must keep the reader fallback");
+    let read = || match host.read_package_json_input(name.as_js()) {
+        Some(EmitPackageJsonInput::Parsed(value)) => value,
+        _ => panic!("the host reads its own manifest"),
     };
-    assert_eq!(text, provider.snapshot.text());
+    let value = read();
+    assert!(!std::sync::Arc::ptr_eq(&value, &provider.value));
+    assert_eq!(value, provider.value);
+    // ... and only once.
+    assert!(std::sync::Arc::ptr_eq(&value, &read()));
 }
 
 #[test]

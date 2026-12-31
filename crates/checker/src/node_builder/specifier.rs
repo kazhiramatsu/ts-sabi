@@ -4508,18 +4508,40 @@ fn collect_module_name_literals(state: &CheckerState<'_>, file_index: usize) -> 
     // The arena also holds the nodes a parse discarded (a failed
     // speculation, a statement parsed again once the file turned out to have
     // a top-level `await`). They are in no tree and the program collected no
-    // module name from them.
-    let reachable = source.arena.reachable_mask(source.root);
+    // module name from them. Only the statements of the finished tree have
+    // the root as their parent, so for most names the tree is not walked.
     let base = source.arena.node_base();
+    let mut reachable = None;
+    let mut in_tree = |node: NodeId| {
+        let mut is_reachable = || {
+            reachable.get_or_insert_with(|| source.arena.reachable_mask(source.root))
+                [(node.index() - base) as usize]
+        };
+        if state.parent_of(node) == Some(source.root) {
+            debug_assert!(is_reachable(), "a discarded statement has a parent");
+            return true;
+        }
+        is_reachable()
+    };
     for node in source.arena.node_ids() {
-        if !reachable[(node.index() - base) as usize] {
+        let record = Published.node(node);
+        if !matches!(
+            record.kind,
+            SyntaxKind::ImportDeclaration
+                | SyntaxKind::ExportDeclaration
+                | SyntaxKind::ImportEqualsDeclaration
+                | SyntaxKind::ImportType
+                | SyntaxKind::JSDocImportTag
+                | SyntaxKind::CallExpression
+                | SyntaxKind::ModuleDeclaration
+        ) {
             continue;
         }
-        let record = Published.node(node);
         match record.data() {
             NodeData::ImportDeclaration(data) => {
                 if let Some(literal) = string_literal_like(state, data.module_specifier)
                     .filter(|&literal| static_module_reference_is_collected(state, node, literal))
+                    .filter(|_| in_tree(node))
                 {
                     static_imports.push(literal);
                 }
@@ -4527,6 +4549,7 @@ fn collect_module_name_literals(state: &CheckerState<'_>, file_index: usize) -> 
             NodeData::ExportDeclaration(data) => {
                 if let Some(literal) = string_literal_like(state, data.module_specifier)
                     .filter(|&literal| static_module_reference_is_collected(state, node, literal))
+                    .filter(|_| in_tree(node))
                 {
                     static_imports.push(literal);
                 }
@@ -4542,17 +4565,19 @@ fn collect_module_name_literals(state: &CheckerState<'_>, file_index: usize) -> 
                         string_literal_like(state, reference.expression)
                     })
                     .filter(|&literal| static_module_reference_is_collected(state, node, literal))
+                    .filter(|_| in_tree(node))
                 {
                     static_imports.push(literal);
                 }
             }
             NodeData::ImportType(data) => {
-                if let Some(literal) = data.argument.and_then(|argument| {
+                let literal = data.argument.and_then(|argument| {
                     let NodeData::LiteralType(literal) = state.data_of(argument) else {
                         return None;
                     };
                     string_literal_like(state, literal.literal)
-                }) {
+                });
+                if let Some(literal) = literal.filter(|_| in_tree(node)) {
                     dynamic_imports.push(literal);
                 }
             }
@@ -4565,6 +4590,7 @@ fn collect_module_name_literals(state: &CheckerState<'_>, file_index: usize) -> 
                 if let Some(literal) = data.module_specifier.filter(|&literal| {
                     state.kind_of(literal) == SyntaxKind::StringLiteral
                         && literal_text(state, literal).is_some_and(|text| !text.is_empty())
+                        && in_tree(node)
                 }) {
                     static_imports.push(literal);
                 }
@@ -4582,13 +4608,14 @@ fn collect_module_name_literals(state: &CheckerState<'_>, file_index: usize) -> 
                         .first()
                         .copied()
                         .and_then(|literal| string_literal_like(state, Some(literal)))
+                        .filter(|_| in_tree(node))
                     {
                         dynamic_imports.push(literal);
                     }
                 }
             }
             NodeData::ModuleDeclaration(data)
-                if module_declaration_is_collected_augmentation(state, node) =>
+                if module_declaration_is_collected_augmentation(state, node) && in_tree(node) =>
             {
                 if let Some(literal) = string_literal_like(state, data.name) {
                     augmentations.push(literal);

@@ -10,6 +10,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use rustc_hash::FxHashMap;
 use tsc_checker::state::{CheckResult, CheckerState};
 use tsc_checker::{ModuleSpecifierKind, ModuleSpecifierUserPreferences};
 use tsc_lsproto::{AddAsTypeOnly, AutoImportFix, AutoImportFixKind, ImportKind, Position};
@@ -277,9 +278,9 @@ impl<'r> View<'r> {
         type GroupKey = (ExportId, String, String);
         // tsgo's groups are a map; these keep the order they were found in,
         // with the map from a key to its group.
-        let mut grouped: Vec<(GroupKey, Vec<Arc<Export>>)> = Vec::new();
-        let mut group_of: std::collections::HashMap<GroupKey, usize> =
-            std::collections::HashMap::new();
+        let mut grouped: Vec<Vec<Arc<Export>>> = Vec::new();
+        let mut group_of: FxHashMap<GroupKey, usize> =
+            FxHashMap::with_capacity_and_hasher(results.len(), Default::default());
         // Whether an export was found in its module's own file (not in an
         // augmentation of the module from another file).
         let declares_its_module =
@@ -314,59 +315,58 @@ impl<'r> View<'r> {
                 // detected.
                 key.2 = format!("node:{}", key.2);
             }
-            if let Some(&group) = group_of.get(&key) {
-                let existing = &mut grouped[group].1;
-                for slot in existing.iter_mut() {
-                    if slot.id == export.id {
-                        *slot = Arc::new(Export {
-                            id: export.id.clone(),
-                            module_file_name: export.module_file_name.clone(),
-                            unresolved_module_specifier: export.unresolved_module_specifier.clone(),
-                            package_name: export.package_name.clone(),
-                            is_type_only: export.is_type_only || slot.is_type_only,
-                            syntax: export.syntax.min(slot.syntax),
-                            flags: export.flags | slot.flags,
-                            script_element_kind: export
-                                .script_element_kind
-                                .min(slot.script_element_kind),
-                            script_element_kind_modifiers: crate::lsutil::ScriptElementKindModifier(
-                                export.script_element_kind_modifiers.0
-                                    | slot.script_element_kind_modifiers.0,
-                            ),
-                            local_name: export.local_name.clone(),
-                            through: String::new(),
-                            target: export.target.clone(),
-                            // tsgo keeps the later export's path, in an index
-                            // order that is random: when one of the two is
-                            // the module file's own export and the other an
-                            // augmentation's, the module file's stays — the
-                            // answer tsgo gives when it names a module that
-                            // exports the symbol (the augmenting file does
-                            // not; user decision of 2026-10-16).
-                            path: if declares_its_module(slot) && !declares_its_module(&export) {
-                                slot.path.clone()
-                            } else {
-                                export.path.clone()
-                            },
-                        });
-                        continue 'outer;
-                    }
+            let group = *group_of.entry(key).or_insert_with(|| {
+                grouped.push(Vec::new());
+                grouped.len() - 1
+            });
+            let existing = &mut grouped[group];
+            for slot in existing.iter_mut() {
+                if slot.id == export.id {
+                    *slot = Arc::new(Export {
+                        id: export.id.clone(),
+                        module_file_name: export.module_file_name.clone(),
+                        unresolved_module_specifier: export.unresolved_module_specifier.clone(),
+                        package_name: export.package_name.clone(),
+                        is_type_only: export.is_type_only || slot.is_type_only,
+                        syntax: export.syntax.min(slot.syntax),
+                        flags: export.flags | slot.flags,
+                        script_element_kind: export
+                            .script_element_kind
+                            .min(slot.script_element_kind),
+                        script_element_kind_modifiers: crate::lsutil::ScriptElementKindModifier(
+                            export.script_element_kind_modifiers.0
+                                | slot.script_element_kind_modifiers.0,
+                        ),
+                        local_name: export.local_name.clone(),
+                        through: String::new(),
+                        target: export.target.clone(),
+                        // tsgo keeps the later export's path, in an index
+                        // order that is random: when one of the two is
+                        // the module file's own export and the other an
+                        // augmentation's, the module file's stays — the
+                        // answer tsgo gives when it names a module that
+                        // exports the symbol (the augmenting file does
+                        // not; user decision of 2026-10-16).
+                        path: if declares_its_module(slot) && !declares_its_module(&export) {
+                            slot.path.clone()
+                        } else {
+                            export.path.clone()
+                        },
+                    });
+                    continue 'outer;
                 }
-                existing.push(export);
-            } else {
-                group_of.insert(key.clone(), grouped.len());
-                grouped.push((key, vec![export]));
             }
+            existing.push(export);
         }
 
         self.fill_shared_specifiers(
             checker,
-            grouped.iter().map(|(_, exports)| exports.as_slice()),
+            grouped.iter().map(Vec::as_slice),
             is_type_only_location,
         )?;
 
         let mut fixes = Vec::new();
-        for (_, exports) in grouped {
+        for exports in grouped {
             let mut fixes_for_group = Vec::new();
             for export in exports {
                 for fix in self.get_fixes(
@@ -489,6 +489,20 @@ impl<'r> View<'r> {
         Ok(fixes)
     }
 
+    /// The importing file's imports of the export's module.
+    fn existing_imports_of(
+        &mut self,
+        checker: &mut CheckerState<'_>,
+        export: &Export,
+    ) -> CheckResult<Vec<ExistingImport>> {
+        Ok(self
+            .get_existing_imports(checker)?
+            .iter()
+            .filter(|(module_id, _)| *module_id == export.id.module_id)
+            .map(|(_, existing)| existing.clone())
+            .collect())
+    }
+
     /// tsgo `tryUseExistingNamespaceImport`.
     fn try_use_existing_namespace_import(
         &mut self,
@@ -502,11 +516,7 @@ impl<'r> View<'r> {
         if self.get_import_kind(checker, export, false) != ImportKind::NAMED {
             return Ok(None);
         }
-        let existing = self.get_existing_imports(checker)?.to_vec();
-        for (module_id, existing_import) in &existing {
-            if *module_id != export.id.module_id {
-                continue;
-            }
+        for existing_import in &self.existing_imports_of(checker, export)? {
             let namespace_prefix =
                 namespace_like_import_text(self.source(checker), existing_import.node);
             if namespace_prefix.is_empty() || existing_import.module_specifier.is_empty() {
@@ -540,12 +550,7 @@ impl<'r> View<'r> {
         export: &Export,
         is_valid_type_only_use_site: bool,
     ) -> CheckResult<Option<Fix>> {
-        let matching: Vec<ExistingImport> = self
-            .get_existing_imports(checker)?
-            .iter()
-            .filter(|(module_id, _)| *module_id == export.id.module_id)
-            .map(|(_, existing)| existing.clone())
-            .collect();
+        let matching = self.existing_imports_of(checker, export)?;
         if matching.is_empty() {
             return Ok(None);
         }
@@ -1076,35 +1081,31 @@ impl<'r> View<'r> {
         }
         if relative(a) && relative(b) {
             let comparison = self
-                .is_fix_possibly_re_exporting_importing_file(a, &self.importing_file_name)
-                .cmp(
-                    &self.is_fix_possibly_re_exporting_importing_file(b, &self.importing_file_name),
-                );
+                .is_fix_possibly_re_exporting_importing_file(a)
+                .cmp(&self.is_fix_possibly_re_exporting_importing_file(b));
             if comparison != Ordering::Equal {
                 return comparison;
             }
         }
         // tsgo `tspath.CompareNumberOfDirectorySeparators`.
-        let separators = |specifier: &str| specifier.matches('/').count();
-        separators(&a.auto_import.module_specifier)
-            .cmp(&separators(&b.auto_import.module_specifier))
+        let separators = |fix: &Fix| {
+            memchr::memchr_iter(b'/', fix.auto_import.module_specifier.as_bytes()).count()
+        };
+        separators(a).cmp(&separators(b))
     }
 
     /// tsgo `isFixPossiblyReExportingImportingFile`: a re-export from an
     /// index file in a directory containing the importing file (an import
     /// cycle with a barrel).
-    fn is_fix_possibly_re_exporting_importing_file(
-        &self,
-        fix: &Fix,
-        importing_file_name: &str,
-    ) -> bool {
+    fn is_fix_possibly_re_exporting_importing_file(&self, fix: &Fix) -> bool {
         if fix.is_re_export && is_index_file_name(&fix.module_file_name) {
             let directory =
-                tsc_program::get_directory_path(tsc_types::JsStr::from_str(&fix.module_file_name))
-                    .to_string_lossy()
-                    .into_owned();
-            let case_sensitive = self.prepared.path_context().use_case_sensitive_file_names();
-            return starts_with_directory(importing_file_name, &directory, case_sensitive);
+                tsc_program::get_directory_path(tsc_types::JsStr::from_str(&fix.module_file_name));
+            return starts_with_directory(
+                &self.importing_file_name,
+                &directory.to_string_lossy(),
+                self.prepared.path_context().use_case_sensitive_file_names(),
+            );
         }
         false
     }
@@ -1319,20 +1320,21 @@ fn has_js_file_extension(file_name: &str) -> bool {
 
 /// tsgo `isIndexFileName`.
 fn is_index_file_name(file_name: &str) -> bool {
-    let base = file_name.rsplit('/').next().unwrap_or(file_name);
+    let base = file_name
+        .bytes()
+        .rposition(|byte| byte == b'/')
+        .map_or(0, |separator| separator + 1);
     matches!(
-        base,
+        &file_name[base..],
         "index.js" | "index.jsx" | "index.d.ts" | "index.ts" | "index.tsx"
     )
 }
 
 /// tsgo `CaseSensitivity.StartsWithDirectory`.
 fn starts_with_directory(file_name: &str, directory: &str, case_sensitive: bool) -> bool {
-    let (file_name, directory) = if case_sensitive {
-        (file_name.to_owned(), directory.to_owned())
-    } else {
-        (file_name.to_lowercase(), directory.to_lowercase())
-    };
+    if !case_sensitive {
+        return starts_with_directory(&file_name.to_lowercase(), &directory.to_lowercase(), true);
+    }
     let directory = directory.trim_end_matches('/');
     file_name.len() > directory.len()
         && file_name.starts_with(directory)

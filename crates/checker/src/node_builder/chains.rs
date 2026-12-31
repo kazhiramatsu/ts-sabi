@@ -345,6 +345,10 @@ pub(crate) struct BasicModuleSpecifierHost {
     /// The Program's referenced projects, and whether its file names are
     /// case-sensitive.
     project_references: Option<(std::sync::Arc<tsc_program::ResolvedProjectReferences>, bool)>,
+    /// The manifests read for a specifier that the Program did not parse,
+    /// each read once (tsgo asks the Program's package.json cache): a
+    /// completion asks for the same few for every export it offers.
+    packages: std::sync::Mutex<HashMap<JsString, std::sync::Arc<tsc_program::JsonValue>>>,
 }
 
 impl CheckerState<'_> {
@@ -413,7 +417,29 @@ impl BasicModuleSpecifierHost {
             modes,
             symlinks,
             project_references,
+            packages: std::sync::Mutex::default(),
         }
+    }
+
+    /// The package reader's value of the manifest `file_name`, whose text is
+    /// this host's `snapshot`.
+    fn package_json(
+        &self,
+        file_name: JsStr<'_>,
+        snapshot: &std::sync::Arc<tsc_diagnostics::TextSnapshot>,
+    ) -> std::sync::Arc<tsc_program::JsonValue> {
+        let mut packages = self
+            .packages
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(value) = packages.get(file_name.as_bytes()) {
+            return std::sync::Arc::clone(value);
+        }
+        let value = std::sync::Arc::new(tsc_program::JsonValue::Object(
+            tsc_program::read_package_json_object_from_snapshot(file_name, snapshot),
+        ));
+        packages.insert(file_name.to_owned(), std::sync::Arc::clone(&value));
+        value
     }
 
     /// The host entry for `file_name` under the given case policy.
@@ -651,33 +677,21 @@ impl EmitModuleSpecifierHost for ModuleSpecifierHostWithFallback<'_> {
             .fallback
             .entry(file_name, self.use_case_sensitive_file_names())
             .and_then(Option::as_ref);
+        let parsed = |snapshot| {
+            self.package_provider
+                .and_then(|provider| provider.package_json_value(file_name, snapshot))
+                .unwrap_or_else(|| self.fallback.package_json(file_name, snapshot))
+        };
         match input {
             Some(EmitPackageJsonInput::Text(text)) => {
-                // A caller's text wins. The prepared object is interchangeable
-                // only when both the text and the provider's snapshot match.
-                let parsed = snapshot
-                    .filter(|snapshot| snapshot.text() == text)
-                    .and_then(|snapshot| {
-                        self.package_provider?
-                            .package_json_value(file_name, snapshot)
-                    });
-                Some(match parsed {
-                    Some(value) => EmitPackageJsonInput::Parsed(value),
+                // A caller's text wins: this host's manifest stands for it
+                // only when it has the same text.
+                Some(match snapshot.filter(|snapshot| snapshot.text() == text) {
+                    Some(snapshot) => EmitPackageJsonInput::Parsed(parsed(snapshot)),
                     None => EmitPackageJsonInput::Text(text),
                 })
             }
-            None => {
-                let snapshot = snapshot?;
-                Some(
-                    match self
-                        .package_provider
-                        .and_then(|provider| provider.package_json_value(file_name, snapshot))
-                    {
-                        Some(value) => EmitPackageJsonInput::Parsed(value),
-                        None => EmitPackageJsonInput::Text(snapshot.text().to_owned()),
-                    },
-                )
-            }
+            None => snapshot.map(|snapshot| EmitPackageJsonInput::Parsed(parsed(snapshot))),
             Some(EmitPackageJsonInput::Parsed(_)) => unreachable!(),
         }
     }
