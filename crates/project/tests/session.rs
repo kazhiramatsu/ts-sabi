@@ -1387,14 +1387,14 @@ fn a_changed_resolution_mode_has_new_files() {
     let (session, _) = setup(&files);
     open(&session, CONFIG_INDEX, files[1].1);
     let semantic = |session: &Session| {
-        program(session, CONFIG_INDEX).with_live(|live| {
-            let file = live.file_index("/src/index.ts").expect("index.ts");
-            live.semantic_diagnostics(file)
-                .expect("check index.ts")
-                .iter()
-                .map(|diagnostic| diagnostic.code())
-                .collect::<Vec<_>>()
-        })
+        let program = program(session, CONFIG_INDEX);
+        let live = program.live();
+        let file = live.file_index("/src/index.ts").expect("index.ts");
+        live.semantic_diagnostics(file)
+            .expect("check index.ts")
+            .iter()
+            .map(|diagnostic| diagnostic.code())
+            .collect::<Vec<_>>()
     };
     assert_eq!(semantic(&session), Vec::<u32>::new());
 

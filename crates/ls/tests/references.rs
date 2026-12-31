@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use tsc_compiler::LiveProgram;
+use tsc_diagnostics::SharedText;
 use tsc_emitter::source_mapper::SourceMapperHost;
 use tsc_host::MemoryCompilerHost;
 use tsc_ls::lsconv::{Converters, LspLineMap};
@@ -78,8 +79,8 @@ impl SourceMapperHost for Files {
         true
     }
 
-    fn read_file(&self, file_name: &str) -> Option<String> {
-        self.0.get(file_name).cloned()
+    fn read_file(&self, file_name: &str) -> Option<SharedText> {
+        self.0.get(file_name).map(|text| text.as_str().into())
     }
 }
 
@@ -164,7 +165,7 @@ fn with_service_capabilities<T>(
         ProgramLoadLimits::new(256, 2048, 64, 16 * 1024 * 1024, 128 * 1024 * 1024),
     )
     .expect("load the program");
-    let mut live = LiveProgram::new(prepared).expect("the live program");
+    let live = LiveProgram::new(prepared).expect("the live program");
 
     let texts: BTreeMap<String, String> = files
         .iter()
@@ -178,7 +179,7 @@ fn with_service_capabilities<T>(
     });
     let files = Files(texts);
     let mut service = LanguageService::new(
-        &mut live,
+        &live,
         &files,
         &converters,
         &preferences,
@@ -1068,6 +1069,24 @@ fn parameter_properties_are_workspace_symbols() {
             ("search3".to_owned(), 7, test, ((2, 50), (2, 57))),
         ]
     );
+}
+
+/// tsgo answers the first 256 matches by score, name and file: here the
+/// two files' declarations of the first 128 names.
+#[test]
+fn workspace_symbols_are_the_first_256_of_every_file() {
+    let text: String = (0..200)
+        .map(|number| format!("const item{number:03} = {number};\n"))
+        .collect();
+    let files = [("/b.ts", text.as_str()), ("/a.ts", text.as_str())];
+    let found = workspace_symbols(&files, "item");
+    let names: Vec<String> = found.into_iter().map(|(name, ..)| name).collect();
+    let expected: Vec<String> = (0..256)
+        .map(|index| format!("item{:03}", index / 2))
+        .collect();
+    assert_eq!(names, expected);
+    // An upper case letter matches only itself.
+    assert!(workspace_symbols(&files, "Item").is_empty());
 }
 
 /// navigateToSymbolIterator: a computed name's property access is named by

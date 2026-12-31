@@ -50,6 +50,8 @@ pub(crate) enum PackageJsonModuleType {
 pub(crate) struct ImpliedNodeFormatMemo {
     pub(crate) for_emit: Option<Option<crate::modules::ModuleResolutionMode>>,
     pub(crate) for_file: Option<Option<crate::modules::ModuleResolutionMode>>,
+    /// The default mode of the module specifiers written in the file.
+    pub(crate) for_specifiers: Option<tsc_emitter::EmitResolutionMode>,
 }
 
 /// The checker's failure channel, which no value inhabits: checker functions
@@ -2177,9 +2179,10 @@ pub struct CheckerState<'a> {
     /// allowJs) — the resolver's suppression probes read them through
     /// [`CheckerState::host_file_paths`] and [`CheckerState::is_host_file_path`]
     /// to decide whether a miss is tsc-undecidable (FP=0 rule).
-    pub(crate) host_input_snapshots: std::sync::Arc<
-        rustc_hash::FxHashMap<tsc_types::JsString, std::sync::Arc<tsc_diagnostics::TextSnapshot>>,
-    >,
+    pub(crate) host_input_snapshots: crate::host_inputs::HostInputs,
+    /// Whether every host input has a rooted name, so that its path does not
+    /// depend on the current directory.
+    pub(crate) host_input_names_are_rooted: bool,
     /// The module-specifier host view over the program's files, built on the
     /// first specifier lookup of any of the program's checkers and shared by
     /// the rest (the file set and host inputs are fixed once a state is set
@@ -2911,16 +2914,25 @@ impl<'a> CheckerState<'a> {
         }
         assert!(file_index < self.binder.file_count());
         let source = self.binder.source(file_index);
+        let program_source = tsc_program::SourceFileId::from_raw(
+            u32::try_from(file_index).expect("checker source index exceeds u32"),
+        );
         let target = self.with_emit_display(|display| {
-            display
+            let arena = display
                 .arena_mut()
-                .expect("checker display result remains live")
-                .add_source(
-                    source,
-                    Some(tsc_program::SourceFileId::from_raw(
-                        u32::try_from(file_index).expect("checker source index exceeds u32"),
-                    )),
-                )
+                .expect("checker display result remains live");
+            // The node builder may have mounted the file already, for a
+            // node of it that another file's display reached.
+            let mounted = arena
+                .parse_tree_transform_node(tsc_emitter::EmitResolverNode::new(
+                    program_source,
+                    source.root,
+                ))
+                .expect("a file's root is a node of its parse tree");
+            match mounted {
+                Some(root) => root.source(),
+                None => arena.add_source(source, Some(program_source)),
+            }
         });
         self.emit_display_sources.insert(file_index, target);
         target
@@ -3202,6 +3214,7 @@ impl<'a> CheckerState<'a> {
             outside_type_declarations: Default::default(),
             module_name_outside_program: std::cell::Cell::new(false),
             host_input_snapshots: Default::default(),
+            host_input_names_are_rooted: false,
             basic_module_specifier_host: Default::default(),
             external_module_containers: None,
             host_current_directory: "/".into(),

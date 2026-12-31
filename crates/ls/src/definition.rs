@@ -1136,7 +1136,7 @@ impl<'a> Request<'_, 'a> {
 
     /// tsgo `Node.Parent`.
     pub(crate) fn parent_of(&self, node: NodeId) -> Option<NodeId> {
-        self.state.binder.node_record(node).parent
+        self.files().parent_of(node)
     }
 
     /// tsgo `Node.Initializer()`.
@@ -1162,8 +1162,7 @@ impl<'a> Request<'_, 'a> {
 
     /// The nodes of a list (none without one).
     pub(crate) fn node_list(&self, list: Option<tsc_syntax::NodeArrayId>) -> Vec<NodeId> {
-        list.map(|list| self.state.binder.node_array(list).nodes.to_vec())
-            .unwrap_or_default()
+        self.files().node_list(list)
     }
 
     /// tsgo `Node.ForEachChild`'s children, in order.
@@ -1178,7 +1177,7 @@ impl<'a> Request<'_, 'a> {
     }
 
     pub(crate) fn node_kind(&self, node: NodeId) -> SyntaxKind {
-        self.state.binder.node_record(node).kind
+        self.files().node_kind(node)
     }
 
     pub(crate) fn kind(&self, node: Touching) -> SyntaxKind {

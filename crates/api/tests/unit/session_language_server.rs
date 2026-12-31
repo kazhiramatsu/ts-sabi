@@ -325,12 +325,11 @@ fn an_opened_file_keeps_the_case_of_its_drive_letter() {
             response["projects"][0]["id"].as_str().unwrap(),
         ))
         .unwrap();
-    let names = project.program().unwrap().with_live(|live| {
-        (0..live.file_count())
-            .filter_map(|index| live.file_name(index))
-            .map(|name| name.to_string_lossy().into_owned())
-            .collect::<Vec<_>>()
-    });
+    let live = project.program().unwrap().live();
+    let names = (0..live.file_count())
+        .filter_map(|index| live.file_name(index))
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
     assert!(names.iter().any(|name| name == file), "{names:?}");
     session.close();
     project_session.close();

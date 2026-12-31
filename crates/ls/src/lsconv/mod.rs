@@ -78,15 +78,14 @@ impl Converters {
     }
 
     /// tsgo `positionToLineAndCharacter`: an offset's line and character in
-    /// a file, the offset clamped to the text.
+    /// a file with the lines of `line_map`, the offset clamped to the text.
     fn position_to_line_and_character(
         &self,
-        file_name: &str,
+        line_map: &LspLineMap,
         text: &str,
         position: usize,
     ) -> Position {
         let position = position.min(text.len());
-        let line_map = (self.line_map)(file_name);
         let line = line_map
             .index_of_line_start(position)
             .min(line_map.line_starts.len() - 1);
@@ -128,8 +127,9 @@ impl Converters {
         feature: Option<Features>,
     ) -> (Position, Fidelity) {
         let Some(span_map) = script.span_map() else {
+            let line_map = (self.line_map)(script.file_name());
             return (
-                self.position_to_line_and_character(script.file_name(), script.text(), position),
+                self.position_to_line_and_character(&line_map, script.text(), position),
                 Fidelity::Exact,
             );
         };
@@ -139,12 +139,9 @@ impl Converters {
                 span_map.virtual_to_original_position_for_feature(position as i32, feature)
             }
         };
+        let line_map = (self.line_map)(script.original_file_name());
         (
-            self.position_to_line_and_character(
-                script.original_file_name(),
-                script.original_text(),
-                mapped as usize,
-            ),
+            self.position_to_line_and_character(&line_map, script.original_text(), mapped as usize),
             fidelity,
         )
     }
@@ -183,11 +180,11 @@ impl Converters {
         feature: Option<Features>,
     ) -> (tsc_lsproto::Range, Fidelity) {
         let Some(span_map) = script.span_map() else {
-            let (file_name, text) = (script.file_name(), script.text());
+            let (line_map, text) = ((self.line_map)(script.file_name()), script.text());
             return (
                 tsc_lsproto::Range {
-                    start: self.position_to_line_and_character(file_name, text, range.start),
-                    end: self.position_to_line_and_character(file_name, text, range.end),
+                    start: self.position_to_line_and_character(&line_map, text, range.start),
+                    end: self.position_to_line_and_character(&line_map, text, range.end),
                 },
                 Fidelity::Exact,
             );
@@ -200,11 +197,12 @@ impl Converters {
                 feature,
             ),
         };
-        let (file_name, text) = (script.original_file_name(), script.original_text());
+        let line_map = (self.line_map)(script.original_file_name());
+        let text = script.original_text();
         (
             tsc_lsproto::Range {
-                start: self.position_to_line_and_character(file_name, text, start as usize),
-                end: self.position_to_line_and_character(file_name, text, end as usize),
+                start: self.position_to_line_and_character(&line_map, text, start as usize),
+                end: self.position_to_line_and_character(&line_map, text, end as usize),
             },
             fidelity,
         )

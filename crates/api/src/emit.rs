@@ -50,14 +50,16 @@ impl Session {
         let (result, outputs) = if full_file_system {
             let mut outputs = OutputFiles::default();
             let result = program
-                .with_live(|live| live.emit(emit_only, &mut outputs))
+                .live()
+                .emit(emit_only, &mut outputs)
                 .map_err(|error| error.to_string())?;
             (result, Some(outputs))
         } else {
             let mut file_system = SystemEmitFileSystem::new(self.file_system(), false);
             let mut sink = FsOutputSink::new(&mut file_system);
             let result = program
-                .with_live(|live| live.emit(emit_only, &mut sink))
+                .live()
+                .emit(emit_only, &mut sink)
                 .map_err(|error| error.to_string())?;
             (result, None)
         };
@@ -91,7 +93,8 @@ impl Session {
         let emit_only = emit_only(params.emit_only)?;
         let mut outputs = OutputFiles::default();
         let result = program
-            .with_live(|live| live.emit(emit_only, &mut outputs))
+            .live()
+            .emit(emit_only, &mut outputs)
             .map_err(|error| error.to_string())?;
         self.emit_output(params.snapshot, &program, result, outputs)
     }
@@ -116,7 +119,8 @@ impl Session {
             .collect::<Result<Vec<_>, _>>()?;
         let mut outputs = OutputFiles::default();
         let result = program
-            .with_live(|live| live.emit_forced(&files, javascript, &mut outputs))
+            .live()
+            .emit_forced(&files, javascript, &mut outputs)
             .map_err(|error| error.to_string())?;
         self.emit_output(params.snapshot, &program, result, outputs)
     }

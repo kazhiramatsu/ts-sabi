@@ -487,7 +487,7 @@ fn update_imports_for_file_rename<'a: 't, 't>(
             }
         }
 
-        for literal in collect_external_module_references(source).imports {
+        for &literal in &collect_external_module_references(source).imports {
             let Some(updated) = updated_import_specifier(
                 request,
                 source,

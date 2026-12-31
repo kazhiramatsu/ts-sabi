@@ -7,6 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use tsc_diagnostics::spanmap::FEATURE_DEFINITION;
+use tsc_diagnostics::{DocumentVersion, TextSnapshot};
 
 use tsc_binder::assignment::{get_assignment_declaration_kind, AssignmentDeclarationKind};
 use tsc_binder::node_util;
@@ -603,9 +604,9 @@ impl<'a> Request<'_, 'a> {
             if script_kind == ScriptKind::Unknown {
                 script_kind = ScriptKind::Ts;
             }
-            Rc::new(tsc_syntax::parse_source_file(
+            Rc::new(tsc_syntax::parse_source_file_from_snapshot(
                 file_name,
-                text,
+                TextSnapshot::from_text(text, DocumentVersion::default()),
                 ParseOptions {
                     script_kind,
                     ..ParseOptions::default()
@@ -667,7 +668,7 @@ impl<'a> Request<'_, 'a> {
         let file_name = source.file_name.to_string_lossy().into_owned();
         let preferred_mode = resolver.infer_implied_node_format(&file_name);
         let mut files: Vec<String> = Vec::new();
-        for import in collect_external_module_references(source).imports {
+        for &import in &collect_external_module_references(source).imports {
             let module_name = match source.arena.node(import).data() {
                 NodeData::StringLiteral(data) => source
                     .arena

@@ -17,12 +17,13 @@ use tsc_program::{
     change_full_extension, extension_from_path, file_extension_is, package_json_own_entries,
     package_json_property, remove_file_extension, JsonValue as Value, PathText,
 };
-use tsc_syntax::{NodeData, NodeId, NodeLookup, Published, SyntaxKind};
+use tsc_syntax::{ModuleNames, NodeData, NodeId, NodeLookup, Published, SyntaxKind};
 use tsc_types::{CompilerOptions, NodeFlags, ScriptTarget, SymbolFlags, TypeId};
 use tsc_types::{JsStr, JsString};
 
-use crate::declaration_emit::DeclarationEmitModuleNames;
 use crate::state::{CheckResult, CheckerState};
+
+use super::chains::ModuleSpecifierHostWithFallback;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RelativePreference {
@@ -974,7 +975,7 @@ fn infer_ending_preference(
     let importing_node = emit_resolver_node_for_file(state, index, importing_file);
     let mut uses_js = false;
     let names = module_name_literals(state, index);
-    for (specifier_index, literal) in names.lists().imports.iter().copied().enumerate() {
+    for (specifier_index, literal) in names.imports.iter().copied().enumerate() {
         let Some(text) = literal_text(state, literal) else {
             continue;
         };
@@ -1005,7 +1006,6 @@ fn infer_ending_preference(
 fn source_uses_extensions_on_imports(state: &CheckerState<'_>, importing_file: NodeId) -> bool {
     let index = state.binder.file_index_of_node(importing_file);
     module_name_literals(state, index)
-        .lists()
         .imports
         .iter()
         .copied()
@@ -1149,7 +1149,7 @@ pub(crate) fn get_module_specifiers_for_file_with_info(
     user_preferences: &ModuleSpecifierUserPreferences,
 ) -> CheckResult<(Vec<JsString>, Option<ModuleSpecifierKind>)> {
     let shared_host = state.module_specifier_host();
-    let host: &super::chains::BasicModuleSpecifierHost = &shared_host;
+    let host = &ModuleSpecifierHostWithFallback::of_checker(state, importing_file, &shared_host);
     let compiler_options = SpecifierCompilerOptions::of_program(state);
     let options = ModuleSpecifierOptions {
         override_import_mode: None,
@@ -1196,11 +1196,11 @@ pub(crate) fn update_module_specifier(
     to_file_name: &JsString,
     user_preferences: &ModuleSpecifierUserPreferences,
 ) -> JsString {
-    let shared_host = state.module_specifier_host();
-    let host: &super::chains::BasicModuleSpecifierHost = &shared_host;
-    let compiler_options = SpecifierCompilerOptions::of_program(state);
     let file_index = state.binder.file_index_of_node(literal);
     let importing_file = state.binder.source(file_index).root;
+    let shared_host = state.module_specifier_host();
+    let host = &ModuleSpecifierHostWithFallback::of_checker(state, importing_file, &shared_host);
+    let compiler_options = SpecifierCompilerOptions::of_program(state);
     let override_import_mode = literal_usage_mode(state, literal);
     let options = ModuleSpecifierOptions {
         override_import_mode: Some(override_import_mode),
@@ -1334,7 +1334,7 @@ pub(crate) fn compute_module_specifiers(
         // ordered module-name literals.
         let mut existing_import = None;
         let names = module_name_literals(state, importing_index);
-        for &literal in &names.lists().imports {
+        for &literal in &names.imports {
             let usage_mode = literal_usage_mode(state, literal);
             let target = existing_import_target(
                 state,
@@ -4489,45 +4489,20 @@ fn emit_resolver_node_for_file(
     EmitResolverNode::new(SourceFileId::from_raw(source), node)
 }
 
-pub(super) enum ModuleNameLiterals {
-    Collected(DeclarationEmitModuleNames),
-    Retained(Arc<DeclarationEmitModuleNames>),
-}
-
-impl ModuleNameLiterals {
-    pub(super) fn lists(&self) -> &DeclarationEmitModuleNames {
-        match self {
-            Self::Collected(names) => names,
-            Self::Retained(names) => names,
-        }
-    }
-}
-
-/// Retain the same ordered syntax inputs that tsgo reads from SourceFile.
-/// Checking and display calls before declaration preparation keep their
-/// uncached producer; returned views do not borrow the checker state.
-pub(super) fn module_name_literals(
-    state: &CheckerState<'_>,
+/// The ordered syntax inputs that tsgo reads from SourceFile, kept with the
+/// source file; the view does not borrow the checker state.
+pub(super) fn module_name_literals<'a>(
+    state: &CheckerState<'a>,
     file_index: usize,
-) -> ModuleNameLiterals {
-    let Some(inputs) = &state.declaration_emit_inputs else {
-        return ModuleNameLiterals::Collected(collect_module_name_literals(state, file_index));
-    };
-    if let Some(names) = inputs.module_names.borrow().get(&file_index) {
-        return ModuleNameLiterals::Retained(Arc::clone(names));
-    }
-    let names = Arc::new(collect_module_name_literals(state, file_index));
-    inputs
+) -> &'a ModuleNames {
+    state
+        .binder
+        .source(file_index)
         .module_names
-        .borrow_mut()
-        .insert(file_index, Arc::clone(&names));
-    ModuleNameLiterals::Retained(names)
+        .get_or_init(|| collect_module_name_literals(state, file_index))
 }
 
-fn collect_module_name_literals(
-    state: &CheckerState<'_>,
-    file_index: usize,
-) -> DeclarationEmitModuleNames {
+fn collect_module_name_literals(state: &CheckerState<'_>, file_index: usize) -> ModuleNames {
     let source = state.binder.source(file_index);
     let mut static_imports = Vec::<NodeId>::new();
     let mut dynamic_imports = Vec::<NodeId>::new();
@@ -4535,18 +4510,40 @@ fn collect_module_name_literals(
     // The arena also holds the nodes a parse discarded (a failed
     // speculation, a statement parsed again once the file turned out to have
     // a top-level `await`). They are in no tree and the program collected no
-    // module name from them.
-    let reachable = source.arena.reachable_mask(source.root);
+    // module name from them. Only the statements of the finished tree have
+    // the root as their parent, so for most names the tree is not walked.
     let base = source.arena.node_base();
+    let mut reachable = None;
+    let mut in_tree = |node: NodeId| {
+        let mut is_reachable = || {
+            reachable.get_or_insert_with(|| source.arena.reachable_mask(source.root))
+                [(node.index() - base) as usize]
+        };
+        if state.parent_of(node) == Some(source.root) {
+            debug_assert!(is_reachable(), "a discarded statement has a parent");
+            return true;
+        }
+        is_reachable()
+    };
     for node in source.arena.node_ids() {
-        if !reachable[(node.index() - base) as usize] {
+        let record = Published.node(node);
+        if !matches!(
+            record.kind,
+            SyntaxKind::ImportDeclaration
+                | SyntaxKind::ExportDeclaration
+                | SyntaxKind::ImportEqualsDeclaration
+                | SyntaxKind::ImportType
+                | SyntaxKind::JSDocImportTag
+                | SyntaxKind::CallExpression
+                | SyntaxKind::ModuleDeclaration
+        ) {
             continue;
         }
-        let record = Published.node(node);
         match record.data() {
             NodeData::ImportDeclaration(data) => {
                 if let Some(literal) = string_literal_like(state, data.module_specifier)
                     .filter(|&literal| static_module_reference_is_collected(state, node, literal))
+                    .filter(|_| in_tree(node))
                 {
                     static_imports.push(literal);
                 }
@@ -4554,6 +4551,7 @@ fn collect_module_name_literals(
             NodeData::ExportDeclaration(data) => {
                 if let Some(literal) = string_literal_like(state, data.module_specifier)
                     .filter(|&literal| static_module_reference_is_collected(state, node, literal))
+                    .filter(|_| in_tree(node))
                 {
                     static_imports.push(literal);
                 }
@@ -4569,17 +4567,19 @@ fn collect_module_name_literals(
                         string_literal_like(state, reference.expression)
                     })
                     .filter(|&literal| static_module_reference_is_collected(state, node, literal))
+                    .filter(|_| in_tree(node))
                 {
                     static_imports.push(literal);
                 }
             }
             NodeData::ImportType(data) => {
-                if let Some(literal) = data.argument.and_then(|argument| {
+                let literal = data.argument.and_then(|argument| {
                     let NodeData::LiteralType(literal) = state.data_of(argument) else {
                         return None;
                     };
                     string_literal_like(state, literal.literal)
-                }) {
+                });
+                if let Some(literal) = literal.filter(|_| in_tree(node)) {
                     dynamic_imports.push(literal);
                 }
             }
@@ -4592,6 +4592,7 @@ fn collect_module_name_literals(
                 if let Some(literal) = data.module_specifier.filter(|&literal| {
                     state.kind_of(literal) == SyntaxKind::StringLiteral
                         && literal_text(state, literal).is_some_and(|text| !text.is_empty())
+                        && in_tree(node)
                 }) {
                     static_imports.push(literal);
                 }
@@ -4609,13 +4610,14 @@ fn collect_module_name_literals(
                         .first()
                         .copied()
                         .and_then(|literal| string_literal_like(state, Some(literal)))
+                        .filter(|_| in_tree(node))
                     {
                         dynamic_imports.push(literal);
                     }
                 }
             }
             NodeData::ModuleDeclaration(data)
-                if module_declaration_is_collected_augmentation(state, node) =>
+                if module_declaration_is_collected_augmentation(state, node) && in_tree(node) =>
             {
                 if let Some(literal) = string_literal_like(state, data.name) {
                     augmentations.push(literal);
@@ -4630,7 +4632,7 @@ fn collect_module_name_literals(
     dynamic_imports.sort_by(by_position);
     augmentations.sort_by(by_position);
     static_imports.extend(dynamic_imports);
-    DeclarationEmitModuleNames {
+    ModuleNames {
         imports: static_imports,
         augmentations,
     }
@@ -4705,7 +4707,6 @@ pub(crate) fn get_module_name_string_literal_at(
     index: u32,
 ) -> Option<JsString> {
     let names = module_name_literals(state, file_index);
-    let names = names.lists();
     let literal = names
         .imports
         .iter()

@@ -51,7 +51,7 @@ pub use declaration_map::{
 pub use declarations::{
     get_declaration_diagnostics, transform_declaration_unit_for_harness, DeclBlockedInputs,
     DeclarationCustomTransformers, DeclarationPathResolver, DeclarationTransformOutcome,
-    DeclarationTransformer, PlanDeclarationPaths,
+    DeclarationTransformer, HostDeclarationPaths,
 };
 pub use error::{
     EmitContractViolation, EmitFailure, EmitIoError, EmitIoOperation, UnsupportedEmitFeature,

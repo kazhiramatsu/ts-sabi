@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use tsc_compiler::DocumentRegistry;
-use tsc_diagnostics::Diagnostic;
+use tsc_diagnostics::{Diagnostic, SharedText};
+use tsc_emitter::source_mapper::EcmaLineInfo;
 use tsc_host::vfs::FileSystem;
 use tsc_program::content_mapper::host::{Host as ContentMapperHost, Spawner};
 use tsc_program::content_mapper::source::ContentMappedCache;
@@ -457,25 +458,22 @@ impl RegistryCloneHost for AutoImportHost<'_> {
     ) -> Option<(BTreeSet<String>, tsc_ls::autoimport::Index)> {
         let program = self.project(project)?.program.as_ref()?;
         program
-            .with_live(|live| {
-                live.with_query_checker(|state| {
-                    tsc_ls::autoimport::build_project_bucket(
-                        state,
-                        program.prepared(),
-                        preferences,
-                        &self.fs,
-                    )
-                })
+            .live()
+            .with_query_checker(|state| {
+                tsc_ls::autoimport::build_project_bucket(
+                    state,
+                    program.prepared(),
+                    preferences,
+                    &self.fs,
+                )
             })?
             .ok()
     }
 
     fn program_package_facts(&self, project: &str) -> Option<ProgramPackageFacts> {
         let program = self.project(project)?.program.as_ref()?;
-        program.with_live(|live| {
-            live.with_query_checker(|state| {
-                tsc_ls::autoimport::program_package_facts(state, program.prepared())
-            })
+        program.live().with_query_checker(|state| {
+            tsc_ls::autoimport::program_package_facts(state, program.prepared())
         })
     }
 
@@ -499,10 +497,9 @@ impl RegistryCloneHost for AutoImportHost<'_> {
             return Vec::new();
         };
         program
-            .with_live(|live| {
-                live.with_query_checker(|state| {
-                    tsc_ls::autoimport::indexed_file_paths(state, program.prepared())
-                })
+            .live()
+            .with_query_checker(|state| {
+                tsc_ls::autoimport::indexed_file_paths(state, program.prepared())
             })
             .unwrap_or_default()
     }
@@ -614,12 +611,14 @@ impl tsc_emitter::source_mapper::SourceMapperHost for Snapshot {
     }
 
     /// tsgo `Snapshot.ReadFile`: the file's text as the snapshot reads it.
-    fn read_file(&self, file_name: &str) -> Option<String> {
-        let file = self.fs.file(file_name)?;
-        Some(
-            tsc_program::decode_host_text(file.content.to_vec())
-                .unwrap_or_else(|_| String::from_utf8_lossy(&file.content).into_owned()),
-        )
+    fn read_file(&self, file_name: &str) -> Option<SharedText> {
+        self.fs.file(file_name).map(|file| file.text())
+    }
+
+    /// tsgo `Snapshot.GetECMALineInfo`: made once for a file the snapshots
+    /// keep.
+    fn ecma_line_info(&self, file_name: &str) -> Option<Arc<EcmaLineInfo>> {
+        self.fs.file(file_name).map(|file| file.ecma_line_info())
     }
 }
 
@@ -792,10 +791,11 @@ impl Snapshot {
     /// tsgo `LSPLineMap`: the protocol line starts of a file the snapshot
     /// reads (an open document's own).
     pub fn lsp_line_map(&self, file_name: &str) -> Option<Arc<LspLineMap>> {
-        if let Some(overlay) = self.fs.overlays.get(&self.fs.paths().to_path(file_name)) {
+        let path = self.fs.paths().to_path(file_name);
+        if let Some(overlay) = self.fs.overlays.get(&path) {
             return Some(overlay.line_map());
         }
-        self.fs.file(file_name).map(|file| file.line_map())
+        self.fs.file_at(path, file_name).map(|file| file.line_map())
     }
 
     /// tsgo `Snapshot.Converters`: positions in the snapshot's files.
@@ -1170,6 +1170,16 @@ impl SnapshotHost {
                 changed: file_changes.changed.iter().map(to_path).collect(),
                 created: file_changes.created.iter().map(to_path).collect(),
                 deleted: file_changes.deleted.iter().map(to_path).collect(),
+                same_files: self.options.watch_enabled
+                    && !file_changes.invalidate_all
+                    && file_changes.opened.is_none()
+                    && file_changes.closed.is_empty()
+                    && file_changes.created.is_empty()
+                    && file_changes.deleted.is_empty()
+                    && !file_changes
+                        .changed
+                        .iter()
+                        .any(|file_name| file_name.ends_with("/package.json")),
                 rebuilt_programs: all_projects()
                     .filter(|project| built(project))
                     .map(|project| {

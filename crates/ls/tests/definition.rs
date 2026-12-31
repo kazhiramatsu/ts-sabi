@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use tsc_compiler::LiveProgram;
+use tsc_diagnostics::SharedText;
 use tsc_emitter::source_mapper::SourceMapperHost;
 use tsc_host::MemoryCompilerHost;
 use tsc_ls::lsconv::{Converters, LspLineMap};
@@ -78,8 +79,8 @@ impl SourceMapperHost for Files {
         true
     }
 
-    fn read_file(&self, file_name: &str) -> Option<String> {
-        self.0.get(file_name).cloned()
+    fn read_file(&self, file_name: &str) -> Option<SharedText> {
+        self.0.get(file_name).map(|text| text.as_str().into())
     }
 }
 
@@ -146,7 +147,7 @@ fn links(
         ProgramLoadLimits::new(256, 2048, 64, 16 * 1024 * 1024, 128 * 1024 * 1024),
     )
     .expect("load the program");
-    let mut live = LiveProgram::new(prepared).expect("the live program");
+    let live = LiveProgram::new(prepared).expect("the live program");
 
     let texts: BTreeMap<String, String> = files
         .iter()
@@ -164,7 +165,7 @@ fn links(
     capabilities.text_document.definition.link_support = true;
     capabilities.text_document.type_definition.link_support = true;
     let mut service = LanguageService::new(
-        &mut live,
+        &live,
         &files,
         &converters,
         &preferences,

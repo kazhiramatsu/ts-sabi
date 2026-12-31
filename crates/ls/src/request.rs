@@ -5,7 +5,7 @@
 use tsc_checker::program::ProgramBinder;
 use tsc_checker::state::{CheckResult, CheckerState};
 use tsc_lsproto::{Position, ResolvedClientCapabilities};
-use tsc_syntax::SourceFile;
+use tsc_syntax::{NodeArrayId, NodeId, SourceFile, SyntaxKind};
 use tsc_types::JsString;
 
 use crate::language_service::{Host, LanguageService, LsError};
@@ -78,7 +78,83 @@ impl LanguageService<'_> {
     }
 }
 
-impl Request<'_, '_> {
+/// What a request reads without a checker: the program's files and the
+/// position conversions.
+pub(crate) struct Files<'s, 'a> {
+    pub(crate) binder: &'s ProgramBinder<'a>,
+    pub(crate) converters: &'s Converters,
+}
+
+impl LanguageService<'_> {
+    /// Run `run` over the program's files, for a request that takes no
+    /// checker and waits for none; none for a program without files.
+    pub(crate) fn with_files<T>(&self, run: impl FnOnce(&Files<'_, '_>) -> T) -> Option<T> {
+        let converters = self.converters;
+        self.program
+            .with_files(|binder| run(&Files { binder, converters }))
+    }
+}
+
+impl Files<'_, '_> {
+    pub(crate) fn node_kind(&self, node: NodeId) -> SyntaxKind {
+        self.binder.node_record(node).kind
+    }
+
+    /// tsgo `Node.Parent`.
+    pub(crate) fn parent_of(&self, node: NodeId) -> Option<NodeId> {
+        self.binder.node_record(node).parent
+    }
+
+    /// The nodes of a list (none without one).
+    pub(crate) fn node_list(&self, list: Option<NodeArrayId>) -> Vec<NodeId> {
+        list.map(|list| self.binder.node_array(list).nodes.to_vec())
+            .unwrap_or_default()
+    }
+
+    /// tsgo `sourceFileProjections`: a file, then its content mapper's
+    /// supplemental outputs.
+    pub(crate) fn source_projections(&self, file: usize) -> Vec<usize> {
+        let mut files = vec![file];
+        if let Some(output) = &self.binder.source(file).content_mapper {
+            files.extend(
+                output
+                    .supplemental
+                    .iter()
+                    .filter_map(|name| file_named(self.binder, name)),
+            );
+        }
+        files
+    }
+
+    /// tsgo `FromLSPPositionForSourceFile`: a document's position in its
+    /// file and its file's supplemental outputs, each projection whose
+    /// segment takes part in `feature`.
+    pub(crate) fn position_projections(
+        &self,
+        file: usize,
+        position: &Position,
+        feature: tsc_diagnostics::spanmap::Features,
+    ) -> Vec<FileProjection> {
+        let files = self.source_projections(file);
+        let scripts = files
+            .iter()
+            .map(|&file| script_of(self.binder.source(file)))
+            .collect::<Vec<_>>();
+        let scripts = scripts
+            .iter()
+            .map(|script| script as &dyn crate::lsconv::Script)
+            .collect::<Vec<_>>();
+        self.converters
+            .from_lsp_position_for_scripts(&scripts, position, feature)
+            .into_iter()
+            .map(|projection| FileProjection {
+                file: files[projection.script],
+                position: projection.position as u32,
+                fidelity: projection.fidelity,
+            })
+            .collect()
+    }
+
     /// tsgo `FromLSPRangeForSourceFile`: a document range in the file and its
     /// supplemental outputs, each projection covered by segments that take
     /// part in `feature`.
@@ -120,7 +196,7 @@ impl Request<'_, '_> {
         let files = self.source_projections(file);
         let scripts = files
             .iter()
-            .map(|&file| script_of(self.state.binder.source(file)))
+            .map(|&file| script_of(self.binder.source(file)))
             .collect::<Vec<_>>();
         let scripts = scripts
             .iter()
@@ -142,21 +218,49 @@ pub(crate) struct FileProjection {
     pub(crate) fidelity: tsc_diagnostics::spanmap::Fidelity,
 }
 
-impl Request<'_, '_> {
-    /// tsgo `sourceFileProjections`: a file, then its content mapper's
-    /// supplemental outputs.
-    pub(crate) fn source_projections(&self, file: usize) -> Vec<usize> {
-        let binder = &self.state.binder;
-        let mut files = vec![file];
-        if let Some(output) = &binder.source(file).content_mapper {
-            files.extend(
-                output
-                    .supplemental
-                    .iter()
-                    .filter_map(|name| file_named(binder, name)),
-            );
+impl<'a> Request<'_, 'a> {
+    /// The request's files, without its checker.
+    pub(crate) fn files(&self) -> Files<'_, 'a> {
+        Files {
+            binder: &self.state.binder,
+            converters: self.converters,
         }
-        files
+    }
+
+    /// [`Files::source_projections`].
+    pub(crate) fn source_projections(&self, file: usize) -> Vec<usize> {
+        self.files().source_projections(file)
+    }
+
+    /// [`Files::position_projections`].
+    pub(crate) fn position_projections(
+        &self,
+        file: usize,
+        position: &Position,
+        feature: tsc_diagnostics::spanmap::Features,
+    ) -> Vec<FileProjection> {
+        self.files().position_projections(file, position, feature)
+    }
+
+    /// [`Files::range_projections`].
+    pub(crate) fn range_projections(
+        &self,
+        file: usize,
+        range: &tsc_lsproto::Range,
+        feature: tsc_diagnostics::spanmap::Features,
+    ) -> Vec<(usize, std::ops::Range<usize>)> {
+        self.files().range_projections(file, range, feature)
+    }
+
+    /// [`Files::range_projections_intersecting`].
+    pub(crate) fn range_projections_intersecting(
+        &self,
+        file: usize,
+        range: &tsc_lsproto::Range,
+        feature: tsc_diagnostics::spanmap::Features,
+    ) -> Vec<(usize, std::ops::Range<usize>)> {
+        self.files()
+            .range_projections_intersecting(file, range, feature)
     }
 
     /// tsgo `supplementalFileIndex`: a supplemental output's index among its
@@ -196,35 +300,6 @@ impl Request<'_, '_> {
             .and_then(|index| output.supplemental.get(index))?;
         file_named(binder, name)
     }
-
-    /// tsgo `FromLSPPositionForSourceFile`: a document's position in its
-    /// file and its file's supplemental outputs, each projection whose
-    /// segment takes part in `feature`.
-    pub(crate) fn position_projections(
-        &self,
-        file: usize,
-        position: &Position,
-        feature: tsc_diagnostics::spanmap::Features,
-    ) -> Vec<FileProjection> {
-        let files = self.source_projections(file);
-        let scripts = files
-            .iter()
-            .map(|&file| script_of(self.state.binder.source(file)))
-            .collect::<Vec<_>>();
-        let scripts = scripts
-            .iter()
-            .map(|script| script as &dyn crate::lsconv::Script)
-            .collect::<Vec<_>>();
-        self.converters
-            .from_lsp_position_for_scripts(&scripts, position, feature)
-            .into_iter()
-            .map(|projection| FileProjection {
-                file: files[projection.script],
-                position: projection.position as u32,
-                fidelity: projection.fidelity,
-            })
-            .collect()
-    }
 }
 
 /// The program file of a name (a content mapper's output names its others).
@@ -232,7 +307,7 @@ fn file_named(binder: &ProgramBinder<'_>, name: &JsString) -> Option<usize> {
     (0..binder.file_count()).find(|&index| binder.source(index).file_name == *name)
 }
 
-/// [`Request::source_projections`] of a parsed source: the file, then its
+/// [`Files::source_projections`] of a parsed source: the file, then its
 /// content mapper's supplemental outputs.
 pub(crate) fn source_projections_of<'a>(
     binder: &ProgramBinder<'a>,

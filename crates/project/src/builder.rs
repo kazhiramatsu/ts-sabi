@@ -715,7 +715,10 @@ impl<'a> ProjectCollectionBuilder<'a> {
             SourceFs::new(self.fs),
             self.host.paths().current_directory.clone(),
         );
-        match LiveProgram::reuse(prepared, &canonical, text, &host, self.host.documents()) {
+        match old
+            .live()
+            .reuse(&canonical, text, &host, self.host.documents())
+        {
             Some(Ok(live)) => Ok(Some(ProjectProgram::new(live, old.references().clone()))),
             Some(Err(error)) => Err(ProjectError::new(format!(
                 "cannot reuse the program for {file_name}: {error}"
@@ -767,6 +770,7 @@ impl<'a> ProjectCollectionBuilder<'a> {
         };
         let host = VfsCompilerHost::new(&source, project.current_directory.clone());
         let document_script_kinds = self.document_script_kinds();
+        let identity_domain = self.host.documents().identity_domain();
         // tsgo: a project that acquires types resolves in the typings cache.
         let typings_location = options
             .typings_location
@@ -786,7 +790,8 @@ impl<'a> ProjectCollectionBuilder<'a> {
                         .clone()
                         .with_added_root_files(project.typings_roots())
                         .with_document_script_kinds(document_script_kinds)
-                        .with_parse_cache(self.host.parse_cache());
+                        .with_parse_cache(self.host.parse_cache())
+                        .with_identity_domain(identity_domain.clone());
                     match typings_location {
                         Some(typings_location) => plan.with_typings_location(typings_location),
                         None => plan,
@@ -816,7 +821,8 @@ impl<'a> ProjectCollectionBuilder<'a> {
                     .program_options
                     .clone()
                     .with_document_script_kinds(document_script_kinds)
-                    .with_parse_cache(self.host.parse_cache());
+                    .with_parse_cache(self.host.parse_cache())
+                    .with_identity_domain(identity_domain.clone());
                 if let Some(project) = self.content_mapper_project(&program_options) {
                     program_options = program_options.with_content_mapper_project(project);
                 }

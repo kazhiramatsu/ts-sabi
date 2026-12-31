@@ -4,9 +4,10 @@
 //! that checks each file when its diagnostics are first asked for.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use tsc_checker::live::{CheckerLifetime, LiveChecker, LiveCheckerInputs};
+use tsc_checker::program::ProgramBinder;
 use tsc_checker::state::CheckerState;
 use tsc_checker::{
     check_directive, AuthoritativeSourceToken, BoundDocument, CheckResult, DocumentRegistry,
@@ -30,18 +31,19 @@ use tsc_types::{JsStr, JsString};
 
 use crate::{
     get_emit_declarations, map_authoritative_failure, program_rows_outside_sources,
-    programmatic_option_diagnostics, project_checker_inputs, CheckedEmitHost, DeclarationSession,
-    DriverError, PreparedEmitHost, PreparedModuleProvider,
+    programmatic_option_diagnostics, project_checker_inputs, project_source, CheckedEmitHost,
+    DeclarationSession, DriverError, PreparedEmitHost, PreparedModuleProvider,
 };
 
 /// One Program and its checkers, kept for queries (tsgo `compiler.Program`
-/// with its project's checker pool).
+/// with its project's checker pool). Requests share it: each waits only for
+/// the checker it takes.
 pub struct LiveProgram {
     prepared: Arc<PreparedProgram>,
     checker: LiveChecker,
     /// tsgo `Program.declarationDiagnosticCache`: each file's declaration
     /// diagnostics (by checker index), whichever checker computed them.
-    declaration_diagnostics: BTreeMap<usize, DiagnosticList>,
+    declaration_diagnostics: Mutex<BTreeMap<usize, DiagnosticList>>,
 }
 
 /// tsgo `compiler.EmitOnly` of an emit request.
@@ -74,10 +76,11 @@ impl EmitResult {
 }
 
 impl LiveProgram {
-    /// Parse and bind the Program's sources and initialize its checker; no
-    /// source is checked until its diagnostics or a query asks for it.
+    /// Parse and bind the Program's sources; a checker is initialized by its
+    /// first use, and no source is checked until its diagnostics or a query
+    /// asks for it.
     pub fn new(prepared: PreparedProgram) -> Result<Self, DriverError> {
-        Self::build(prepared, None)
+        Self::build(Arc::new(prepared), None)
     }
 
     /// [`Self::new`] over the documents Programs share (tsgo's parse cache):
@@ -87,15 +90,15 @@ impl LiveProgram {
         prepared: PreparedProgram,
         documents: &DocumentRegistry,
     ) -> Result<Self, DriverError> {
-        Self::build(prepared, Some(documents))
+        Self::build(Arc::new(prepared), Some(documents))
     }
 
-    /// tsgo `ReuseProgram`: the Program `prepared` with the source at `path`
-    /// read again as `text`, sharing the resolutions, the Program
-    /// diagnostics and (through `documents`) every other file. A content
-    /// mapper's file runs through its mapper again, over `host`, and its
-    /// supplemental outputs are replaced with it. `None` when the file
-    /// cannot be replaced in place (tsgo `canReplaceFileInProgram`): its
+    /// tsgo `ReuseProgram`: this Program with the source at `path` read
+    /// again as `text`, sharing the resolutions, the Program diagnostics and
+    /// every other file. A content mapper's file runs through its mapper
+    /// again, over `host`, and its supplemental outputs are replaced with
+    /// it. `None` when the file cannot be replaced in place (tsgo
+    /// `canReplaceFileInProgram`): its
     /// requests change (the imports and their modes, module augmentations,
     /// path, type and lib references, module status), its check directive
     /// changes, it has the synthesized `tslib` or JSX runtime import, it
@@ -103,12 +106,13 @@ impl LiveProgram {
     /// (tsgo locates those in the new file), or its mapper fails or names
     /// other supplemental outputs (the loader's failure policy then runs).
     pub fn reuse(
-        prepared: &PreparedProgram,
+        &self,
         path: &CanonicalPath,
         text: String,
         host: &dyn CompilerHost,
         documents: &DocumentRegistry,
     ) -> Option<Result<Self, DriverError>> {
+        let prepared = &*self.prepared;
         let id = prepared.source_id(path)?;
         let old = prepared.source_file(id)?;
         if old.path().canonical() != path || !old.package_redirect_paths().is_empty() {
@@ -127,6 +131,7 @@ impl LiveProgram {
             })
             .collect::<Vec<_>>();
         let mut reused = None::<PreparedProgram>;
+        let mut replaced = Vec::with_capacity(replacements.len());
         for (id, new) in replacements {
             let old = prepared.source_file(id)?;
             if rows.contains(&id) {
@@ -148,21 +153,30 @@ impl LiveProgram {
                     .unwrap_or(prepared)
                     .with_replaced_source(id, new.with_preparsed_syntax(syntax)),
             );
+            replaced.push(id);
         }
-        Some(Self::build(reused?, Some(documents)))
+        let prepared = Arc::new(reused?);
+        let files = replaced
+            .into_iter()
+            .map(|id| project_source(prepared.source_file(id)?, id, None).ok())
+            .collect::<Option<_>>()?;
+        let checker = self.checker.with_replaced_files(
+            files,
+            Box::new(provider(&prepared)),
+            WorkerBudget::automatic(),
+            Some(documents),
+        );
+        Some(match checker {
+            Some(checker) => Ok(Self::over(prepared, checker)),
+            None => Self::build(prepared, Some(documents)),
+        })
     }
 
     fn build(
-        prepared: PreparedProgram,
+        prepared: Arc<PreparedProgram>,
         documents: Option<&DocumentRegistry>,
     ) -> Result<Self, DriverError> {
-        let prepared = Arc::new(prepared);
         let inputs = project_checker_inputs(&prepared, &BTreeMap::new())?;
-        let provider = PreparedModuleProvider {
-            prepared: Arc::clone(&prepared),
-            request_plans: std::sync::Mutex::new(BTreeMap::new()),
-            tracing: None,
-        };
         let checker = LiveChecker::new(
             LiveCheckerInputs {
                 libs: inputs.libs,
@@ -173,18 +187,22 @@ impl LiveProgram {
                 current_directory: inputs.current_directory,
                 files_outside_program: 0,
             },
-            Box::new(provider),
+            Box::new(provider(&prepared)),
             // tsgo parses and binds a program's files on its workers
             // (`BindSourceFiles`' work group).
             WorkerBudget::automatic(),
             documents,
         )
         .map_err(|failure| map_authoritative_failure(&prepared, failure))?;
-        Ok(Self {
+        Ok(Self::over(prepared, checker))
+    }
+
+    fn over(prepared: Arc<PreparedProgram>, checker: LiveChecker) -> Self {
+        Self {
             prepared,
             checker,
-            declaration_diagnostics: BTreeMap::new(),
-        })
+            declaration_diagnostics: Mutex::default(),
+        }
     }
 
     pub fn prepared(&self) -> &PreparedProgram {
@@ -204,9 +222,7 @@ impl LiveProgram {
     /// The checker index of the file named `file_name` (as the Program
     /// spells it).
     pub fn file_index<'n>(&self, file_name: impl Into<JsStr<'n>>) -> Option<usize> {
-        let file_name = file_name.into();
-        (0..self.checker.file_count())
-            .find(|&index| self.checker.file_name(index) == Some(file_name))
+        self.checker.file_index(file_name.into())
     }
 
     /// The parsed and bound document of the checker's file at `index`: the
@@ -282,7 +298,7 @@ impl LiveProgram {
     }
 
     /// tsgo `GetSemanticDiagnostics(file)`, checking the file first.
-    pub fn semantic_diagnostics(&mut self, file: usize) -> Result<DiagnosticList, DriverError> {
+    pub fn semantic_diagnostics(&self, file: usize) -> Result<DiagnosticList, DriverError> {
         let mut diagnostics = self
             .checker
             .semantic_diagnostics(file)
@@ -292,7 +308,7 @@ impl LiveProgram {
     }
 
     /// tsgo `GetSuggestionDiagnostics(file)`, checking the file first.
-    pub fn suggestion_diagnostics(&mut self, file: usize) -> Result<DiagnosticList, DriverError> {
+    pub fn suggestion_diagnostics(&self, file: usize) -> Result<DiagnosticList, DriverError> {
         let mut diagnostics = self
             .checker
             .suggestion_diagnostics(file)
@@ -323,7 +339,7 @@ impl LiveProgram {
     /// diagnostics checker, each sorted and deduplicated
     /// (`filterAndSortDiagnostics`).
     pub fn declaration_diagnostics(
-        &mut self,
+        &self,
         files: &[usize],
     ) -> Result<Vec<DiagnosticList>, DriverError> {
         let mut lists = self.declaration_diagnostics_on(files, CheckerLifetime::Diagnostics)?;
@@ -338,16 +354,24 @@ impl LiveProgram {
     /// transform's rows, computed once for the Program. The diagnostics
     /// checker checks the file as its semantic diagnostics would.
     fn declaration_diagnostics_on(
-        &mut self,
+        &self,
         files: &[usize],
         lifetime: CheckerLifetime,
     ) -> Result<Vec<DiagnosticList>, DriverError> {
-        let pending = files
-            .iter()
-            .copied()
-            .filter(|file| !self.declaration_diagnostics.contains_key(file))
-            .filter_map(|file| Some((file, self.source_id(file)?)))
-            .collect::<BTreeMap<_, _>>();
+        let known = || {
+            self.declaration_diagnostics
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        let pending = {
+            let known = known();
+            files
+                .iter()
+                .copied()
+                .filter(|file| !known.contains_key(file))
+                .filter_map(|file| Some((file, self.source_id(file)?)))
+                .collect::<BTreeMap<_, _>>()
+        };
         if !pending.is_empty() {
             if lifetime == CheckerLifetime::Diagnostics {
                 for &file in pending.keys() {
@@ -375,7 +399,7 @@ impl LiveProgram {
                         &checked,
                         Some(session),
                         &CheckResult::default(),
-                    )?;
+                    );
                     pending
                         .iter()
                         .map(|(&file, &source)| {
@@ -389,16 +413,12 @@ impl LiveProgram {
                 })
                 .transpose()?
                 .unwrap_or_default();
-            self.declaration_diagnostics.extend(computed);
+            known().extend(computed);
         }
+        let known = known();
         Ok(files
             .iter()
-            .map(|file| {
-                self.declaration_diagnostics
-                    .get(file)
-                    .cloned()
-                    .unwrap_or_default()
-            })
+            .map(|file| known.get(file).cloned().unwrap_or_default())
             .collect())
     }
 
@@ -407,7 +427,7 @@ impl LiveProgram {
     /// project's checker pool), then each emitted file's `emitOnly` outputs
     /// through `sink`, on the query checker.
     pub fn emit(
-        &mut self,
+        &self,
         emit_only: EmitOnly,
         sink: &mut dyn OutputSink,
     ) -> Result<EmitResult, DriverError> {
@@ -480,7 +500,7 @@ impl LiveProgram {
     /// outputs whatever `noEmit`, `emitDeclarationOnly`, `declaration` and
     /// `noEmitOnError` say, on the query checker.
     pub fn emit_forced(
-        &mut self,
+        &self,
         files: &[usize],
         javascript: bool,
         sink: &mut dyn OutputSink,
@@ -542,7 +562,7 @@ impl LiveProgram {
     /// the query checker (the checker's global rows are not among them, and
     /// the Program's are its pool's, none here) and, with declarations, the
     /// declaration rows.
-    fn diagnostics_of_any_program(&mut self) -> Result<DiagnosticList, DriverError> {
+    fn diagnostics_of_any_program(&self) -> Result<DiagnosticList, DriverError> {
         let mut diagnostics = self.config_file_parsing_diagnostics().to_vec();
         let config_rows = diagnostics.len();
         let files = (0..self.file_count()).collect::<Vec<_>>();
@@ -590,18 +610,33 @@ impl LiveProgram {
     /// checker for the API's queries), kept apart from the checker the
     /// diagnostics come from; none for a Program without files, which has no
     /// checker.
-    pub fn with_checker<T>(&mut self, query: impl FnOnce(&mut CheckerState<'_>) -> T) -> Option<T> {
+    pub fn with_checker<T>(&self, query: impl FnOnce(&mut CheckerState<'_>) -> T) -> Option<T> {
         self.checker.with_checker(query)
     }
 
-    /// Run `query` over the Program's query checker (tsgo's pool
+    /// Run `query` over a query checker of the Program (tsgo's pool
     /// `CheckerLifetimeTemporary`, the language service's requests); none
     /// for a Program without files.
     pub fn with_query_checker<T>(
-        &mut self,
+        &self,
         query: impl FnOnce(&mut CheckerState<'_>) -> T,
     ) -> Option<T> {
         self.checker.with_query_checker(query)
+    }
+
+    /// Run `query` over the Program's parsed and bound files, without a
+    /// checker; none for a Program without files.
+    pub fn with_files<T>(&self, query: impl FnOnce(&ProgramBinder<'_>) -> T) -> Option<T> {
+        self.checker.with_files(query)
+    }
+}
+
+/// The module provider of a Program kept between requests.
+fn provider(prepared: &Arc<PreparedProgram>) -> PreparedModuleProvider<Arc<PreparedProgram>> {
+    PreparedModuleProvider {
+        prepared: Arc::clone(prepared),
+        request_plans: Mutex::new(BTreeMap::new()),
+        tracing: None,
     }
 }
 

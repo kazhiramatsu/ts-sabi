@@ -70,11 +70,6 @@ fn walk(
     file_index: usize,
     is_symbol_walk: bool,
 ) -> Result<Vec<TypeWriterLine>, String> {
-    // The display arena must know every file a type or symbol node may
-    // reach (a reused annotation, a declaration's name): mount them all.
-    for index in 0..state.binder.file_count() {
-        state.emit_display_target(index);
-    }
     let root = state.binder.source(file_index).root;
     let nodes = for_each_ast_node(root);
     let mut results = Vec::new();

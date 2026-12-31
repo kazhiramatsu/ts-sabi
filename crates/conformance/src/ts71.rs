@@ -1340,7 +1340,7 @@ fn compare_live_program(
     capture_suggestions: bool,
 ) {
     let report = |what: &str| eprintln!("live mismatch: {case_path} [{stem}]: {what}");
-    let mut live = match tsc_compiler::LiveProgram::new(prepared) {
+    let live = match tsc_compiler::LiveProgram::new(prepared) {
         Ok(live) => live,
         Err(error) => {
             report(&format!("create: {error}"));

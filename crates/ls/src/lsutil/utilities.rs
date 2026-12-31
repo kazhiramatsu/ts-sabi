@@ -176,7 +176,8 @@ pub(crate) fn get_quote_preference(
     }
     let first_module_specifier = crate::references::collect_external_module_references(file)
         .imports
-        .into_iter()
+        .iter()
+        .copied()
         .find(|&import| file.arena.node(import).kind == tsc_syntax::SyntaxKind::StringLiteral);
     match first_module_specifier {
         Some(specifier)

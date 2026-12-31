@@ -113,8 +113,8 @@ pub(crate) fn build_symbol_display_node(
 
 impl CheckerState<'_> {
     /// Build one symbol display node directly into the session-owned emit
-    /// display result. The enclosing and declaration files are mounted only
-    /// when this symbol first needs them.
+    /// display result. A file is mounted only when a symbol first needs a
+    /// node of it.
     /// tsrs-native: session-owned display-result adapter around build_symbol_display_node.
     pub(crate) fn emit_build_symbol_display_node(
         &mut self,
@@ -136,20 +136,6 @@ impl CheckerState<'_> {
             })
             .unwrap_or(0);
         let target = self.emit_display_target(target_file);
-        let mut files = self
-            .binder
-            .symbol(symbol)
-            .declarations()
-            .iter()
-            .map(|&node| self.binder.file_index_of_node(node))
-            .collect::<std::collections::BTreeSet<_>>();
-        if let Some(enclosing) = enclosing {
-            files.insert(self.binder.file_index_of_node(enclosing));
-        }
-        for file_index in files {
-            self.emit_display_target(file_index);
-        }
-
         let mut display = self.take_emit_display();
         let built = build_symbol_display_node(
             self,

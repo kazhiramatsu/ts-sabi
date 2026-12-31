@@ -209,11 +209,11 @@ fn default_inferred_options() -> ConfigOptionBag {
         .expect("the inferred project's options convert")
 }
 
-/// A project's program: the prepared program and its checker, which one
-/// caller uses at a time.
+/// A project's program: the prepared program and its checkers, each of which
+/// one caller uses at a time.
 pub struct ProjectProgram {
     prepared: Arc<PreparedProgram>,
-    live: Mutex<LiveProgram>,
+    live: LiveProgram,
     /// How many global diagnostics [`Self::take_new_global_diagnostics`]
     /// last saw (tsgo's pool `globalDiagChanged`).
     global_diagnostics_taken: Mutex<usize>,
@@ -226,7 +226,7 @@ impl ProjectProgram {
     pub(crate) fn new(live: LiveProgram, references: BTreeSet<String>) -> Self {
         Self {
             prepared: live.shared_prepared(),
-            live: Mutex::new(live),
+            live,
             global_diagnostics_taken: Mutex::new(0),
             references,
         }
@@ -246,11 +246,10 @@ impl ProjectProgram {
         &self.prepared
     }
 
-    /// Run `query` over the program's diagnostics and checker.
     /// tsgo `checkerPool.TakeNewGlobalDiagnostics`: whether the diagnostics
     /// checker has found global diagnostics since the last call.
     pub(crate) fn take_new_global_diagnostics(&self) -> bool {
-        let count = self.with_live(|live| live.global_diagnostics_so_far().len());
+        let count = self.live.global_diagnostics_so_far().len();
         let mut taken = self
             .global_diagnostics_taken
             .lock()
@@ -260,8 +259,9 @@ impl ProjectProgram {
         changed
     }
 
-    pub fn with_live<T>(&self, query: impl FnOnce(&mut LiveProgram) -> T) -> T {
-        query(&mut self.live.lock().unwrap_or_else(PoisonError::into_inner))
+    /// The program with its diagnostics and checkers.
+    pub fn live(&self) -> &LiveProgram {
+        &self.live
     }
 
     /// tsgo `GetSourceFileByPath(path) != nil`.
@@ -584,13 +584,12 @@ impl Project {
         let Some(program) = &self.program else {
             return DiagnosticList::new();
         };
-        program.with_live(|live| {
-            let mut diagnostics = live.config_file_parsing_diagnostics().to_vec();
-            diagnostics.extend(live.program_diagnostics());
-            diagnostics.extend(live.global_diagnostics_so_far());
-            sort_and_dedupe_diagnostics(&mut diagnostics);
-            diagnostics
-        })
+        let live = program.live();
+        let mut diagnostics = live.config_file_parsing_diagnostics().to_vec();
+        diagnostics.extend(live.program_diagnostics());
+        diagnostics.extend(live.global_diagnostics_so_far());
+        sort_and_dedupe_diagnostics(&mut diagnostics);
+        diagnostics
     }
 
     /// tsgo `containsFile`.

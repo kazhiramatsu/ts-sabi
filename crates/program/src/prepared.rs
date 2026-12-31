@@ -1879,8 +1879,9 @@ impl PartialEq for ProgramIdentity {
 impl Eq for ProgramIdentity {}
 
 impl ProgramOptions {
-    /// Give a finite load and its checker the same explicit identity owner.
-    /// Cache-backed project and editor callers retain their existing domains.
+    /// Give a load and its checker the same explicit identity owner: a finite
+    /// command's own, or the one an editor's Programs share. The load then
+    /// parses its sources at their final identities.
     pub fn with_identity_domain(mut self, domain: IdentityDomain) -> Self {
         self.identity.domain = Some(domain);
         self
@@ -2409,18 +2410,20 @@ pub struct PreparedProgram {
     mode: PreparedProgramMode,
     path_context: PathContext,
     compiler_options: CompilerOptions,
-    program_options: ProgramOptions,
+    // The tables no edit of a source changes are shared by the Programs an
+    // editor makes of one another ([`PreparedProgram::with_replaced_source`]).
+    program_options: Arc<ProgramOptions>,
     source_files: Vec<PreparedSourceFile>,
     /// Hashed, never iterated: every resolution of the program looks its
     /// source up here.
-    source_by_canonical: rustc_hash::FxHashMap<CanonicalPath, SourceFileId>,
-    roots: Vec<PreparedRoot>,
+    source_by_canonical: Arc<rustc_hash::FxHashMap<CanonicalPath, SourceFileId>>,
+    roots: Arc<Vec<PreparedRoot>>,
     library_files: Vec<SourceFileId>,
-    auxiliary_files: BTreeMap<CanonicalPath, PreparedAuxiliaryFile>,
-    packages: BTreeMap<CanonicalPath, PackageMetadata>,
+    auxiliary_files: Arc<BTreeMap<CanonicalPath, PreparedAuxiliaryFile>>,
+    packages: Arc<BTreeMap<CanonicalPath, PackageMetadata>>,
     /// Every package.json the load's resolvers probed (see
     /// [`PreparedProgram::package_json_probes`]).
-    package_json_probes: PackageJsonProbes,
+    package_json_probes: Arc<PackageJsonProbes>,
     /// The `--traceResolution` lines (see
     /// [`PreparedProgram::resolution_trace`]).
     resolution_trace: Vec<String>,
@@ -2431,8 +2434,8 @@ pub struct PreparedProgram {
     package_redirect_files: Vec<PackageRedirectFile>,
     /// See [`PreparedProgram::import_extension_files`].
     import_extension_files: Vec<JsString>,
-    resolutions: ResolutionTable,
-    dependency_symlinks: Vec<DependencySymlink>,
+    resolutions: Arc<ResolutionTable>,
+    dependency_symlinks: Arc<Vec<DependencySymlink>>,
     symlink_facts: SymlinkFactsCell,
     diagnostics: PreparationDiagnostics,
     pub(crate) include_details: IncludeDetailsCache,
@@ -2518,7 +2521,9 @@ impl PreparedProgram {
         &mut self,
         binds: Option<Arc<crate::source_binds::SourceBinds>>,
     ) {
-        self.program_options.identity.source_binds = binds;
+        Arc::make_mut(&mut self.program_options)
+            .identity
+            .source_binds = binds;
     }
 
     /// End the bind crew after input projection and before the checker
@@ -2602,7 +2607,7 @@ impl PreparedProgram {
                 }
             }
         }
-        for root in &self.roots {
+        for root in self.roots.iter() {
             root.path.add_memory_usage(usage);
             if let Some(diagnostic) = &root.missing_diagnostic {
                 if usage.claim(std::ptr::from_ref(diagnostic.as_ref()) as usize) {
@@ -2612,7 +2617,7 @@ impl PreparedProgram {
                 }
             }
         }
-        for (key, file) in &self.auxiliary_files {
+        for (key, file) in self.auxiliary_files.iter() {
             key.add_memory_usage(usage);
             file.path.add_memory_usage(usage);
             TextSnapshot::add_memory_usage(&file.snapshot, usage);
@@ -2621,7 +2626,7 @@ impl PreparedProgram {
                 usage.js_string(STRINGS, path);
             }
         }
-        for (key, package) in &self.packages {
+        for (key, package) in self.packages.iter() {
             key.add_memory_usage(usage);
             package.package_json.add_memory_usage(usage);
             TextSnapshot::add_memory_usage(&package.snapshot, usage);
@@ -2652,7 +2657,7 @@ impl PreparedProgram {
         for path in &self.import_extension_files {
             usage.js_string(STRINGS, path);
         }
-        for link in &self.dependency_symlinks {
+        for link in self.dependency_symlinks.iter() {
             for path in [&link.adjacent, &link.real, &link.symlink]
                 .into_iter()
                 .chain(link.adjacent_types.iter())
@@ -3703,20 +3708,20 @@ impl PreparedProgramBuilder {
             mode: self.mode,
             path_context: self.path_context,
             compiler_options: self.compiler_options,
-            program_options: self.program_options,
+            program_options: Arc::new(self.program_options),
             source_files: self.source_files,
-            source_by_canonical: self.source_by_canonical,
-            roots: self.roots,
+            source_by_canonical: Arc::new(self.source_by_canonical),
+            roots: Arc::new(self.roots),
             library_files: self.library_files,
-            auxiliary_files: self.auxiliary_files,
-            packages: self.packages,
-            package_json_probes: self.package_json_probes,
+            auxiliary_files: Arc::new(self.auxiliary_files),
+            packages: Arc::new(self.packages),
+            package_json_probes: Arc::new(self.package_json_probes),
             resolution_trace: self.resolution_trace,
             build_info_emit_blocked: self.build_info_emit_blocked,
             package_redirect_files: self.package_redirect_files,
             import_extension_files: self.import_extension_files,
-            resolutions,
-            dependency_symlinks: self.dependency_symlinks,
+            resolutions: Arc::new(resolutions),
+            dependency_symlinks: Arc::new(self.dependency_symlinks),
             symlink_facts: SymlinkFactsCell::default(),
             include_details: self.diagnostics.include_details.clone(),
             diagnostics: self.diagnostics,

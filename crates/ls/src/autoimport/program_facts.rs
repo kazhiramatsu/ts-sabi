@@ -3,11 +3,13 @@
 //! `getResolvedPackageNames`), the packages imported by a deep path that
 //! has no `exports` map, and the outputs of the project's references.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use tsc_checker::program::ProgramFileId;
 use tsc_checker::state::CheckerState;
-use tsc_program::{CanonicalPath, PreparedProgram, ResolutionOutcome, ResolvedModuleTarget};
+use tsc_program::{
+    CanonicalPath, PackageMetadata, PreparedProgram, ResolutionOutcome, ResolvedModuleTarget,
+};
 use tsc_types::JsStr;
 
 use super::extract::source_file_of_module;
@@ -90,6 +92,9 @@ pub fn program_package_facts(
 /// `exports` map imported by a deep path.
 fn collect_package_names(state: &CheckerState<'_>, prepared: &PreparedProgram) -> PackageNames {
     let mut names = PackageNames::default();
+    // Whether the package.json files have an `exports` field, by address:
+    // each is parsed once.
+    let mut has_exports: HashMap<*const PackageMetadata, bool> = HashMap::new();
     for file in 0..state.binder.file_count() {
         if state
             .binder
@@ -108,7 +113,7 @@ fn collect_package_names(state: &CheckerState<'_>, prepared: &PreparedProgram) -
         {
             continue;
         }
-        for import in collect_external_module_references(source).imports {
+        for &import in &collect_external_module_references(source).imports {
             let tsc_syntax::NodeData::StringLiteral(literal) = source.arena.node(import).data()
             else {
                 continue;
@@ -147,8 +152,8 @@ fn collect_package_names(state: &CheckerState<'_>, prepared: &PreparedProgram) -
                 let scope = package_scope(prepared, module.target());
                 if name.is_empty() {
                     // 2. the name of the package.json in the package directory
-                    if let Some(scope_name) = scope.as_ref().and_then(|scope| scope.0.clone()) {
-                        name = scope_name;
+                    if let Some(scope_name) = scope.and_then(PackageMetadata::name) {
+                        name = scope_name.to_string_lossy().into_owned();
                     }
                 }
                 if name.is_empty() {
@@ -162,7 +167,13 @@ fn collect_package_names(state: &CheckerState<'_>, prepared: &PreparedProgram) -
                     // These are imports like "lodash/fp" where the package has no exports
                     // map, so auto-import can only find them via recursive directory search.
                     let (_, rest) = tsc_program::parse_package_name(&text);
-                    if !rest.is_empty() && scope.is_some_and(|scope| !scope.1) {
+                    if !rest.is_empty()
+                        && scope.is_some_and(|scope| {
+                            !*has_exports
+                                .entry(std::ptr::from_ref(scope))
+                                .or_insert_with(|| has_exports_field(scope))
+                        })
+                    {
                         names
                             .deep_import_packages
                             .insert(tsc_program::get_package_name_from_types_package_name(&name));
@@ -190,12 +201,11 @@ fn is_source_file_from_external_library(prepared: &PreparedProgram, file_name: &
 }
 
 /// tsgo `GetPackageScopeForPath` of a resolved module's directory: the
-/// package.json above the module's file the program read, its name and
-/// whether it has an `exports` field.
-fn package_scope(
-    prepared: &PreparedProgram,
+/// package.json above the module's file the program read.
+fn package_scope<'p>(
+    prepared: &'p PreparedProgram,
     target: &ResolvedModuleTarget<&tsc_program::ProgramPath>,
-) -> Option<(Option<String>, bool)> {
+) -> Option<&'p PackageMetadata> {
     let package_json = match target {
         ResolvedModuleTarget::Source { source, .. } => prepared
             .source_file(*source)
@@ -222,19 +232,14 @@ fn package_scope(
             }
         }
     }?;
-    let metadata = prepared.package(&package_json)?;
-    let has_exports = serde_json::from_str::<serde_json::Value>(metadata.text())
-        .ok()
-        .and_then(|value| {
-            value
-                .as_object()
-                .map(|object| object.contains_key("exports"))
-        })
-        .unwrap_or(false);
-    Some((
-        metadata
-            .name()
-            .map(|name| name.to_string_lossy().into_owned()),
-        has_exports,
-    ))
+    prepared.package(&package_json)
+}
+
+/// Whether a package.json has an `exports` field.
+fn has_exports_field(package_json: &PackageMetadata) -> bool {
+    serde_json::from_str::<serde_json::Value>(package_json.text()).is_ok_and(|value| {
+        value
+            .as_object()
+            .is_some_and(|object| object.contains_key("exports"))
+    })
 }

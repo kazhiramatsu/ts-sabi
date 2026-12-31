@@ -43,7 +43,8 @@ fn a_session_of_edits_keeps_the_text_heap_bounded() {
     assert!(before >= base.len(), "the text heap holds {before} bytes");
     for edit in 0..20 {
         let text = format!("{base}export const edit{edit} = {edit};\n");
-        live = LiveProgram::reuse(live.prepared(), &path, text, &host, &documents)
+        live = live
+            .reuse(&path, text, &host, &documents)
             .expect("the edit keeps the file's requests, so the program is reused")
             .expect("rebuild the program");
         documents.purge();

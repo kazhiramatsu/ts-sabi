@@ -119,7 +119,7 @@ fn diagnostics_of(
         ProgramLoadLimits::new(256, 2048, 64, 16 * 1024 * 1024, 128 * 1024 * 1024),
     )
     .expect("load the program");
-    let mut live = LiveProgram::new(prepared).expect("the live program");
+    let live = LiveProgram::new(prepared).expect("the live program");
     let index = live.file_index(file).expect("the file");
     let mut all = Vec::new();
     if kinds == Kinds::All {

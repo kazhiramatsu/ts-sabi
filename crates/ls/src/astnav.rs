@@ -9,7 +9,7 @@ use tsc_syntax::{
 };
 use tsc_types::NodeFlags;
 
-use crate::tree::{Tree, View};
+use crate::tree::{ListNodes, Tree, View};
 
 /// What a search finds: a node of tsgo's tree, or a token the tree does not
 /// keep, which tsgo's source file creates for the scanner's token (tsgo
@@ -145,7 +145,8 @@ impl<'a> Navigator<'a> {
                         if nodes.is_empty() {
                             continue;
                         }
-                        let (index, matched) = binary_search_unique(&nodes, |_, node| {
+                        let (index, matched) = binary_search_unique(nodes.len(), |index| {
+                            let node = nodes.get(index);
                             if self.is_reparsed(node) {
                                 return -1;
                             }
@@ -158,7 +159,7 @@ impl<'a> Navigator<'a> {
                             0
                         });
                         if matched {
-                            found = Some(nodes[index]);
+                            found = Some(nodes.get(index));
                         }
                     }
                 }
@@ -214,7 +215,7 @@ impl<'a> Navigator<'a> {
         for view in views {
             match view {
                 View::List(..) | View::ImplicitModifiers(_) | View::Comment(_) => {
-                    nodes.extend(self.list_nodes(view));
+                    nodes.extend(self.list_nodes(view).iter());
                 }
                 _ => nodes.push(view),
             }
@@ -260,7 +261,7 @@ impl<'a> Navigator<'a> {
             match child {
                 Child::Node(View::JSDoc(..)) => {}
                 Child::Node(node) => nodes.push(node),
-                Child::List(list) => nodes.extend(self.list_nodes(list)),
+                Child::List(list) => nodes.extend(self.list_nodes(list).iter()),
             }
         }
         if nodes.is_empty() {
@@ -307,11 +308,11 @@ impl<'a> Navigator<'a> {
                     }
                 }
                 Child::List(list) => {
-                    if let Some(&node) = self
+                    if let Some(node) = self
                         .list_nodes(list)
                         .iter()
                         .rev()
-                        .find(|&&node| !self.is_reparsed(node))
+                        .find(|&node| !self.is_reparsed(node))
                     {
                         last = Some(node);
                     }
@@ -380,7 +381,7 @@ impl<'a> Navigator<'a> {
         self.tree.children(view, &mut views);
         let first_child = views.into_iter().find_map(|child| match child {
             View::List(..) | View::ImplicitModifiers(_) | View::Comment(_) => {
-                self.list_nodes(child).first().copied()
+                self.list_nodes(child).iter().next()
             }
             View::JSDoc(..) => None,
             child => Some(child),
@@ -519,7 +520,7 @@ impl<'a> Navigator<'a> {
                             continue;
                         }
                         if node_after_left.is_none() {
-                            node_after_left = nodes.iter().copied().find(|&n| !self.is_reparsed(n));
+                            node_after_left = nodes.iter().find(|&n| !self.is_reparsed(n));
                         }
                         if next.is_some() {
                             continue;
@@ -529,48 +530,46 @@ impl<'a> Navigator<'a> {
                         {
                             left = list_end;
                             node_after_left = None;
-                            prev_subtree =
-                                nodes.iter().rev().copied().find(|&n| !self.is_reparsed(n));
+                            prev_subtree = nodes.iter().rev().find(|&n| !self.is_reparsed(n));
                         } else if list_end <= position {
                             left = list_end;
                             node_after_left = None;
                         } else if list_pos <= position {
                             let (mut index, mut matched) =
-                                binary_search_unique(&nodes, |middle, node| {
+                                binary_search_unique(nodes.len(), |middle| {
+                                    let node = nodes.get(middle);
                                     if self.is_reparsed(node) {
                                         return 0;
                                     }
                                     let cmp = test_node(node, &mut prev_subtree);
                                     if cmp < 0 {
                                         left = self.view_end(node);
-                                        node_after_left = nodes[middle + 1..]
-                                            .iter()
-                                            .copied()
+                                        node_after_left = (middle + 1..nodes.len())
+                                            .map(|index| nodes.get(index))
                                             .find(|&n| !self.is_reparsed(n));
                                     }
                                     cmp
                                 });
-                            if matched && self.is_reparsed(nodes[index]) {
+                            if matched && self.is_reparsed(nodes.get(index)) {
                                 // Filter and search again.
                                 let visible = nodes
                                     .iter()
-                                    .copied()
                                     .filter(|&n| !self.is_reparsed(n))
                                     .collect::<Vec<_>>();
-                                (index, matched) =
-                                    binary_search_unique(&visible, |middle, node| {
-                                        let cmp = test_node(node, &mut prev_subtree);
-                                        if cmp < 0 {
-                                            left = self.view_end(node);
-                                            node_after_left = visible.get(middle + 1).copied();
-                                        }
-                                        cmp
-                                    });
+                                (index, matched) = binary_search_unique(visible.len(), |middle| {
+                                    let node = visible[middle];
+                                    let cmp = test_node(node, &mut prev_subtree);
+                                    if cmp < 0 {
+                                        left = self.view_end(node);
+                                        node_after_left = visible.get(middle + 1).copied();
+                                    }
+                                    cmp
+                                });
                                 if matched {
                                     next = Some(visible[index]);
                                 }
                             } else if matched {
-                                next = Some(nodes[index]);
+                                next = Some(nodes.get(index));
                             }
                         }
                     }
@@ -705,13 +704,13 @@ impl<'a> Navigator<'a> {
                     if nodes.is_empty() {
                         continue;
                     }
-                    let (index, matched) = binary_search_unique(&nodes, |middle, _| {
+                    let (index, matched) = binary_search_unique(nodes.len(), |middle| {
                         // A synthetic JSDoc node ends before the host starts.
-                        if self.is_reparsed(nodes[middle]) {
+                        if self.is_reparsed(nodes.get(middle)) {
                             return -1;
                         }
-                        if position < self.view_end(nodes[middle]) {
-                            if middle == 0 || position >= self.view_end(nodes[middle - 1]) {
+                        if position < self.view_end(nodes.get(middle)) {
+                            if middle == 0 || position >= self.view_end(nodes.get(middle - 1)) {
                                 return 0;
                             }
                             return 1;
@@ -719,21 +718,14 @@ impl<'a> Navigator<'a> {
                         -1
                     });
                     if matched {
-                        found_child = Some(nodes[index]);
+                        found_child = Some(nodes.get(index));
                     }
-                    let valid_lookup = if matched {
-                        index as isize - 1
-                    } else {
-                        nodes.len() as isize - 1
-                    };
-                    for i in (0..=valid_lookup).rev() {
-                        let node = nodes[i as usize];
-                        if self.is_reparsed(node) {
-                            continue;
-                        }
-                        if prev_child.is_none() {
-                            prev_child = Some(node);
-                        }
+                    if prev_child.is_none() {
+                        let before = if matched { index } else { nodes.len() };
+                        prev_child = (0..before)
+                            .rev()
+                            .map(|index| nodes.get(index))
+                            .find(|&node| !self.is_reparsed(node));
                     }
                 }
             }
@@ -853,8 +845,8 @@ impl<'a> Navigator<'a> {
                             continue;
                         }
                         has_children = true;
-                        let (index, _) = binary_search_unique(&nodes, |_, node| {
-                            if self.view_end(node) > end_pos {
+                        let (index, _) = binary_search_unique(nodes.len(), |index| {
+                            if self.view_end(nodes.get(index)) > end_pos {
                                 1
                             } else {
                                 -1
@@ -862,16 +854,18 @@ impl<'a> Navigator<'a> {
                         });
                         let mut valid_index: isize = -1;
                         for i in (0..index).rev() {
-                            if !should_visit_node(nodes[i]) {
+                            let node = nodes.get(i);
+                            if !should_visit_node(node) {
                                 continue;
                             }
-                            if self.is_valid_preceding_node(nodes[i]) {
+                            if self.is_valid_preceding_node(node) {
                                 valid_index = i as isize;
-                                rightmost_valid_node = Some(nodes[i]);
+                                rightmost_valid_node = Some(node);
                                 break;
                             }
                         }
-                        for &node in &nodes[(valid_index + 1) as usize..index] {
+                        for i in (valid_index + 1) as usize..index {
+                            let node = nodes.get(i);
                             if !should_visit_node(node) {
                                 continue;
                             }
@@ -989,10 +983,8 @@ impl<'a> Navigator<'a> {
         matches!(view, View::Comment(_)) && self.list_nodes(view).len() == 1
     }
 
-    fn list_nodes(&self, list: View) -> Vec<View> {
-        let mut nodes = Vec::new();
-        self.tree.children(list, &mut nodes);
-        nodes
+    fn list_nodes(&self, list: View) -> ListNodes<'_> {
+        self.tree.list_nodes(list)
     }
 
     /// tsgo `Node.JSDoc`.
@@ -1145,16 +1137,13 @@ impl<'a> Navigator<'a> {
     }
 }
 
-/// tsgo `core.BinarySearchUniqueFunc`: the index `cmp` answers 0 at, or
-/// where the search stopped.
-fn binary_search_unique(nodes: &[View], mut cmp: impl FnMut(usize, View) -> i32) -> (usize, bool) {
-    if nodes.is_empty() {
-        return (0, false);
-    }
-    let (mut low, mut high) = (0isize, nodes.len() as isize - 1);
+/// tsgo `core.BinarySearchUniqueFunc` over a list of `len` nodes: the index
+/// `cmp` answers 0 at, or where the search stopped.
+fn binary_search_unique(len: usize, mut cmp: impl FnMut(usize) -> i32) -> (usize, bool) {
+    let (mut low, mut high) = (0isize, len as isize - 1);
     while low <= high {
         let middle = low + ((high - low) >> 1);
-        let value = cmp(middle as usize, nodes[middle as usize]);
+        let value = cmp(middle as usize);
         if value < 0 {
             low = middle + 1;
         } else if value > 0 {

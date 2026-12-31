@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use tsc_compiler::LiveProgram;
+use tsc_diagnostics::SharedText;
 use tsc_emitter::source_mapper::SourceMapperHost;
 use tsc_host::MemoryCompilerHost;
 use tsc_ls::lsconv::{Converters, LspLineMap};
@@ -72,8 +73,8 @@ impl SourceMapperHost for Files {
         true
     }
 
-    fn read_file(&self, file_name: &str) -> Option<String> {
-        self.0.get(file_name).cloned()
+    fn read_file(&self, file_name: &str) -> Option<SharedText> {
+        self.0.get(file_name).map(|text| text.as_str().into())
     }
 }
 
@@ -157,7 +158,7 @@ fn provide_hovers(
         ProgramLoadLimits::new(256, 2048, 64, 16 * 1024 * 1024, 128 * 1024 * 1024),
     )
     .expect("load the program");
-    let mut live = LiveProgram::new(prepared).expect("the live program");
+    let live = LiveProgram::new(prepared).expect("the live program");
     let texts: BTreeMap<String, String> = files
         .iter()
         .map(|(name, text)| ((*name).to_owned(), (*text).to_owned()))
@@ -176,7 +177,7 @@ fn provide_hovers(
     capabilities.experimental.hover_verbosity_level = true;
     capabilities._vs_supports_visual_studio_extensions = vs_capability;
     let mut service = LanguageService::new(
-        &mut live,
+        &live,
         &files,
         &converters,
         &preferences,

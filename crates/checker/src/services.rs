@@ -247,11 +247,12 @@ impl CheckerState<'_> {
         ending_preference: crate::ImportModuleSpecifierEndingPreference,
         syntax_implied_node_format: tsc_emitter::EmitResolutionMode,
     ) -> Vec<crate::ModuleSpecifierEnding> {
+        use crate::node_builder::chains::ModuleSpecifierHostWithFallback;
         use crate::node_builder::specifier::{
             get_module_specifier_preferences, SpecifierCompilerOptions,
         };
         let shared_host = self.module_specifier_host();
-        let host: &crate::node_builder::chains::BasicModuleSpecifierHost = &shared_host;
+        let host = &ModuleSpecifierHostWithFallback::of_checker(self, importing_file, &shared_host);
         let options = SpecifierCompilerOptions::new(self.options);
         let preferences = get_module_specifier_preferences(
             self,

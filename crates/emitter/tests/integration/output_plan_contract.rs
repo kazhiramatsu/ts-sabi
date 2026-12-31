@@ -5,8 +5,8 @@ use tsc_emitter::{
     DeclarationPathResolver, EmitContractViolation, EmitDiagnosticGate, EmitFailure, EmitHost,
     EmitIoError, EmitIoOperation, EmitMode, EmitOutputPaths, EmitOutputPlan, EmitOutputUnit,
     EmitResolver, EmitResolverError, EmitResolverMethod, EmitResolverNode, EmitRoot, EmitSelection,
-    EmitSource, EmitWriteDisposition, JavascriptOmission, MemoryOutputSink, OutputSink,
-    PlanDeclarationPaths, UnavailableEmitResolver, UnsupportedEmitFeature,
+    EmitSource, EmitWriteDisposition, HostDeclarationPaths, JavascriptOmission, MemoryOutputSink,
+    OutputSink, UnavailableEmitResolver, UnsupportedEmitFeature,
 };
 use tsc_program::SourceFileId;
 use tsc_syntax::{parse_source_file, SourceFile};
@@ -472,7 +472,7 @@ fn h2_3a_javascript_families_keep_their_runtime_extensions_when_relocated() {
 }
 
 #[test]
-fn plan_declaration_paths_forces_source_reference_targets_independently_of_emit() {
+fn declaration_paths_force_source_reference_targets_independently_of_emit() {
     let host = TestEmitHost::new(
         CompilerOptions {
             declaration: Some(true),
@@ -487,8 +487,7 @@ fn plan_declaration_paths_forces_source_reference_targets_independently_of_emit(
             ("/project/src/not-emitted.ts", false),
         ],
     );
-    let preflight = preflight_emit(&host, EmitSelection::WholeProgram).unwrap();
-    let paths = PlanDeclarationPaths::new(&host, &preflight);
+    let paths = HostDeclarationPaths::new(&host);
 
     assert_eq!(
         (paths.declaration_file_path(source(0)))

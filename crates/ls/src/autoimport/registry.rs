@@ -7,20 +7,21 @@
 //! that file can import.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 
 use tsc_checker::program::ProgramFileId;
 use tsc_checker::state::{CheckResult, CheckerState};
 use tsc_host::CompilerHost;
-use tsc_program::{ModuleResolver, PreparedProgram, ResolvedEntrypoint};
+use tsc_program::{ModuleResolver, PreparedProgram, ResolvedEntrypoint, WorkerBudget};
 use tsc_types::JsStr;
 
-use super::alias_resolver::extract_from_resolved_files;
+use super::alias_resolver::{extract_from_resolved_files, AliasFiles};
 use super::index::Index;
 use super::node_modules::{
     discover_bucket_packages, extract_package, get_package_names_in_node_modules,
     install_extractions, resolve_from, DiscoveredPackage, ExtractionInputs, FailedSource,
-    PackageExtraction,
+    KeptPackage, PackageExtraction, PackageJob,
 };
 use super::package_json::{add_package_json_dependencies, PackageJsonInfo};
 use crate::lsutil::UserPreferences;
@@ -270,6 +271,14 @@ pub struct Registry {
     /// by path.
     entrypoints: BTreeMap<String, Vec<Arc<ResolvedEntrypoint>>>,
     specifier_cache: BTreeMap<String, Arc<SpecifierCache>>,
+    /// The packages extracted again last, because a file of theirs had
+    /// changed, by real directory. That file is being edited: the package's
+    /// next extraction parses, binds and resolves the modules of the files
+    /// that changed since, and takes the others from here.
+    edited_packages: BTreeMap<String, Arc<KeptPackage>>,
+    /// Whether what the file system answered the extractions of
+    /// `edited_packages` stands ([`RegistryChange::same_files`]).
+    edited_packages_stand: bool,
 }
 
 /// tsgo `RegistryChange`: what a snapshot's update changed, by path.
@@ -283,6 +292,10 @@ pub struct RegistryChange {
     pub changed: BTreeSet<String>,
     pub created: BTreeSet<String>,
     pub deleted: BTreeSet<String>,
+    /// Whether every file and directory is where it was and every package.json
+    /// has its text, as far as the session hears of changes: module names
+    /// resolve as before.
+    pub same_files: bool,
     /// The projects whose program was rebuilt: whether with other files.
     pub rebuilt_programs: BTreeMap<String, bool>,
     pub user_preferences: Option<UserPreferences>,
@@ -437,6 +450,7 @@ impl Registry {
             }
             builder.user_preferences = preferences.clone();
         }
+        builder.edited_packages_stand &= change.same_files;
         builder.update_bucket_and_directory_existence(change, host);
         builder.mark_buckets_dirty(change);
         if change.requested_file.is_some() {
@@ -786,20 +800,20 @@ impl Registry {
             project_reference_outputs: &project_reference_outputs,
             file_exclude_patterns: file_exclude_patterns.as_ref(),
         };
-        // tsgo extracts each unique package on its work group.
-        let workers = tsc_program::WorkerBudget::automatic();
-        let extract_all = |jobs: Vec<(String, &PackageJsonInfo, &str, bool)>| {
+        // tsgo extracts each unique package on its work group, and parses and
+        // binds a package's entrypoints on another: the packages share the
+        // workers here, and one alone has them all.
+        let workers = WorkerBudget::automatic();
+        let extract_all = |jobs: Vec<PackageJob<'_>>| {
+            let share = workers.max_workers() / jobs.len().max(1);
+            let package_workers =
+                NonZeroUsize::new(share).map_or(WorkerBudget::serial(), WorkerBudget::new);
             workers.map_ordered(
                 jobs,
                 |_| 1,
-                |(realpath, package_json, package_name, enable_directory_search)| {
-                    let result = extract_package(
-                        &inputs,
-                        package_json,
-                        package_name,
-                        enable_directory_search,
-                    );
-                    (realpath, result)
+                |job| {
+                    let result = extract_package(&inputs, &job, package_workers);
+                    (job.realpath, result)
                 },
             )
         };
@@ -823,12 +837,18 @@ impl Registry {
                                 target.insert(package.package_name.clone());
                             }
                         }
-                        jobs.push((
-                            realpath.clone(),
-                            &*package.package_json,
-                            package.package_name.as_str(),
+                        jobs.push(PackageJob {
+                            realpath: realpath.clone(),
+                            package_json: &package.package_json,
+                            package_name: &package.package_name,
                             enable_directory_search,
-                        ));
+                            is_edited: task.dirty_packages.is_some(),
+                            last: self
+                                .edited_packages
+                                .get(realpath)
+                                .filter(|_| self.edited_packages_stand)
+                                .cloned(),
+                        });
                     }
                     if package.types_realpath.is_some() {
                         types_fallback_candidates.push(package);
@@ -841,12 +861,14 @@ impl Registry {
                         if let Some(target) = &mut target_recursive_packages {
                             target.insert(package.package_name.clone());
                         }
-                        jobs.push((
-                            types_realpath.clone(),
-                            &**types_package_json,
-                            package.package_name.as_str(),
-                            true,
-                        ));
+                        jobs.push(PackageJob {
+                            realpath: types_realpath.clone(),
+                            package_json: types_package_json,
+                            package_name: &package.package_name,
+                            enable_directory_search: true,
+                            is_edited: false,
+                            last: None,
+                        });
                     }
                 }
             }
@@ -874,12 +896,14 @@ impl Registry {
             if let Some(target) = &mut target_recursive_packages {
                 target.insert(package.package_name.clone());
             }
-            jobs.push((
-                types_realpath.clone(),
-                &**types_package_json,
-                package.package_name.as_str(),
-                true,
-            ));
+            jobs.push(PackageJob {
+                realpath: types_realpath.clone(),
+                package_json: types_package_json,
+                package_name: &package.package_name,
+                enable_directory_search: true,
+                is_edited: false,
+                last: None,
+            });
         }
         for (realpath, result) in extract_all(jobs) {
             if let Some(result) = result {
@@ -887,6 +911,15 @@ impl Registry {
             }
         }
         self.unique_package_count = seen.len();
+        if !tasks.is_empty() {
+            self.edited_packages = extraction_cache
+                .iter()
+                .filter_map(|(realpath, extraction)| {
+                    Some((realpath.clone(), Arc::clone(extraction.kept.as_ref()?)))
+                })
+                .collect();
+            self.edited_packages_stand = true;
+        }
 
         // --- Phase 3: Bucket building ---
         let mut results = Vec::new();
@@ -1018,12 +1051,10 @@ impl Registry {
                 .collect();
             let realpath = |file_name: &str| super::node_modules::realpath(fs, file_name);
             let Some((_, exports)) = extract_from_resolved_files(
-                fs,
-                host.documents(),
+                AliasFiles::new(fs, host.documents(), workers, &path_of, None),
                 &mut resolver,
                 &root_files,
                 &source_file_names,
-                &path_of,
                 /* record_failures */ false,
                 |alias, resolver| {
                     let mut exports = Vec::new();

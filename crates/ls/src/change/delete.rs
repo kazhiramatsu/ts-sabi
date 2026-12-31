@@ -182,7 +182,7 @@ fn delete_declaration<'a>(
             }
         }
         SyntaxKind::ImportDeclaration | SyntaxKind::ImportEqualsDeclaration => {
-            let imports = crate::references::collect_external_module_references(file).imports;
+            let imports = &crate::references::collect_external_module_references(file).imports;
             let first_import_statement = statements(file).iter().copied().find(|&statement| {
                 matches!(
                     file.arena.node(statement).kind,

@@ -14,6 +14,7 @@ path = "src/lib.rs"
 
 [dependencies]
 memchr = "2"
+rustc-hash.workspace = true
 
 # The store (and its text heap) is 64-bit and native only; on WASM a text is
 # a plain `Arc<str>` (src/shared_text_wasm.rs).

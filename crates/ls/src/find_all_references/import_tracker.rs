@@ -126,7 +126,7 @@ impl ImportTracker {
 /// with its module specifier.
 pub(super) fn for_each_import(request: &Request<'_, '_>, file: usize) -> Vec<(NodeId, NodeId)> {
     let source = request.state.binder.source(file);
-    let imports = collect_external_module_references(source).imports;
+    let imports = &collect_external_module_references(source).imports;
     // The implicit imports follow (`implicit_imports`); they import nothing
     // a search reads.
     if source.external_module_indicator.is_some()
@@ -134,8 +134,8 @@ pub(super) fn for_each_import(request: &Request<'_, '_>, file: usize) -> Vec<(No
         || !implicit_imports(request, file).is_empty()
     {
         return imports
-            .into_iter()
-            .filter_map(|literal| {
+            .iter()
+            .filter_map(|&literal| {
                 try_get_import_from_module_specifier(request, literal)
                     .map(|import| (import, literal))
             })

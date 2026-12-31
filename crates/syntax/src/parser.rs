@@ -11153,7 +11153,10 @@ fn parse_source_file_from_snapshot_worker(
         jsx_runtime_pragma: finished.jsx_runtime_pragma,
         comment_directives: finished.comment_directives,
         jsdoc_hosted: crate::JsDocHostedCell::default(),
-        name_table: crate::NameTableCell::default(),
+        name_table: crate::DerivedCell::default(),
+        declaration_map: crate::DerivedCell::default(),
+        module_references: crate::DerivedCell::default(),
+        module_names: crate::DerivedCell::default(),
     };
     (source, incremental_stats)
 }
@@ -11340,7 +11343,10 @@ fn parse_json_text_with_options(
         jsx_runtime_pragma: finished.jsx_runtime_pragma,
         comment_directives: finished.comment_directives,
         jsdoc_hosted: crate::JsDocHostedCell::default(),
-        name_table: crate::NameTableCell::default(),
+        name_table: crate::DerivedCell::default(),
+        declaration_map: crate::DerivedCell::default(),
+        module_references: crate::DerivedCell::default(),
+        module_names: crate::DerivedCell::default(),
     }
 }
 

@@ -132,7 +132,7 @@ impl JsString {
     }
 
     pub fn len_units(&self) -> usize {
-        self.code_units().count()
+        self.as_js().len_units()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -335,6 +335,13 @@ impl<'a> JsStr<'a> {
     /// are clamped and swapped as in JavaScript. An owned result is necessary:
     /// either bound can split a surrogate pair in canonical WTF-8.
     pub fn substring(self, start: usize, end: usize) -> JsString {
+        if self.bytes.is_ascii() {
+            // One byte is one code unit.
+            let start = start.min(self.bytes.len());
+            let end = end.min(self.bytes.len());
+            let bytes = &self.bytes[start.min(end)..start.max(end)];
+            return JsStr { bytes }.to_owned();
+        }
         let length = self.len_units();
         let start = start.min(length);
         let end = end.min(length);
@@ -407,8 +414,13 @@ impl<'a> JsStr<'a> {
         self.code_units().collect()
     }
 
+    /// The length in UTF-16 code units. Canonical WTF-8 holds a surrogate
+    /// pair in one four-byte sequence and every other unit in a shorter one.
     pub fn len_units(self) -> usize {
-        self.code_units().count()
+        self.bytes
+            .iter()
+            .map(|&byte| usize::from(byte & 0xc0 != 0x80) + usize::from(byte >= 0xf0))
+            .sum()
     }
 
     pub fn to_owned(self) -> JsString {

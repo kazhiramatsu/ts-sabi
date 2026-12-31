@@ -5135,12 +5135,12 @@ impl<'a> CheckerState<'a> {
     /// Every host input path (normalized), in no order: the keys of the
     /// host's input snapshots.
     pub(crate) fn host_file_paths(&self) -> impl Iterator<Item = &JsString> + '_ {
-        self.host_input_snapshots.keys()
+        self.host_input_snapshots.paths()
     }
 
     /// Whether `path` (normalized) is a host input.
     pub(crate) fn is_host_file_path(&self, path: &JsString) -> bool {
-        self.host_input_snapshots.contains_key(path)
+        self.host_input_snapshots.contains(path.as_js())
     }
 
     fn nearest_visible_package_root<'augmentation, 'p>(
@@ -6367,7 +6367,7 @@ impl<'a> CheckerState<'a> {
         candidate: impl Into<JsStr<'path_text>>,
     ) -> Option<HostModuleTarget> {
         let candidate = candidate.into();
-        let exists = |path: JsStr<'_>| self.host_input_snapshots.contains_key(path.as_bytes());
+        let exists = |path: JsStr<'_>| self.host_input_snapshots.contains(path);
         let typed = |path: JsString| HostModuleTarget::Typed(path);
         let untyped = |path: JsString| HostModuleTarget::Untyped(path);
         if Self::is_typed_host_path(candidate) && exists(candidate) {
@@ -7512,7 +7512,7 @@ impl<'a> CheckerState<'a> {
     }
 
     /// The memo row for one Program file, growing the table on first use.
-    fn implied_node_format_memo_slot(
+    pub(crate) fn implied_node_format_memo_slot(
         &self,
         file_index: usize,
     ) -> std::cell::RefMut<'_, crate::state::ImpliedNodeFormatMemo> {

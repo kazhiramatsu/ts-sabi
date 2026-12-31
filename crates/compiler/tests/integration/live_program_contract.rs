@@ -12,8 +12,8 @@ use tsc_compiler::{DocumentRegistry, LiveProgram, NativeHarnessCollection, Progr
 use tsc_diagnostics::{sort_and_dedupe_diagnostics, Diagnostic};
 use tsc_host::MemoryCompilerHost;
 use tsc_program::{
-    load_program, CompilerOptions, LibraryCatalog, PreparedProgram, ProgramLoadLimits,
-    ProgramOptions,
+    load_program, CanonicalPath, CompilerOptions, LibraryCatalog, PreparedProgram,
+    ProgramLoadLimits, ProgramOptions,
 };
 
 const MINIMAL_GLOBALS: &str = r#"
@@ -110,10 +110,10 @@ struct LiveDiagnostics {
 }
 
 fn live_diagnostics(prepared: PreparedProgram) -> LiveDiagnostics {
-    diagnostics_of(&mut LiveProgram::new(prepared).expect("create the live program"))
+    diagnostics_of(&LiveProgram::new(prepared).expect("create the live program"))
 }
 
-fn diagnostics_of(live: &mut LiveProgram) -> LiveDiagnostics {
+fn diagnostics_of(live: &LiveProgram) -> LiveDiagnostics {
     let mut syntactic = Vec::new();
     let mut semantic = Vec::new();
     for file in 0..live.file_count() {
@@ -290,7 +290,7 @@ fn live_queries_equal_the_batch_walk() {
     assert_eq!(batch_lines.len(), 2);
 
     // Unchecked: the queries resolve what they need.
-    let mut live = LiveProgram::new(prepared.clone()).expect("create the live program");
+    let live = LiveProgram::new(prepared.clone()).expect("create the live program");
     let mut live_lines = Vec::new();
     for file in 0..live.file_count() {
         if !live
@@ -312,7 +312,7 @@ fn live_queries_equal_the_batch_walk() {
     assert_eq!(live_lines, batch_lines, "queries before any check");
 
     // Checked first, as the batch walk is.
-    let mut live = LiveProgram::new(prepared).expect("create the live program");
+    let live = LiveProgram::new(prepared).expect("create the live program");
     for file in 0..live.file_count() {
         live.semantic_diagnostics(file).expect("check the file");
     }
@@ -405,7 +405,7 @@ fn a_printed_type_names_a_module_through_the_programs_symlinks() {
         )
         .expect("run the batch session");
 
-    let mut live = LiveProgram::new(prepared).expect("create the live program");
+    let live = LiveProgram::new(prepared).expect("create the live program");
     let file = live.file_index(unit).expect("the unit is in the Program");
     let live_lines = live
         .with_checker(|state| type_writer::write_types(state, file))
@@ -505,7 +505,7 @@ fn a_printed_type_considers_only_the_first_import_of_the_module() {
 /// The `.types` lines of `unit` over a live Program no file of which has
 /// been checked.
 fn printed_types(prepared: PreparedProgram, unit: &str) -> Vec<String> {
-    let mut live = LiveProgram::new(prepared).expect("create the live program");
+    let live = LiveProgram::new(prepared).expect("create the live program");
     let file = live.file_index(unit).expect("the unit is in the Program");
     live.with_checker(|state| type_writer::write_types(state, file))
         .expect("the Program has files")
@@ -536,7 +536,7 @@ fn merged_index_signatures_are_checked_on_the_first_source_query() {
         .expect("run the batch session");
     assert_eq!(codes(batch.native_harness_diagnostics()), [2374, 2374]);
 
-    let mut live = LiveProgram::new(prepared).expect("create the live program");
+    let live = LiveProgram::new(prepared).expect("create the live program");
     let script = live.file_index("/work/a.ts").expect("the script");
     let library = live
         .file_index("/typescript/lib/lib.es5.d.ts")
@@ -557,7 +557,7 @@ fn a_query_runs_on_its_own_checker() {
     // and diagnostics of its diagnostics checker. Check the API state stays
     // untouched by a semantic getter even when both checkers report the same
     // merged-interface index diagnostic (project/checkerpool.go:34,123).
-    let mut live = LiveProgram::new(prepared(
+    let live = LiveProgram::new(prepared(
         &[(
             "/work/a.ts",
             "interface Array<T> {\n    [x: number]: T;\n}\n",
@@ -605,7 +605,7 @@ fn a_query_runs_on_its_own_checker() {
 /// query.
 #[test]
 fn a_query_that_panicked_leaves_the_checker_to_the_next_query() {
-    let mut live = LiveProgram::new(prepared(
+    let live = LiveProgram::new(prepared(
         &[("/work/a.ts", "const a: number = 1;\n")],
         CompilerOptions::default(),
     ))
@@ -639,7 +639,7 @@ fn a_program_without_files_has_no_checker() {
             capture_suggestions: false,
         })
         .expect("run the batch session");
-    let mut live = LiveProgram::new(prepared).expect("create the live program");
+    let live = LiveProgram::new(prepared).expect("create the live program");
     assert_eq!(live.file_count(), 0);
     assert!(live.with_checker(|_| ()).is_none());
     let mut union = live.config_file_parsing_diagnostics().to_vec();
@@ -648,15 +648,44 @@ fn a_program_without_files_has_no_checker() {
     assert_eq!(sorted(union), batch.native_harness_diagnostics());
 }
 
+/// tsgo's pool hands each request a checker of its own: a language service
+/// request waits neither for the diagnostics nor for the API's queries, and
+/// one that only reads the files waits for no checker.
 #[test]
-fn a_live_program_moves_between_threads() {
-    fn assert_send<T: Send>() {}
-    assert_send::<LiveProgram>();
+fn a_request_waits_only_for_its_own_checker() {
+    let live = LiveProgram::new(prepared(
+        &[("/work/a.ts", "const n: number = 's';\nexport {};\n")],
+        CompilerOptions::default(),
+    ))
+    .expect("create the live program");
+    let file = live.file_index("/work/a.ts").expect("the file");
+    let codes = live
+        .with_query_checker(|_| {
+            live.with_checker(|_| {
+                let name = live
+                    .with_files(|files| files.source(file).file_name.to_string_lossy().into_owned())
+                    .expect("the files");
+                assert_eq!(name, "/work/a.ts");
+                live.semantic_diagnostics(file).expect("check the file")
+            })
+            .expect("the API checker")
+        })
+        .expect("the query checker")
+        .iter()
+        .map(Diagnostic::code)
+        .collect::<Vec<_>>();
+    assert_eq!(codes, [2322]);
+}
+
+#[test]
+fn a_live_program_is_shared_between_threads() {
+    fn assert_shared<T: Send + Sync>() {}
+    assert_shared::<LiveProgram>();
     let prepared = prepared(
         &[("/work/a.ts", "const n: number = 's';\nexport {};\n")],
         CompilerOptions::default(),
     );
-    let mut live = LiveProgram::new(prepared).expect("create the live program");
+    let live = LiveProgram::new(prepared).expect("create the live program");
     let file = live
         .file_index("/work/a.ts")
         .expect("the file is in the Program");
@@ -710,7 +739,7 @@ fn a_program_built_again_shares_the_documents_of_unchanged_files() {
         ("/work/a.ts", a),
         ("/work/b.ts", "export const b = 'b';\nlet n: number = b;\n"),
     ];
-    let mut second =
+    let second =
         LiveProgram::with_documents(prepared(&changed, CompilerOptions::default()), &documents)
             .expect("create the second program");
     assert_eq!(
@@ -722,7 +751,7 @@ fn a_program_built_again_shares_the_documents_of_unchanged_files() {
         ]
     );
 
-    let shared = diagnostics_of(&mut second);
+    let shared = diagnostics_of(&second);
     let alone = live_diagnostics(prepared(&changed, CompilerOptions::default()));
     assert_eq!(shared.syntactic, alone.syntactic);
     assert_eq!(shared.semantic, alone.semantic);
@@ -789,4 +818,93 @@ fn programs_without_libraries_share_documents_too() {
         shared_with(&second, &first),
         [("/work/a.ts".to_owned(), true)]
     );
+}
+
+/// tsgo `ReuseProgram`: after every edit the reused Program, which reads the
+/// edited file alone, answers what a Program loaded from the new texts
+/// answers — for the edited file and for those that depend on it.
+#[test]
+fn a_reused_program_answers_as_one_loaded_anew() {
+    let mut files = vec![
+        (
+            "/work/a.ts",
+            "import { b } from './b';\nimport data from './data.json';\nexport const a: string = b;\nconst n: number = g;\ndata.value;\n",
+        ),
+        ("/work/b.ts", "export const b = 1;\n"),
+        ("/work/c.js", "var x: number = 1;\n"),
+        ("/work/g.ts", "declare const g: number;\n"),
+        (
+            "/work/r.ts",
+            "/// <reference path=\"./g.ts\" />\nexport const r: string = g;\n",
+        ),
+        ("/work/data.json", "{ \"value\": 1 }\n"),
+    ];
+    let options = || CompilerOptions {
+        allow_js: true,
+        resolve_json_module: Some(true),
+        ..CompilerOptions::default()
+    };
+    let edits = [
+        // The error goes.
+        (
+            "/work/a.ts",
+            "import { b } from './b';\nimport data from './data.json';\n\nexport const a: number = b;\nconst n: number = g;\ndata.value;\n",
+        ),
+        // An error comes in the file that imports the edited one.
+        ("/work/b.ts", "export const b = 'text';\n"),
+        // Errors come in every file that reads the global.
+        ("/work/g.ts", "/* moved */ declare const g: string[];\n"),
+        // The syntactic rows of a JavaScript file.
+        ("/work/c.js", "\nvar x;\nvar y: string = 1;\n"),
+        // A file with a path reference.
+        (
+            "/work/r.ts",
+            "/// <reference path=\"./g.ts\" />\n\nexport const r: number = g;\n",
+        ),
+        ("/work/data.json", "{ \"other\": 1 }\n"),
+        // A parse error, and its repair.
+        (
+            "/work/a.ts",
+            "import { b } from './b';\nimport data from './data.json';\nexport const a: = b;\n",
+        ),
+        (
+            "/work/a.ts",
+            "import { b } from './b';\nimport data from './data.json';\nexport const a: string = b;\n",
+        ),
+    ];
+    let host = MemoryCompilerHost::builder("/work").build().unwrap();
+    let documents = DocumentRegistry::new();
+    let mut live =
+        LiveProgram::with_documents(prepared(&files, options()), &documents).expect("a program");
+    for (step, (name, text)) in edits.into_iter().enumerate() {
+        // The checkers of the Program before exist when it is reused.
+        diagnostics_of(&live);
+        let path = CanonicalPath::from_trusted_normalized(name).unwrap();
+        live = live
+            .reuse(&path, text.to_owned(), &host, &documents)
+            .unwrap_or_else(|| panic!("edit {step} keeps the file's requests"))
+            .expect("the program with the edited file");
+        files.iter_mut().find(|file| file.0 == name).unwrap().1 = text;
+        let fresh = LiveProgram::new(prepared(&files, options())).expect("a program");
+
+        assert_eq!(live.file_count(), fresh.file_count());
+        for index in 0..live.file_count() {
+            let name = live.file_name(index).expect("a file");
+            assert_eq!(Some(name), fresh.file_name(index), "edit {step}");
+            assert_eq!(live.file_index(name), Some(index), "edit {step}");
+            assert_eq!(
+                live.document(index).unwrap().source().text(),
+                fresh.document(index).unwrap().source().text(),
+                "edit {step}"
+            );
+        }
+        assert_eq!(live.file_index("/work/none.ts"), None);
+        let (reused, fresh) = (diagnostics_of(&live), diagnostics_of(&fresh));
+        assert!(!fresh.semantic.is_empty(), "edit {step}");
+        assert_eq!(reused.semantic, fresh.semantic, "edit {step}");
+        assert_eq!(reused.syntactic, fresh.syntactic, "edit {step}");
+        assert_eq!(reused.global, fresh.global, "edit {step}");
+        assert_eq!(reused.program, fresh.program, "edit {step}");
+        assert_eq!(reused.config, fresh.config, "edit {step}");
+    }
 }

@@ -16,11 +16,11 @@ use tsc_lsproto::{
     SymbolKind, WorkspaceSymbolResponse,
 };
 use tsc_program::uri::file_name_to_document_uri;
-use tsc_syntax::{NodeData, NodeId, SourceFile, SyntaxKind};
+use tsc_syntax::{DeclarationMap, NodeData, NodeId, SourceFile, SyntaxKind};
 use tsc_types::ModifierFlags;
 
 use crate::language_service::{LanguageService, LsError};
-use crate::request::Request;
+use crate::request::{Files, Request};
 use crate::utilities::{path_key, script_of, token_start};
 
 /// tsgo's `maxLength` of a document symbol's name.
@@ -44,14 +44,15 @@ impl LanguageService<'_> {
     ) -> Result<DocumentSymbolResponse, LsError> {
         let file = self.file(uri);
         let symbols = self
-            .with_program_request(false, |request| {
-                let mut symbols = Vec::new();
-                for projection in request.source_projections(file) {
-                    let root = request.state.binder.source(projection).root;
-                    symbols.extend(request.document_symbols_for_children(root));
-                }
-                Ok(symbols)
-            })?
+            .with_files(|files| {
+                files
+                    .source_projections(file)
+                    .into_iter()
+                    .flat_map(|projection| {
+                        files.document_symbols_for_children(files.binder.source(projection).root)
+                    })
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
         let mut seen = std::collections::HashSet::new();
         let symbols: Vec<DocumentSymbol> = symbols
@@ -116,15 +117,15 @@ fn flatten_document_symbols(
     }
 }
 
-impl Request<'_, '_> {
+impl Files<'_, '_> {
     /// A node's children as tsgo's navigation bar walks them (`children`).
     fn navigation_children(&self, node: NodeId) -> Vec<NodeId> {
-        children(self.state.binder.source_of_node(node), node)
+        children(self.binder.source_of_node(node), node)
     }
 
     /// tsgo `getDocumentSymbolsForChildren`: the symbols of a node's
     /// children, expandos merged into their targets.
-    fn document_symbols_for_children(&mut self, node: NodeId) -> Vec<DocumentSymbol> {
+    fn document_symbols_for_children(&self, node: NodeId) -> Vec<DocumentSymbol> {
         let mut state = DocumentSymbols::default();
         for child in self.navigation_children(node) {
             self.visit_document_symbol(&mut state, child);
@@ -135,7 +136,7 @@ impl Request<'_, '_> {
     /// tsgo's `getSymbolsForChildren`: the symbols of a node's children,
     /// with expando targets of their own.
     fn document_symbols_of_children(
-        &mut self,
+        &self,
         state: &mut DocumentSymbols,
         node: Option<NodeId>,
     ) -> Vec<DocumentSymbol> {
@@ -153,7 +154,7 @@ impl Request<'_, '_> {
 
     /// tsgo's `getSymbolsForNode`: the symbols of a node itself.
     fn document_symbols_of_node(
-        &mut self,
+        &self,
         state: &mut DocumentSymbols,
         node: Option<NodeId>,
     ) -> Vec<DocumentSymbol> {
@@ -182,16 +183,12 @@ impl Request<'_, '_> {
     /// statement list — where tsgo's parser keeps the declarations its
     /// reparser makes of JSDoc tags (parseListIndex).
     fn is_statement_list_element(&self, node: NodeId) -> bool {
-        self.state
-            .binder
-            .node_record(node)
-            .parent
-            .is_some_and(|parent| {
-                matches!(
-                    self.node_kind(parent),
-                    SyntaxKind::SourceFile | SyntaxKind::Block | SyntaxKind::ModuleBlock
-                )
-            })
+        self.binder.node_record(node).parent.is_some_and(|parent| {
+            matches!(
+                self.node_kind(parent),
+                SyntaxKind::SourceFile | SyntaxKind::Block | SyntaxKind::ModuleBlock
+            )
+        })
     }
 
     /// The JSDoc hosts in a statement's subtree outside nested blocks, in
@@ -199,7 +196,7 @@ impl Request<'_, '_> {
     /// the order tsgo's parser propagates their reparsed declarations out
     /// to the statement's list.
     fn hoisted_jsdoc_hosts(&self, node: NodeId, hosts: &mut Vec<NodeId>) {
-        let source = self.state.binder.source_of_node(node);
+        let source = self.binder.source_of_node(node);
         let mut children = Vec::new();
         tsc_syntax::for_each_child(&source.arena, source.arena.node(node), |child| {
             children.push(child);
@@ -212,7 +209,7 @@ impl Request<'_, '_> {
             ) {
                 self.hoisted_jsdoc_hosts(child, hosts);
             }
-            if self.state.binder.node_record(child).js_doc().is_some() {
+            if self.binder.node_record(child).js_doc().is_some() {
                 hosts.push(child);
             }
         }
@@ -220,15 +217,15 @@ impl Request<'_, '_> {
 
     /// The symbols of what tsgo's reparser makes of a comment's typedef,
     /// callback and import tags, in tag order.
-    fn visit_reparsed_jsdoc_children(&mut self, state: &mut DocumentSymbols, comment: NodeId) {
-        let Some(data) = self.state.binder.node_record(comment).as_js_doc() else {
+    fn visit_reparsed_jsdoc_children(&self, state: &mut DocumentSymbols, comment: NodeId) {
+        let Some(data) = self.binder.node_record(comment).as_js_doc() else {
             return;
         };
         for tag in self.node_list(data.tags) {
-            let reparsed = match self.state.binder.node_record(tag).data() {
+            let reparsed = match self.binder.node_record(tag).data() {
                 NodeData::JSDocTypedefTag(typedef) => {
                     typedef.type_expression.and_then(|expression| {
-                        match self.state.binder.node_record(expression).data() {
+                        match self.binder.node_record(expression).data() {
                             NodeData::JSDocTypeExpression(expression) => expression.r#type,
                             _ => None,
                         }
@@ -248,9 +245,9 @@ impl Request<'_, '_> {
     /// declaration (with its body's or initializer's as its children), of a
     /// JSDoc typedef or callback, or of an expando assignment to a function
     /// or class; top-level imports have none.
-    fn visit_document_symbol(&mut self, state: &mut DocumentSymbols, node: NodeId) {
-        let source = self.state.binder.source_of_node(node);
-        let record = self.state.binder.node_record(node);
+    fn visit_document_symbol(&self, state: &mut DocumentSymbols, node: NodeId) {
+        let source = self.binder.source_of_node(node);
+        let record = self.binder.node_record(node);
         // tsgo's reparser makes statements of a comment's typedef, callback
         // and import tags (reparseUnhosted), and its parser propagates them
         // out of any list but a source file's or a block's statements
@@ -275,10 +272,10 @@ impl Request<'_, '_> {
             hosts.push(node);
             let mut seen = std::collections::HashSet::new();
             for host in hosts {
-                let Some(js_doc) = self.state.binder.node_record(host).js_doc() else {
+                let Some(js_doc) = self.binder.node_record(host).js_doc() else {
                     continue;
                 };
-                for comment in self.state.binder.node_array(js_doc).nodes.to_vec() {
+                for comment in self.binder.node_array(js_doc).nodes.to_vec() {
                     if seen.insert(comment) {
                         self.visit_reparsed_jsdoc_children(state, comment);
                     }
@@ -286,9 +283,9 @@ impl Request<'_, '_> {
             }
         }
         if let Some(js_doc) = record.js_doc() {
-            let comments = self.state.binder.node_array(js_doc).nodes.to_vec();
+            let comments = self.binder.node_array(js_doc).nodes.to_vec();
             for &comment in &comments {
-                let Some(data) = self.state.binder.node_record(comment).as_js_doc() else {
+                let Some(data) = self.binder.node_record(comment).as_js_doc() else {
                     continue;
                 };
                 for tag in self.node_list(data.tags) {
@@ -410,7 +407,7 @@ impl Request<'_, '_> {
                 // Named bindings, `import * as NS from "mod"` or
                 // `import { a, b as B } from "mod"`.
                 if let Some(bindings) = data.named_bindings {
-                    match self.state.binder.node_record(bindings).data() {
+                    match self.binder.node_record(bindings).data() {
                         NodeData::NamespaceImport(_) => {
                             self.add_document_symbol(state, bindings, None, Vec::new());
                         }
@@ -468,16 +465,16 @@ impl Request<'_, '_> {
     /// or `Object.defineProperty(A, "b", …)` of a function or class `A` the
     /// scope declared is a symbol named `A` holding `b`'s (merged into `A`
     /// later); another target's assignment is just visited.
-    fn visit_expando_assignment(&mut self, state: &mut DocumentSymbols, node: NodeId) {
-        let source = self.state.binder.source_of_node(node);
+    fn visit_expando_assignment(&self, state: &mut DocumentSymbols, node: NodeId) {
+        let source = self.binder.source_of_node(node);
         let (target, mut target_function, definition, property_name) =
-            match self.state.binder.node_record(node).data() {
+            match self.binder.node_record(node).data() {
                 NodeData::BinaryExpression(data) => {
                     let Some(target) = data.left else {
                         return;
                     };
                     let (target_function, property_name) =
-                        match self.state.binder.node_record(target).data() {
+                        match self.binder.node_record(target).data() {
                             NodeData::PropertyAccessExpression(access) => {
                                 (access.expression, access.name)
                             }
@@ -542,9 +539,9 @@ impl Request<'_, '_> {
         name: Option<NodeId>,
         children: Vec<DocumentSymbol>,
     ) -> Option<DocumentSymbol> {
-        let source = self.state.binder.source_of_node(node);
+        let source = self.binder.source_of_node(node);
         let text_of = source.text();
-        let record = self.state.binder.node_record(node);
+        let record = self.binder.node_record(node);
         let node_start = tsc_syntax::skip_trivia(text_of, record.pos as usize);
         let name = name.or_else(|| node_util::get_name_of_declaration(source, node));
         let (mut text, name_start, name_end);
@@ -607,7 +604,7 @@ impl Request<'_, '_> {
         Some(DocumentSymbol {
             name: text,
             detail: None,
-            kind: symbol_kind_from_node(self, node),
+            kind: symbol_kind_from_node(source, node),
             tags: None,
             deprecated: None,
             range,
@@ -621,7 +618,7 @@ impl Request<'_, '_> {
     /// callback's `f("literal") callback`, `<function>`, `<class>`,
     /// `constructor`, `()`, `new()` or `[]`; empty for anything else.
     fn unnamed_node_label(&self, node: NodeId) -> String {
-        let source = self.state.binder.source_of_node(node);
+        let source = self.binder.source_of_node(node);
         let mut parent = self.parent_of(node);
         while let Some(current) =
             parent.filter(|&current| self.node_kind(current) == SyntaxKind::ParenthesizedExpression)
@@ -629,7 +626,7 @@ impl Request<'_, '_> {
             parent = self.parent_of(current);
         }
         if let Some(parent) = parent {
-            if let Some(data) = self.state.binder.node_record(parent).as_export_assignment() {
+            if let Some(data) = self.binder.node_record(parent).as_export_assignment() {
                 return if data.is_export_equals == Some(true) {
                     "export="
                 } else {
@@ -684,7 +681,7 @@ impl Request<'_, '_> {
     /// tsgo `getCallExpressionLiteralArgs`: the call's string literal and
     /// template arguments' text, joined.
     fn call_expression_literal_arguments(&self, call: NodeId) -> String {
-        let source = self.state.binder.source_of_node(call);
+        let source = self.binder.source_of_node(call);
         let Some(data) = source.arena.node(call).as_call_expression() else {
             return String::new();
         };
@@ -918,6 +915,28 @@ fn module_name(source: &SourceFile, mut node: NodeId) -> String {
     result
 }
 
+/// The most symbols tsgo's `ProvideWorkspaceSymbols` answers.
+const MAX_WORKSPACE_SYMBOLS: usize = 256;
+
+/// What tsgo's `compareDeclarationInfos` orders a match by.
+struct MatchKey<'m> {
+    score: usize,
+    name: &'m str,
+    path: &'m str,
+    position: u32,
+}
+
+impl MatchKey<'_> {
+    fn compare(&self, other: &MatchKey<'_>) -> Ordering {
+        self.score
+            .cmp(&other.score)
+            .then_with(|| compare_strings_case_insensitive(self.name, other.name))
+            .then_with(|| self.name.cmp(other.name))
+            .then_with(|| self.path.cmp(other.path))
+            .then_with(|| self.position.cmp(&other.position))
+    }
+}
+
 /// A declaration matching a workspace symbol query (tsgo
 /// `DeclarationInfo`), with its answer.
 pub struct WorkspaceSymbolMatch {
@@ -931,15 +950,27 @@ pub struct WorkspaceSymbolMatch {
     symbol: Option<SymbolInformation>,
 }
 
+impl WorkspaceSymbolMatch {
+    fn key(&self) -> MatchKey<'_> {
+        MatchKey {
+            score: self.score,
+            name: &self.name,
+            path: &self.path,
+            position: self.position,
+        }
+    }
+}
+
 impl LanguageService<'_> {
     /// tsgo `ProvideWorkspaceSymbols`' part of one program: the matches of
     /// its files (the declaration files only of a program with TypeScript
     /// files; no library or `node_modules` file when the preferences leave
-    /// them out), by file path.
+    /// them out). Only the program's first [`MAX_WORKSPACE_SYMBOLS`] can be
+    /// among the answer's.
     pub fn workspace_symbol_matches(
         &mut self,
         query: &str,
-    ) -> Result<Vec<(String, Vec<WorkspaceSymbolMatch>)>, LsError> {
+    ) -> Result<Vec<WorkspaceSymbolMatch>, LsError> {
         let exclude_library_symbols =
             self.user_preferences().exclude_library_symbols_in_nav_to == Some(true);
         let matches = self.with_program_request(false, |request| {
@@ -954,8 +985,9 @@ impl LanguageService<'_> {
                         .to_string_lossy(),
                 )
             });
-            let mut files = Vec::new();
-            for file in 0..file_count {
+            let mut found: Vec<(MatchKey<'_>, &SourceFile, NodeId)> = Vec::new();
+            let paths: Vec<std::cell::OnceCell<String>> = vec![Default::default(); file_count];
+            for (file, path) in paths.iter().enumerate() {
                 let source = request.state.binder.source(file);
                 let file_name = source.file_name.to_string_lossy().into_owned();
                 let library = request
@@ -970,28 +1002,38 @@ impl LanguageService<'_> {
                 if !included || excluded {
                     continue;
                 }
-                let mut matches = Vec::new();
-                for (name, declarations) in declaration_map(request.state, source) {
-                    let Some(score) = match_score(&name, query) else {
+                for (name, declarations) in declaration_map(request.state, source).iter() {
+                    let Some(score) = match_score(name, query) else {
                         continue;
                     };
-                    for declaration in declarations {
-                        matches.push(WorkspaceSymbolMatch {
-                            path: path_key(request.prepared, &file_name),
-                            name: name.clone(),
+                    let path = path.get_or_init(|| path_key(request.prepared, &file_name));
+                    found.extend(declarations.iter().map(|&declaration| {
+                        let key = MatchKey {
                             score,
+                            name,
+                            path,
                             position: source.arena.node(declaration).pos,
-                            symbol: request.workspace_symbol_information(
-                                source,
-                                &name,
-                                declaration,
-                            ),
-                        });
-                    }
+                        };
+                        (key, source, declaration)
+                    }));
                 }
-                files.push((path_key(request.prepared, &file_name), matches));
             }
-            Ok(files)
+            if found.len() > MAX_WORKSPACE_SYMBOLS {
+                found.select_nth_unstable_by(MAX_WORKSPACE_SYMBOLS, |(left, ..), (right, ..)| {
+                    left.compare(right)
+                });
+                found.truncate(MAX_WORKSPACE_SYMBOLS);
+            }
+            Ok(found
+                .into_iter()
+                .map(|(key, source, declaration)| WorkspaceSymbolMatch {
+                    path: key.path.to_owned(),
+                    name: key.name.to_owned(),
+                    score: key.score,
+                    position: key.position,
+                    symbol: request.workspace_symbol_information(source, key.name, declaration),
+                })
+                .collect())
         })?;
         Ok(matches.unwrap_or_default())
     }
@@ -1000,25 +1042,21 @@ impl LanguageService<'_> {
 /// tsgo `ProvideWorkspaceSymbols`: the matches of every program's files (a
 /// file's last program's), by score, name, file and position; the first
 /// 256.
-pub fn workspace_symbols(
-    programs: Vec<Vec<(String, Vec<WorkspaceSymbolMatch>)>>,
-) -> WorkspaceSymbolResponse {
+pub fn workspace_symbols(programs: Vec<Vec<WorkspaceSymbolMatch>>) -> WorkspaceSymbolResponse {
     let mut files: BTreeMap<String, Vec<WorkspaceSymbolMatch>> = BTreeMap::new();
     for program in programs {
-        for (path, matches) in program {
-            files.insert(path, matches);
+        let mut program_files: BTreeMap<String, Vec<WorkspaceSymbolMatch>> = BTreeMap::new();
+        for found in program {
+            program_files
+                .entry(found.path.clone())
+                .or_default()
+                .push(found);
         }
+        files.extend(program_files);
     }
     let mut matches: Vec<WorkspaceSymbolMatch> = files.into_values().flatten().collect();
-    matches.sort_by(|left, right| {
-        left.score
-            .cmp(&right.score)
-            .then_with(|| compare_strings_case_insensitive(&left.name, &right.name))
-            .then_with(|| left.name.cmp(&right.name))
-            .then_with(|| left.path.cmp(&right.path))
-            .then_with(|| left.position.cmp(&right.position))
-    });
-    matches.truncate(256);
+    matches.sort_by(|left, right| left.key().compare(&right.key()));
+    matches.truncate(MAX_WORKSPACE_SYMBOLS);
     SymbolInformationsOrWorkspaceSymbolsOrNull::SymbolInformations(
         matches
             .into_iter()
@@ -1057,7 +1095,7 @@ impl Request<'_, '_> {
         }
         Some(SymbolInformation {
             name: name.to_owned(),
-            kind: symbol_kind_from_node(self, declaration),
+            kind: symbol_kind_from_node(source, declaration),
             tags: None,
             container_name,
             deprecated: None,
@@ -1071,55 +1109,54 @@ impl Request<'_, '_> {
     }
 }
 
-/// tsgo `SourceFile.computeDeclarationMap`: a file's declarations by name
-/// (an overload group once, by its implementation when it has one).
-fn declaration_map(state: &CheckerState<'_>, source: &SourceFile) -> Vec<(String, Vec<NodeId>)> {
-    let mut map = DeclarationMap {
-        state,
-        source,
-        names: Vec::new(),
-    };
-    for child in children(source, source.root) {
-        map.visit(child);
-    }
-    map.names
+/// tsgo `SourceFile.GetDeclarationMap`: a file's declarations by name (an
+/// overload group once, by its implementation when it has one), computed
+/// once per file.
+fn declaration_map<'s>(state: &CheckerState<'_>, source: &'s SourceFile) -> &'s DeclarationMap {
+    source.declaration_map.get_or_init(|| {
+        let mut declarations = Declarations {
+            state,
+            source,
+            names: BTreeMap::new(),
+        };
+        declarations.visit_children(source.root);
+        DeclarationMap::new(&declarations.names)
+    })
 }
 
-struct DeclarationMap<'s, 'c> {
+/// tsgo `SourceFile.computeDeclarationMap`'s state.
+struct Declarations<'s, 'c> {
     state: &'s CheckerState<'c>,
     source: &'s SourceFile,
-    names: Vec<(String, Vec<NodeId>)>,
+    names: BTreeMap<String, Vec<NodeId>>,
 }
 
-impl DeclarationMap<'_, '_> {
-    fn entry(&mut self, name: String) -> &mut Vec<NodeId> {
-        let index = match self.names.iter().position(|(known, _)| *known == name) {
-            Some(index) => index,
-            None => {
-                self.names.push((name, Vec::new()));
-                self.names.len() - 1
-            }
-        };
-        &mut self.names[index].1
-    }
-
+impl Declarations<'_, '_> {
     fn add(&mut self, declaration: NodeId) {
         let name = get_declaration_name(self.source, declaration);
         if !name.is_empty() {
-            self.entry(name).push(declaration);
+            self.names.entry(name).or_default().push(declaration);
         }
     }
 
     fn visit_children(&mut self, node: NodeId) {
-        for child in children(self.source, node) {
-            self.visit(child);
+        let source = self.source;
+        if source.is_source_file_js() {
+            for child in children(source, node) {
+                self.visit(child);
+            }
+            return;
         }
+        tsc_syntax::for_each_child(&source.arena, source.arena.node(node), |child| {
+            self.visit(child);
+            false
+        });
     }
 
     fn visit(&mut self, node: NodeId) {
         let source = self.source;
-        let data = source.arena.node(node).data();
-        match source.arena.node(node).kind {
+        let record = source.arena.node(node);
+        match record.kind {
             SyntaxKind::FunctionDeclaration
             | SyntaxKind::FunctionExpression
             | SyntaxKind::MethodDeclaration
@@ -1127,7 +1164,7 @@ impl DeclarationMap<'_, '_> {
                 let name = get_declaration_name(source, node);
                 if !name.is_empty() {
                     let state = self.state;
-                    let declarations = self.entry(name);
+                    let declarations = self.names.entry(name).or_default();
                     match declarations.last().copied() {
                         // Check whether this declaration belongs to an "overload group".
                         Some(last)
@@ -1163,7 +1200,7 @@ impl DeclarationMap<'_, '_> {
                 self.visit_children(node);
             }
             SyntaxKind::ImportSpecifier | SyntaxKind::ExportSpecifier => {
-                let property_name = match data {
+                let property_name = match record.data() {
                     NodeData::ImportSpecifier(data) => data.property_name,
                     NodeData::ExportSpecifier(data) => data.property_name,
                     _ => None,
@@ -1203,7 +1240,7 @@ impl DeclarationMap<'_, '_> {
             SyntaxKind::ExportDeclaration => {
                 // Handle named exports case e.g.:
                 //    export {a, b as B} from "mod";
-                let NodeData::ExportDeclaration(export) = data else {
+                let NodeData::ExportDeclaration(export) = record.data() else {
                     return;
                 };
                 if let Some(clause) = export.export_clause {
@@ -1223,7 +1260,7 @@ impl DeclarationMap<'_, '_> {
                 }
             }
             SyntaxKind::ImportDeclaration => {
-                let NodeData::ImportDeclaration(import) = data else {
+                let NodeData::ImportDeclaration(import) = record.data() else {
                     return;
                 };
                 let Some(clause) = import.import_clause else {
@@ -1323,9 +1360,14 @@ fn match_score(name: &str, query: &str) -> Option<usize> {
         let exact = query_character.is_uppercase();
         loop {
             let character = characters.next()?;
-            if exact && character == query_character
-                || !exact && character.to_lowercase().eq(query_character.to_lowercase())
-            {
+            let same = if exact {
+                character == query_character
+            } else if character.is_ascii() && query_character.is_ascii() {
+                character.eq_ignore_ascii_case(&query_character)
+            } else {
+                character.to_lowercase().eq(query_character.to_lowercase())
+            };
+            if same {
                 break;
             }
             score += 1;
@@ -1493,9 +1535,8 @@ fn list(source: &SourceFile, list: Option<tsc_syntax::NodeArrayId>) -> Vec<NodeI
 }
 
 /// tsgo `getSymbolKindFromNode`.
-pub(crate) fn symbol_kind_from_node(request: &Request<'_, '_>, node: NodeId) -> SymbolKind {
-    let source = request.state.binder.source_of_node(node);
-    match request.node_kind(node) {
+pub(crate) fn symbol_kind_from_node(source: &SourceFile, node: NodeId) -> SymbolKind {
+    match source.arena.node(node).kind {
         SyntaxKind::SourceFile => {
             if source.external_module_indicator.is_some() {
                 SymbolKind::MODULE

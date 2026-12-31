@@ -52,7 +52,7 @@ impl LanguageService<'_> {
                     .filter_map(|name| self.program.file_index(name.as_js())),
             );
         }
-        let program = &mut *self.program;
+        let program = self.program;
         let mut diagnostics = Vec::new();
         for file in files {
             diagnostics.extend(program.syntactic_diagnostics(file));

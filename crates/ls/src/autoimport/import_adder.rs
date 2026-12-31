@@ -195,7 +195,7 @@ impl<'a> ImportAdder<'a> {
             AutoImportFixKind::USE_NAMESPACE => self.add_to_namespace.push(fix.clone()),
             AutoImportFixKind::JSDOC_TYPE_IMPORT => self.import_type.push(fix.clone()),
             AutoImportFixKind::ADD_TO_EXISTING => {
-                let imports = collect_external_module_references(self.file).imports;
+                let imports = &collect_external_module_references(self.file).imports;
                 let Some(&module_specifier) = imports.get(fix.import_index as usize) else {
                     panic!("import index out of range");
                 };

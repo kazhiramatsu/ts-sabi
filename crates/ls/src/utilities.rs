@@ -531,6 +531,7 @@ pub(crate) fn script_of(source: &SourceFile) -> TextScript<'_> {
     TextScript {
         file_name,
         text: source.text(),
+        positions: Some(source.positions()),
         mapped,
     }
 }

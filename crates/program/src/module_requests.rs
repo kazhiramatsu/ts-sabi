@@ -975,16 +975,17 @@ pub fn plan_source_requests_in_stripe(
     options: &CompilerOptions,
     stripe: &mut tsc_syntax::placement::SyntaxStripe,
 ) -> Result<(SourceRequestPlan, PreparsedSyntax), ResolutionError> {
-    plan_in_stripe(source, options, stripe)
+    plan_in_stripe(source, options, stripe, None)
 }
 
 pub(crate) fn plan_in_stripe<O: OccurrenceDestination>(
     source: &PreparedSourceFile,
     options: &CompilerOptions,
     stripe: &mut tsc_syntax::placement::SyntaxStripe,
+    cache: Option<&dyn ParseCache>,
 ) -> Result<(RequestPlan<O>, PreparsedSyntax), ResolutionError> {
     let mut output = None;
-    let syntax = plan_source_requests_in_stripe_into(source, options, stripe, &mut output)?;
+    let syntax = plan_source_requests_in_stripe_into(source, options, stripe, cache, &mut output)?;
     Ok((
         output.expect("successful planning publishes a complete plan"),
         syntax,
@@ -997,6 +998,7 @@ pub(crate) fn plan_source_requests_in_stripe_into<O: OccurrenceDestination>(
     source: &PreparedSourceFile,
     options: &CompilerOptions,
     stripe: &mut tsc_syntax::placement::SyntaxStripe,
+    cache: Option<&dyn ParseCache>,
     output: &mut Option<RequestPlan<O>>,
 ) -> Result<PreparsedSyntax, ResolutionError> {
     let started = std::time::Instant::now();
@@ -1005,7 +1007,7 @@ pub(crate) fn plan_source_requests_in_stripe_into<O: OccurrenceDestination>(
         options,
         true,
         false,
-        None,
+        cache,
         output,
         |parse_options| {
             if source.content_mapped().is_none() {
@@ -1047,7 +1049,7 @@ pub(crate) fn plan_source_requests_in_stripe_into<O: OccurrenceDestination>(
             PreparsedSyntax::new(parsed, (started, std::time::Instant::now()))
         }
         PlanningParse::Deferred => PreparsedSyntax::default(),
-        PlanningParse::Cached(_) => unreachable!("direct parser has no cache"),
+        PlanningParse::Cached(parse) => PreparsedSyntax::cached(parse),
     };
     Ok(syntax)
 }
@@ -1150,7 +1152,7 @@ fn plan_module_requests_with_parser<O: OccurrenceDestination>(
     };
     let parse_options = source_request_parse_options(source, options);
     let javascript_file = parse_options.javascript_file();
-    let cached = cache.and_then(|cache| cache.find(file_name, source.text(), &parse_options));
+    let cached = cache.and_then(|cache| cache.find(file_name, source.snapshot(), &parse_options));
     let mut fresh = None;
     let parsed: &SourceFile = match &cached {
         Some(cached) => cached.source(),

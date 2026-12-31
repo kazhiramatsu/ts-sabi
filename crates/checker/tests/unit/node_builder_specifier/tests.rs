@@ -7,7 +7,7 @@ use super::*;
 use crate::state::test_support::with_program_state;
 
 #[test]
-fn declaration_module_name_views_keep_the_uncached_order() {
+fn a_file_keeps_its_module_names_in_resolution_order() {
     let files = [(
         "/project/main.ts",
         "type Early = import('early').Type;\n\
@@ -17,15 +17,12 @@ fn declaration_module_name_views_keep_the_uncached_order() {
          declare module 'augmentation' { interface Added {} }",
     )];
     with_program_state(&files, &CompilerOptions::default(), |state| {
-        let uncached = module_name_literals(state, 0);
-        assert!(matches!(uncached, ModuleNameLiterals::Collected(_)));
-        assert!(state.declaration_emit_inputs.is_none());
+        let names = module_name_literals(state, 0);
         assert_eq!(
-            uncached
-                .lists()
+            names
                 .imports
                 .iter()
-                .chain(&uncached.lists().augmentations)
+                .chain(&names.augmentations)
                 .map(|&node| literal_text(state, node)
                     .expect("module literal")
                     .as_str()
@@ -34,60 +31,7 @@ fn declaration_module_name_views_keep_the_uncached_order() {
                 .collect::<Vec<_>>(),
             ["static", "last-static", "early", "late", "augmentation"]
         );
-
-        state
-            .emit_precalculate_declaration_emit_visibility(state.binder.source(0).root)
-            .expect("declaration preparation");
-        let cold = module_name_literals(state, 0);
-        let warm = module_name_literals(state, 0);
-        assert_eq!(cold.lists().imports, uncached.lists().imports);
-        assert_eq!(cold.lists().augmentations, uncached.lists().augmentations);
-        let (ModuleNameLiterals::Retained(cold), ModuleNameLiterals::Retained(warm)) = (cold, warm)
-        else {
-            panic!("declaration preparation must retain the input lists");
-        };
-        assert!(Arc::ptr_eq(&cold, &warm));
-    });
-}
-
-#[test]
-fn retained_module_name_views_survive_other_files_and_cache_replacement() {
-    let files = [
-        ("/project/first.ts", "import 'first'; export {};"),
-        ("/project/second.ts", "import 'second'; export {};"),
-    ];
-    with_program_state(&files, &CompilerOptions::default(), |state| {
-        state
-            .emit_precalculate_declaration_emit_visibility(state.binder.source(0).root)
-            .expect("declaration preparation");
-        // Insert in reverse file order; the selected lists depend on file identity.
-        let second = module_name_literals(state, 1);
-        let first = module_name_literals(state, 0);
-        let (ModuleNameLiterals::Retained(first), ModuleNameLiterals::Retained(second)) =
-            (first, second)
-        else {
-            panic!("prepared views");
-        };
-        assert!(!Arc::ptr_eq(&first, &second));
-        assert_eq!(literal_text(state, first.imports[0]), Some("first".into()));
-        assert_eq!(
-            literal_text(state, second.imports[0]),
-            Some("second".into())
-        );
-
-        state
-            .declaration_emit_inputs
-            .as_ref()
-            .expect("prepared inputs")
-            .module_names
-            .borrow_mut()
-            .clear();
-        let ModuleNameLiterals::Retained(replacement) = module_name_literals(state, 0) else {
-            panic!("replacement view");
-        };
-        assert!(!Arc::ptr_eq(&first, &replacement));
-        assert_eq!(first.imports, replacement.imports);
-        assert_eq!(first.augmentations, replacement.augmentations);
+        assert!(std::ptr::eq(names, module_name_literals(state, 0)));
     });
 }
 

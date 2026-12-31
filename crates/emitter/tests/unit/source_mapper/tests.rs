@@ -50,6 +50,11 @@ fn line_starts_follow_every_ecma_line_break() {
         vec![0, 3, 5, 9]
     );
     assert_eq!(compute_ecma_line_starts("x\n"), vec![0, 2]);
+    // U+2026 and U+20A8 share bytes with the separators and end no line.
+    assert_eq!(
+        compute_ecma_line_starts("\r\r\n\u{2029}\u{2026}\n\u{20a8}\r"),
+        vec![0, 1, 3, 6, 10, 14]
+    );
 }
 
 #[test]
@@ -84,8 +89,8 @@ impl SourceMapperHost for Files {
         true
     }
 
-    fn read_file(&self, file_name: &str) -> Option<String> {
-        self.0.get(file_name).map(|text| (*text).to_owned())
+    fn read_file(&self, file_name: &str) -> Option<SharedText> {
+        self.0.get(file_name).map(|&text| text.into())
     }
 }
 

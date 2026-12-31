@@ -723,11 +723,13 @@ fn prepared_package_fixture() -> (BasicModuleSpecifierHost, PreparedPackageProvi
     ));
     let fallback = BasicModuleSpecifierHost {
         current_directory: "/project".into(),
-        files: [(name, Some(std::sync::Arc::clone(&snapshot)))]
-            .into_iter()
-            .collect(),
+        inputs: crate::host_inputs::HostInputs::new(
+            [(name, std::sync::Arc::clone(&snapshot))]
+                .into_iter()
+                .collect(),
+        ),
+        sources: HashMap::default(),
         folded_files: std::sync::OnceLock::new(),
-        modes: HashMap::default(),
         symlinks: Default::default(),
         project_references: None,
     };
@@ -750,6 +752,7 @@ fn prepared_package_inputs_reuse_only_the_confirmed_snapshot() {
             primary: None,
             fallback: &fallback,
             package_provider: Some(&provider),
+            importing_mode: EmitResolutionMode::None,
         };
         let Some(EmitPackageJsonInput::Parsed(value)) = host.read_package_json_input(name.as_js())
         else {
@@ -758,22 +761,43 @@ fn prepared_package_inputs_reuse_only_the_confirmed_snapshot() {
         assert!(std::sync::Arc::ptr_eq(&value, &provider.value));
     }
     // Identical text alone does not establish the loader object's provenance.
-    fallback.files.insert(
+    fallback.inputs.table_mut().insert(
         name.clone(),
-        Some(tsc_diagnostics::TextSnapshot::new(
+        tsc_diagnostics::TextSnapshot::new(
             provider.snapshot.text().to_owned(),
             tsc_diagnostics::DocumentVersion::default(),
-        )),
+        ),
     );
     let host = ModuleSpecifierHostWithFallback {
         primary: None,
         fallback: &fallback,
         package_provider: Some(&provider),
+        importing_mode: EmitResolutionMode::None,
     };
-    let Some(EmitPackageJsonInput::Text(text)) = host.read_package_json_input(name.as_js()) else {
-        panic!("a different snapshot must keep the reader fallback");
+    let read = || match host.read_package_json_input(name.as_js()) {
+        Some(EmitPackageJsonInput::Parsed(value)) => value,
+        _ => panic!("the host reads its own manifest"),
     };
-    assert_eq!(text, provider.snapshot.text());
+    let value = read();
+    assert!(!std::sync::Arc::ptr_eq(&value, &provider.value));
+    assert_eq!(value, provider.value);
+    // ... and only once.
+    assert!(std::sync::Arc::ptr_eq(&value, &read()));
+}
+
+#[test]
+fn a_manifest_asked_of_the_checkers_own_host_is_read_once() {
+    let (host, provider) = prepared_package_fixture();
+    let read = || match host.read_package_json_input("/project/pkg/package.json".into()) {
+        Some(EmitPackageJsonInput::Parsed(value)) => value,
+        _ => panic!("the host reads its own manifest"),
+    };
+    let value = read();
+    assert_eq!(value, provider.value);
+    assert!(std::sync::Arc::ptr_eq(&value, &read()));
+    assert!(host
+        .read_package_json_input("/project/missing/package.json".into())
+        .is_none());
 }
 
 #[test]
@@ -794,6 +818,7 @@ fn package_caller_text_wins_and_is_read_once() {
             primary: Some(&primary),
             fallback: &fallback,
             package_provider: Some(&provider),
+            importing_mode: EmitResolutionMode::None,
         };
         let input = host.read_package_json_input(name.as_js()).expect("input");
         assert_eq!(primary.reads.get(), 1);
@@ -820,8 +845,9 @@ fn package_input_fallback_preserves_case_policy_and_absence() {
     let (mut fallback, provider) = prepared_package_fixture();
     let name = JsString::from("/project/pkg/package.json");
     let spelling = JsString::from("/project/Pkg/package.json");
-    let snapshot = fallback.files.remove(&name).expect("package entry");
-    fallback.files.insert(spelling, snapshot);
+    let inputs = fallback.inputs.table_mut();
+    let snapshot = inputs.remove(&name).expect("package entry");
+    inputs.insert(spelling, snapshot);
     for case_sensitive in [true, false] {
         let primary = PackageTextHost {
             text: None,
@@ -832,6 +858,7 @@ fn package_input_fallback_preserves_case_policy_and_absence() {
             primary: Some(&primary),
             fallback: &fallback,
             package_provider: Some(&provider),
+            importing_mode: EmitResolutionMode::None,
         };
         assert_eq!(
             host.read_package_json_input(name.as_js()).is_some(),
@@ -851,6 +878,7 @@ fn package_input_fallback_preserves_case_policy_and_absence() {
         primary: Some(&primary),
         fallback: &fallback,
         package_provider: None,
+        importing_mode: EmitResolutionMode::None,
     };
     assert!(
         matches!(host.read_package_json_input(name.as_js()), Some(EmitPackageJsonInput::Text(text)) if text == "{}")

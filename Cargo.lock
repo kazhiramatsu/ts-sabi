@@ -892,6 +892,7 @@ name = "tsc-rs-diagnostics"
 version = "0.1.0"
 dependencies = [
  "memchr",
+ "rustc-hash",
  "tsc-rs-store",
 ]
 
@@ -948,6 +949,7 @@ name = "tsc-rs-ls"
 version = "0.1.0"
 dependencies = [
  "memchr",
+ "rustc-hash",
  "serde",
  "serde_json",
  "tsc-rs-binder",

@@ -129,6 +129,7 @@ pub mod flow;
 mod flow_memo;
 pub mod functions;
 pub mod globals;
+mod host_inputs;
 pub mod incremental;
 mod infer_memo;
 mod lane_profile;
@@ -2962,9 +2963,9 @@ fn validate_authoritative_metadata(
 #[derive(Clone)]
 struct HostFacts {
     current_directory: JsString,
-    /// Every input by its normalized path, excluded and host-only rows
-    /// included: the keys are the resolver's set of host paths.
-    input_snapshots: Arc<rustc_hash::FxHashMap<JsString, Arc<TextSnapshot>>>,
+    input_snapshots: host_inputs::HostInputs,
+    /// Whether every input has a rooted name.
+    input_names_are_rooted: bool,
     package_json_module_types: Arc<rustc_hash::FxHashMap<JsString, state::PackageJsonModuleType>>,
     package_json_values: Arc<rustc_hash::FxHashMap<JsString, Arc<tsc_program::JsonValue>>>,
     package_json_names: Arc<rustc_hash::FxHashMap<JsString, JsString>>,
@@ -3229,7 +3230,7 @@ fn parse_program_inputs(
     // holds is that Program's document; another is parsed and recorded.
     let share =
         |file_name: JsStr<'_>,
-         text: &str,
+         snapshot: &TextSnapshot,
          parse_options: &tsc_syntax::ParseOptions,
          script_kind: tsc_syntax::ScriptKind,
          content_mapped: Option<&Arc<tsc_program::content_mapper::source::ContentMappedSource>>,
@@ -3243,7 +3244,7 @@ fn parse_program_inputs(
             if let Some(info) = content_mapped {
                 address = address.with_content_mapper(info);
             }
-            match documents.get(file_name, text, &address) {
+            match documents.get(file_name, snapshot, &address) {
                 Some(document) => {
                     shared_documents.push(SharedDocument::Found);
                     Some(document)
@@ -3369,7 +3370,7 @@ fn parse_program_inputs(
             };
             if let Some(source) = share(
                 file.name.as_js(),
-                file.text(),
+                file.snapshot(),
                 &parse_options,
                 tsc_syntax::ScriptKind::Json,
                 None,
@@ -3416,7 +3417,7 @@ fn parse_program_inputs(
         if file.module_name.is_none() && file.renamed_dependencies.is_empty() {
             if let Some(source) = share(
                 file.name.as_js(),
-                file.text(),
+                file.snapshot(),
                 &parse_options,
                 parse_options.script_kind,
                 file.content_mapped.as_ref(),
@@ -3582,7 +3583,9 @@ fn parse_program_inputs(
     // Host facts include every input, including excluded and host-only rows.
     // Normalize once; the snapshots keep the last of two rows of one path,
     // and their keys are the path set.
+    let mut input_names_are_rooted = true;
     for file in files {
+        input_names_are_rooted &= file.name.starts_with("/");
         let path = state::CheckerState::normalize_program_path(&file.name, "");
         input_snapshots.insert(path, Arc::clone(file.snapshot()));
     }
@@ -3609,7 +3612,8 @@ fn parse_program_inputs(
         program_diagnostics,
         host: HostFacts {
             current_directory: host_current_directory,
-            input_snapshots: Arc::new(input_snapshots),
+            input_snapshots: host_inputs::HostInputs::new(input_snapshots),
+            input_names_are_rooted,
             package_json_module_types: Arc::new(host_package_json_module_types),
             package_json_values: Arc::new(package_json_values),
             package_json_names: Arc::new(package_json_names),
@@ -3715,6 +3719,7 @@ fn init_checker_state<'a>(
     // allowJs) — the suppression probes need them to keep 2307
     // FP-free.
     state.host_input_snapshots = host.input_snapshots;
+    state.host_input_names_are_rooted = host.input_names_are_rooted;
     state.host_package_json_module_types = host.package_json_module_types;
     state.host_package_json_values = host.package_json_values;
     state.host_package_json_names = host.package_json_names;

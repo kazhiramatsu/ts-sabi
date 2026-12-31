@@ -106,8 +106,9 @@ impl<'h> SourceMaps<'h> {
                 Some(end) if end.file_name == start.file_name && end.pos >= start.pos => end.pos,
                 _ => start.pos + range.len(),
             };
-            let text = self.host.read_file(&start.file_name).unwrap_or_default();
-            let script = TextScript::new(start.file_name.clone(), &text);
+            let text = self.host.read_file(&start.file_name);
+            let text = text.as_deref().unwrap_or_default();
+            let script = TextScript::new(start.file_name.clone(), text);
             return Location {
                 uri: DocumentUri(file_name_to_document_uri(&start.file_name)),
                 range: self.converters.to_lsp_range(&script, start.pos..end),

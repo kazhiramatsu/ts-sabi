@@ -987,6 +987,8 @@ pub struct TextSnapshot {
     lineage: SnapshotLineage,
     text: crate::SharedText,
     positions: Arc<PositionIndex>,
+    /// [`Self::text_hash`], once it was asked for.
+    text_hash: OnceLock<u64>,
 }
 
 impl TextSnapshot {
@@ -1013,6 +1015,7 @@ impl TextSnapshot {
             },
             text,
             positions,
+            text_hash: OnceLock::new(),
         })
     }
 
@@ -1026,6 +1029,7 @@ impl TextSnapshot {
             },
             text: crate::SharedText::new(""),
             positions: Arc::new(PositionIndex::detached()),
+            text_hash: OnceLock::new(),
         })
     }
 
@@ -1042,11 +1046,29 @@ impl TextSnapshot {
             lineage: SnapshotLineage { store, revision },
             text: crate::SharedText::from(text),
             positions: Arc::new(positions),
+            text_hash: OnceLock::new(),
         })
     }
 
     pub fn text(&self) -> &str {
         self.text.as_str()
+    }
+
+    /// The hash of the text, computed once a snapshot (tsgo's file handles
+    /// keep the xxh3 of their contents): a Program built again asks for it
+    /// for every file it keeps. Equal texts have equal hashes.
+    pub fn text_hash(&self) -> u64 {
+        *self.text_hash.get_or_init(|| {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = rustc_hash::FxHasher::default();
+            self.text().hash(&mut hasher);
+            hasher.finish()
+        })
+    }
+
+    /// Whether both snapshots are of the same text, whatever their versions.
+    pub fn has_text_of(&self, other: &Self) -> bool {
+        self.text == other.text
     }
 
     pub fn shared_text(&self) -> crate::SharedText {

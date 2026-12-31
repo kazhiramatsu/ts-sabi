@@ -9,7 +9,7 @@ use tsc_types::{CompilerOptions, ScriptTarget};
 
 use crate::builtins::get_script_transformers_for_source;
 use crate::declarations::{
-    emit_declaration_unit, get_declaration_diagnostics, PlanDeclarationPaths,
+    emit_declaration_unit, get_declaration_diagnostics, HostDeclarationPaths,
 };
 use crate::{
     create_printer, transform_nodes, EmitArtifact, EmitContractViolation, EmitFailure, EmitHost,
@@ -830,12 +830,12 @@ pub fn begin_emit_files(
                 let resolver = resolver.ok_or(EmitFailure::Contract(
                     EmitContractViolation::ProgramResolverRequired,
                 ))?;
-                let declaration_paths: &PlanDeclarationPaths = preflight.declaration_paths(host);
+                let declaration_paths = HostDeclarationPaths::new(host);
                 for source in crate::get_source_files_to_emit(host, EmitSelection::WholeProgram)? {
                     diagnostics.extend(get_declaration_diagnostics(
                         resolver,
                         host,
-                        declaration_paths,
+                        &declaration_paths,
                         source,
                     )?);
                 }
@@ -1426,7 +1426,7 @@ impl<'a, 'scope, 'env> PlannedUnitEmitter<'a, 'scope, 'env> {
                 resolver,
                 host,
                 preflight,
-                preflight.declaration_paths(host),
+                &HostDeclarationPaths::new(host),
                 unit.root(),
                 declaration_path,
                 unit.paths().declaration_map_path(),
@@ -2162,7 +2162,6 @@ fn written_path(write: ArtifactWrite, diagnostics: &mut DiagnosticList) -> Optio
 /// The plan is computed once; each source's output is produced on request.
 pub struct ForcedDeclarationEmitter {
     preflight: EmitPreflight,
-    paths: PlanDeclarationPaths,
     /// The plan index of each source's unit, by the source's index.
     unit_by_source: std::collections::BTreeMap<usize, usize>,
 }
@@ -2182,7 +2181,6 @@ impl ForcedDeclarationEmitter {
         validate_forced_declaration_request(host)?;
         let preflight =
             crate::plan::preflight_forced_declarations(host, EmitSelection::WholeProgram)?;
-        let paths = PlanDeclarationPaths::for_declaration_diagnostics(host)?;
         let unit_by_source = preflight
             .plan()
             .units()
@@ -2195,7 +2193,6 @@ impl ForcedDeclarationEmitter {
             .collect();
         Ok(Self {
             preflight,
-            paths,
             unit_by_source,
         })
     }
@@ -2224,7 +2221,7 @@ impl ForcedDeclarationEmitter {
             resolver,
             host,
             &self.preflight,
-            &self.paths,
+            &HostDeclarationPaths::new(host),
             unit.root(),
             path,
             unit.paths().declaration_map_path(),
@@ -2261,7 +2258,7 @@ pub fn emit_forced_declarations(
     validate_forced_declaration_request(host)?;
     let options = host.compiler_options();
     let preflight = crate::plan::preflight_forced_declarations(host, selection)?;
-    let paths = PlanDeclarationPaths::for_declaration_diagnostics(host)?;
+    let paths = HostDeclarationPaths::new(host);
     let maps_enabled = options.source_map == Some(true)
         || options.inline_source_map == Some(true)
         || (options.declaration_map == Some(true)

@@ -6,8 +6,9 @@
 //! units.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use tsc_diagnostics::JsStr;
+use tsc_diagnostics::{JsStr, SharedText};
 
 /// tsgo `sourcemap.Mapping`; [`MISSING`] is its `-1` sentinels.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -236,38 +237,40 @@ fn base64_decode(ch: u8) -> i64 {
 /// (`\r\n`, `\n`, `\r`, U+2028 and U+2029 end a line).
 pub fn compute_ecma_line_starts(text: &str) -> Vec<usize> {
     let bytes = text.as_bytes();
-    let mut result = Vec::new();
-    let mut pos = 0;
-    let mut line_start = 0;
-    while pos < bytes.len() {
-        let byte = bytes[pos];
-        if byte < 0x80 {
-            pos += 1;
-            match byte {
-                b'\r' => {
-                    if pos < bytes.len() && bytes[pos] == b'\n' {
-                        pos += 1;
-                    }
-                    result.push(line_start);
-                    line_start = pos;
-                }
-                b'\n' => {
-                    result.push(line_start);
-                    line_start = pos;
-                }
-                _ => {}
-            }
-        } else {
-            let ch = text[pos..].chars().next().expect("a char boundary");
-            pos += ch.len_utf8();
-            if ch == '\u{2028}' || ch == '\u{2029}' {
-                result.push(line_start);
-                line_start = pos;
-            }
+    let mut result = Vec::with_capacity(memchr::memchr_iter(b'\n', bytes).count() + 1);
+    result.push(0);
+    // U+2028 and U+2029 are the bytes E2 80 A8 and E2 80 A9, and E2 only
+    // leads a sequence.
+    for index in memchr::memchr3_iter(b'\n', b'\r', 0xE2, bytes) {
+        match bytes[index..] {
+            // The `\n` of `\r\n` ends the line.
+            [b'\r', b'\n', ..] => {}
+            [b'\n' | b'\r', ..] => result.push(index + 1),
+            [0xE2, 0x80, 0xA8 | 0xA9, ..] => result.push(index + 3),
+            _ => {}
         }
     }
-    result.push(line_start);
     result
+}
+
+/// tsgo `sourcemap.ECMALineInfo`: a file's text and where its lines start.
+#[derive(Debug)]
+pub struct EcmaLineInfo {
+    text: SharedText,
+    line_starts: Vec<usize>,
+}
+
+impl EcmaLineInfo {
+    /// tsgo `CreateECMALineInfo`.
+    pub fn new(text: SharedText) -> Self {
+        let line_starts = compute_ecma_line_starts(&text);
+        Self { text, line_starts }
+    }
+
+    /// The byte position of a mapping's line and UTF-16 column.
+    fn position(&self, line: i64, character: i64) -> i64 {
+        position_of_line_and_utf16_character(&self.line_starts, line, character, &self.text) as i64
+    }
 }
 
 /// tsgo `scanner.ComputePositionOfLineAndUTF16Character` with `allowEdits`:
@@ -346,8 +349,13 @@ pub fn try_get_source_mapping_url(text: &str, line_starts: &[usize]) -> String {
 pub trait SourceMapperHost {
     /// tsgo `CaseSensitivity`.
     fn use_case_sensitive_file_names(&self) -> bool;
-    /// tsgo `ReadFile` (and the text of `GetECMALineInfo`).
-    fn read_file(&self, file_name: &str) -> Option<String>;
+    /// tsgo `ReadFile`.
+    fn read_file(&self, file_name: &str) -> Option<SharedText>;
+    /// tsgo `GetECMALineInfo`: a host that keeps its files keeps their lines.
+    fn ecma_line_info(&self, file_name: &str) -> Option<Arc<EcmaLineInfo>> {
+        let text = self.read_file(file_name)?;
+        Some(Arc::new(EcmaLineInfo::new(text)))
+    }
 }
 
 /// tsgo `sourcemap.DocumentPosition`: a byte position of a file.
@@ -380,30 +388,6 @@ pub struct DocumentPositionMapper {
     source_mappings_by_path: BTreeMap<String, Vec<MappedPosition>>,
     generated_absolute_file_path: String,
     generated_mappings: Vec<MappedPosition>,
-}
-
-/// A file's text and ECMA line starts (tsgo `ECMALineInfo`), read once.
-struct LineInfos<'h> {
-    host: &'h dyn SourceMapperHost,
-    files: BTreeMap<String, Option<(String, Vec<usize>)>>,
-}
-
-impl LineInfos<'_> {
-    fn position(&mut self, file_name: &str, line: i64, character: i64) -> i64 {
-        let host = self.host;
-        let info = self.files.entry(file_name.to_owned()).or_insert_with(|| {
-            host.read_file(file_name).map(|text| {
-                let starts = compute_ecma_line_starts(&text);
-                (text, starts)
-            })
-        });
-        match info {
-            Some((text, starts)) => {
-                position_of_line_and_utf16_character(starts, line, character, text) as i64
-            }
-            None => MISSING,
-        }
-    }
 }
 
 impl DocumentPositionMapper {
@@ -449,8 +433,8 @@ pub fn get_document_position_mapper(
     generated_file_name: &str,
 ) -> Option<DocumentPositionMapper> {
     let mut map_file_name = host
-        .read_file(generated_file_name)
-        .map(|text| try_get_source_mapping_url(&text, &compute_ecma_line_starts(&text)))
+        .ecma_line_info(generated_file_name)
+        .map(|info| try_get_source_mapping_url(&info.text, &info.line_starts))
         .unwrap_or_default();
     if !map_file_name.is_empty() {
         if let Some(base64) = try_parse_base64_url(&map_file_name) {
@@ -605,30 +589,24 @@ fn create_document_position_mapper(
             .push(index);
     }
 
-    let mut line_infos = LineInfos {
-        host,
-        files: BTreeMap::new(),
-    };
+    // Each file's lines, asked of the host once.
+    let generated = host.ecma_line_info(&generated_absolute_file_path);
+    let mut sources = vec![None; source_file_absolute_paths.len()];
     let mut decoded = Vec::new();
     let mut decoder = MappingsDecoder::new(&source_map.mappings);
     while let Some(mapping) = decoder.next() {
-        let generated_position = line_infos.position(
-            &generated_absolute_file_path,
-            mapping.generated_line,
-            mapping.generated_character,
-        );
+        let generated_position = generated.as_ref().map_or(MISSING, |info| {
+            info.position(mapping.generated_line, mapping.generated_character)
+        });
         let mut source_position = MISSING;
         if mapping.is_source_mapping() {
-            let index = mapping.source_index;
-            if index >= 0
-                && (index as usize) < source_file_absolute_paths.len()
-                && !unmapped_sources[index as usize]
-            {
-                source_position = line_infos.position(
-                    &source_file_absolute_paths[index as usize],
-                    mapping.source_line,
-                    mapping.source_character,
-                );
+            let index = mapping.source_index as usize;
+            if unmapped_sources.get(index) == Some(&false) {
+                let info = sources[index]
+                    .get_or_insert_with(|| host.ecma_line_info(&source_file_absolute_paths[index]));
+                source_position = info.as_ref().map_or(MISSING, |info| {
+                    info.position(mapping.source_line, mapping.source_character)
+                });
             }
         }
         decoded.push(MappedPosition {

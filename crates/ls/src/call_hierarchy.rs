@@ -337,7 +337,7 @@ impl Request<'_, '_> {
         let source = self.state.binder.source(file);
         let (name, name_range) = self.call_hierarchy_item_name(node)?;
         let container_name = self.call_hierarchy_item_container_name(node)?;
-        let kind = symbol_kind_from_node(self, node);
+        let kind = symbol_kind_from_node(source, node);
         let record = self.state.binder.node_record(node);
         let full_start = skip_trivia_ex(
             source.text(),

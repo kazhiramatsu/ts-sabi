@@ -8716,16 +8716,16 @@ fn adoption_path_reference_rows_keep_source_and_reference_order_on_workers() {
                 );
             }
             assert_eq!(inputs.program_sources.len(), 3);
-            assert_eq!(inputs.host.input_snapshots.len(), files.len() - 1);
+            assert_eq!(inputs.host.input_snapshots.table().len(), files.len() - 1);
             assert!(inputs
                 .host
                 .input_snapshots
-                .contains_key(&JsString::from("/work/ignored.txt")));
+                .contains("/work/ignored.txt".into()));
             assert!(Arc::ptr_eq(
                 inputs
                     .host
                     .input_snapshots
-                    .get(&JsString::from("/work/present.ts"))
+                    .get("/work/present.ts".into())
                     .unwrap(),
                 files.last().unwrap().snapshot(),
             ));

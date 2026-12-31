@@ -190,7 +190,7 @@ fn declaration_text_and_maps_cross_without_their_owner_resolver() {
                 };
                 let preflight =
                     crate::preflight_emit(&host, crate::EmitSelection::WholeProgram).unwrap();
-                let paths = crate::PlanDeclarationPaths::new(&host, &preflight);
+                let paths = crate::HostDeclarationPaths::new(&host);
                 let unit = &preflight.plan().units()[0];
                 let resolver = OwnerResolver {
                     syntax: &syntax,
