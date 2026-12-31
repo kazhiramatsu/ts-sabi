@@ -137,41 +137,11 @@ configurations may differ from the one-checker run. A change that touches
 neither the compiler nor the comparison skips these jobs. The `compare` job
 requires all the others to succeed. Nothing is timed.
 
-`.github/workflows/measure.yml` measures a change against its base, tsrs and
-`tsgo` on the same eight projects. It is started by hand, for any branch or
-commit, and no merge requires it:
-
-```sh
-gh workflow run measure.yml -f head=my-branch
-gh workflow run measure.yml -f head=97672d6b4 -f base=97672d6b4^1   # a change already in main
-```
-
-`-f project=vscode` measures one project, `-f rounds=30` repeats more often,
-`-f instructions=false` leaves the instruction counts out and `-f tsrs=v7.1.1`
-takes another version of tsrs than the one the [README](../README.md) compares
-with. The report is the summary of the run's `report` job; every single run is
-in the `measurement-<project>-<part>` artifacts.
-
-One runner a project runs all the compilers in turn, with and without emit:
-
-| | default settings | fast preset | one thread |
-| --- | --- | --- | --- |
-| tsc-rs, base and change | | `TSRS_FAST=1` | `TSRS_WORKERS=1 TSRS_CHECKERS=1` |
-| tsrs | | `--fast` | `--singleThreaded` |
-| `tsgo` | | not measured | not measured |
-
-The first table of each kind compares wall time, CPU time and peak memory with
-the base. Every round runs the base twice, so each row shows the noise of its
-runner beside the change. A change is printed in bold when chance alone gives
-it less than once in a hundred cells; a report has some hundred and fifty of
-them, so expect one or two. The second table shows the compilers side by side,
-as the README does, and the change against tsrs. All are built from source
-without PGO; `tsgo` is built at the commit tsc-rs follows. A second runner
-counts the instructions on one thread with Cachegrind; the counts hardly vary,
-but fewer instructions are not always faster. The runners are shared Linux
-virtual machines with four threads: small wall-time differences stay
-unresolved, there are no cycle counts, and the numbers do not compare with the
-records made on macOS.
+`.github/workflows/kpi.yml` measures a change against its base and tsrs on the
+same eight projects, as a compiler and as an editor's language server, and
+judges it by the [KPIs](kpi.md): time, peak memory and
+the lead over tsrs. It runs on pull requests that change the compiler, after
+their merge, and by hand for any two revisions.
 
 ## Optimized build (PGO)
 
