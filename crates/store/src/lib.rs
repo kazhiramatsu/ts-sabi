@@ -481,39 +481,6 @@ mod system {
         MAPPED[region].store(target, Ordering::Release);
     }
 
-    /// A private mapping of `bytes`, anywhere.
-    pub(super) fn map(bytes: usize) -> *mut u8 {
-        // SAFETY: an anonymous private mapping with no placement request.
-        let mapped = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                bytes,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANON,
-                -1,
-                0,
-            )
-        };
-        assert!(
-            mapped != libc::MAP_FAILED,
-            "could not map {bytes} bytes for a list: {}",
-            std::io::Error::last_os_error()
-        );
-        mapped.cast()
-    }
-
-    /// Release a mapping made by [`map`].
-    pub(super) fn unmap(start: *mut u8, bytes: usize) {
-        // SAFETY: the mapping was made by `map` with these bounds and is not
-        // used past this point.
-        let failed = unsafe { libc::munmap(start.cast(), bytes) } != 0;
-        assert!(
-            !failed,
-            "could not unmap a list's {bytes} bytes: {}",
-            std::io::Error::last_os_error()
-        );
-    }
-
     /// Give whole pages back; they read as zeros from here on. Pages past
     /// the region's mapping were never touched and stay unmapped.
     pub(super) fn reset(start: usize, bytes: usize) {
@@ -556,13 +523,11 @@ mod system {
 
     const MEM_COMMIT: u32 = 0x1000;
     const MEM_RESERVE: u32 = 0x2000;
-    const MEM_RELEASE: u32 = 0x8000;
     const PAGE_READWRITE: u32 = 0x04;
 
     #[link(name = "kernel32")]
     extern "system" {
         fn VirtualAlloc(address: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void;
-        fn VirtualFree(address: *mut c_void, size: usize, kind: u32) -> i32;
     }
 
     /// Reserve `bytes` at the fixed address `start`.
@@ -597,53 +562,13 @@ mod system {
         // touches them.
         unsafe { std::ptr::write_bytes(start as *mut u8, 0, bytes) };
     }
-
-    /// A committed mapping of `bytes`, anywhere.
-    pub(super) fn map(bytes: usize) -> *mut u8 {
-        // SAFETY: a fresh mapping with no placement request.
-        let mapped = unsafe {
-            VirtualAlloc(
-                std::ptr::null_mut(),
-                bytes,
-                MEM_RESERVE | MEM_COMMIT,
-                PAGE_READWRITE,
-            )
-        };
-        assert!(
-            !mapped.is_null(),
-            "could not map {bytes} bytes for a list: {}",
-            std::io::Error::last_os_error()
-        );
-        mapped.cast()
-    }
-
-    /// Release a mapping made by [`map`].
-    pub(super) fn unmap(start: *mut u8, _bytes: usize) {
-        // SAFETY: the mapping was made by `map` and is not used past this
-        // point; a release names the whole mapping with size zero.
-        let failed = unsafe { VirtualFree(start.cast(), 0, MEM_RELEASE) } == 0;
-        assert!(
-            !failed,
-            "could not unmap a list: {}",
-            std::io::Error::last_os_error()
-        );
-    }
 }
-
-/// From this many bytes a list's buffer is a mapping of its own rather than
-/// an allocation: a parsed tree's lists are freed together when the tree
-/// moves to the store, and pages that only ever held one buffer go back to
-/// the system at once, while an allocator keeps a page until every object
-/// in it is gone.
-const MAPPED_THRESHOLD: usize = 64 << 10;
 
 /// Where a list's records are.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Placement {
     /// A heap allocation, or no buffer at all.
     Heap,
-    /// A mapping of the list's own (see [`MAPPED_THRESHOLD`]).
-    Mapped,
     /// Slots of the store the list fills, leased before its records were
     /// counted; it moves out if it outgrows them.
     Claimed,
@@ -786,8 +711,8 @@ impl<T: StoreRecord> StoreVec<T> {
         self.capacity
     }
 
-    /// Requested bytes in the main allocator. Published/claimed records
-    /// and separately mapped spill buffers belong to the store budget.
+    /// Requested bytes in the main allocator. Published and claimed records
+    /// belong to the store budget.
     pub fn heap_capacity_bytes(&self) -> usize {
         if self.placement == Placement::Heap {
             self.capacity * std::mem::size_of::<T>()
@@ -874,9 +799,11 @@ impl<T: StoreRecord> StoreVec<T> {
         self.grow_to((self.capacity * 2).max(4));
     }
 
-    /// Give the list room for `capacity` records in a buffer of its own: a
-    /// larger allocation or mapping, or the mapping a list of the store
-    /// moves to when it outgrows its slots (which are zeroed again).
+    /// Give the list room for `capacity` records in a heap buffer: a larger
+    /// one, or the one a list of the store moves to when it outgrows its
+    /// slots (which are zeroed again). Every size comes from the allocator,
+    /// which hands a freed buffer's pages to the next list; a mapping of the
+    /// list's own would have the system clear new pages each time.
     fn grow_to(&mut self, capacity: usize) {
         if capacity <= self.capacity {
             return;
@@ -885,20 +812,8 @@ impl<T: StoreRecord> StoreVec<T> {
             self.placement != Placement::Published,
             "a published store list is final"
         );
-        let bytes = capacity
-            .checked_mul(std::mem::size_of::<T>())
-            .expect("a store list exceeds usize");
-        let (records, capacity, placement) = if bytes >= MAPPED_THRESHOLD {
-            let bytes = bytes.next_multiple_of(RETURN_GRANULE);
-            (
-                system::map(bytes).cast::<T>(),
-                bytes / std::mem::size_of::<T>(),
-                Placement::Mapped,
-            )
-        } else {
-            let mut list = ManuallyDrop::new(Vec::<T>::with_capacity(capacity));
-            (list.as_mut_ptr(), list.capacity(), Placement::Heap)
-        };
+        let mut buffer = ManuallyDrop::new(Vec::<T>::with_capacity(capacity));
+        let records = buffer.as_mut_ptr();
         // SAFETY: the new buffer holds `capacity` slots, more than `len`, and
         // cannot overlap the old one, whose records are then forgotten (the
         // copy is the move).
@@ -906,10 +821,10 @@ impl<T: StoreRecord> StoreVec<T> {
             std::ptr::copy_nonoverlapping(self.records.as_ptr(), records, self.len);
         }
         self.release_buffer();
-        // SAFETY: neither an allocation nor a mapping is null.
+        // SAFETY: a `Vec`'s buffer is never null.
         self.records = unsafe { NonNull::new_unchecked(records) };
-        self.capacity = capacity;
-        self.placement = placement;
+        self.capacity = buffer.capacity();
+        self.placement = Placement::Heap;
     }
 
     /// Give the buffer back without dropping the records, which were moved
@@ -920,12 +835,6 @@ impl<T: StoreRecord> StoreVec<T> {
                 // SAFETY: the parts of a heap list are a `Vec`'s; with length
                 // zero it drops no record.
                 drop(unsafe { Vec::from_raw_parts(self.records.as_ptr(), 0, self.capacity) });
-            }
-            Placement::Mapped => {
-                system::unmap(
-                    self.records.as_ptr().cast(),
-                    self.capacity * std::mem::size_of::<T>(),
-                );
             }
             Placement::Claimed | Placement::Published => {
                 scrub(

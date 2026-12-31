@@ -12,6 +12,23 @@ static GLOBAL: tsc_store::MiMalloc = tsc_store::MiMalloc;
 /// `mi_option_use_numa_nodes` = 16) but not this one.
 const MI_OPTION_PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
 
+/// How long, in milliseconds, a freed page stays with the process before it
+/// goes back to the OS. Large arenas and tables outgrow their buffers and
+/// leave old ones free; the delay returns those pages while preserving the
+/// allocator's ordinary reuse window.
+///
+/// Linux keeps the allocator's own second. A page there is 4 KiB, a quarter
+/// of the 16 KiB of a macOS page, and taking one back costs a page fault of
+/// 1.1-1.6 us that clears it: with 10 ms the emit gave each file's memory
+/// back and asked for it again for the next, which was 1-3 % of the wall
+/// time. On macOS the delay made no measurable difference to time, and 10 ms
+/// (mimalloc v2's default) keeps the footprint lower.
+const PURGE_DELAY_MS: std::ffi::c_long = if cfg!(target_os = "linux") {
+    1_000
+} else {
+    10
+};
+
 /// Ask the OS to schedule the calling thread as interactive work. On macOS
 /// that steers the thread to the performance cores for the rest of the
 /// compile (a default-class thread may be placed on an efficiency core,
@@ -111,15 +128,12 @@ const PROCESS_ALIVE: Option<fn(i32) -> bool> = Some(is_process_alive);
 const PROCESS_ALIVE: Option<fn(i32) -> bool> = None;
 
 fn main() {
+    // Before allocator and scheduling setup.
     #[cfg(feature = "phase-ledger")]
-    let mut ledger = phase_ledger::install(); // Before allocator/scheduling setup.
-                                              // Return freed pages to the OS 10 ms after they empty (mimalloc v2's
-                                              // default, pinned here). Large arenas and tables outgrow their buffers
-                                              // and leave old ones free. Delayed purging returns those pages while
-                                              // preserving the allocator's ordinary reuse window.
-                                              // SAFETY: mi_option_set only writes a process-global option value and
-                                              // has no other preconditions.
-    unsafe { libmimalloc_sys::mi_option_set(MI_OPTION_PURGE_DELAY, 10) };
+    let mut ledger = phase_ledger::install();
+    // SAFETY: mi_option_set only writes a process-global option value and
+    // has no other preconditions.
+    unsafe { libmimalloc_sys::mi_option_set(MI_OPTION_PURGE_DELAY, PURGE_DELAY_MS) };
     tsc_types::trace::set_memory_probe(memory_sample);
     tsc_compiler::pprof::set_gc(collect_memory);
     // Every worker thread and checker shard starts with the same request;

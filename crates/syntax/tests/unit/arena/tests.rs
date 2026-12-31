@@ -229,6 +229,34 @@ fn record_identities_preserve_exhaustion_without_appending() {
     assert_eq!(empty.array_end(), u32::MAX);
 }
 
+/// An emit copies a tree once and appends to the copy: the first appended
+/// nodes find room, and do not make its lists copy the tree again.
+#[test]
+fn a_copied_tree_has_room_for_the_records_added_to_it() {
+    let mut arena = NodeArena::default();
+    let nodes: Vec<_> = (0..64)
+        .map(|at| arena.alloc_missing(SyntaxKind::Identifier, at))
+        .collect();
+    for pair in nodes.chunks(2) {
+        arena.alloc_array(pair, 0, 0, false, NodeArrayRole::Children);
+    }
+    let mut copy = arena.detached_clone();
+    let room = copy.retained_storage_bytes();
+    let first = (copy.nodes().as_ptr(), copy.node_arrays().as_ptr());
+    let added: Vec<_> = (0..16)
+        .map(|at| copy.alloc_missing(SyntaxKind::Identifier, at))
+        .collect();
+    copy.alloc_array(&added, 0, 0, false, NodeArrayRole::Children);
+    assert_eq!(copy.len(), 80);
+    assert_eq!(copy.retained_storage_bytes(), room);
+    assert_eq!(
+        (copy.nodes().as_ptr(), copy.node_arrays().as_ptr()),
+        first,
+        "the copy's lists moved"
+    );
+    assert_eq!(copy.nodes()[..64], arena.nodes()[..]);
+}
+
 fn append_after_detaching_preserves_record_identities(arena: &NodeArena) {
     let nodes = arena.nodes().len();
     let arrays = arena.node_arrays().len();
