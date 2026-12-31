@@ -7,15 +7,16 @@
 //! that file can import.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 
 use tsc_checker::program::ProgramFileId;
 use tsc_checker::state::{CheckResult, CheckerState};
 use tsc_host::CompilerHost;
-use tsc_program::{ModuleResolver, PreparedProgram, ResolvedEntrypoint};
+use tsc_program::{ModuleResolver, PreparedProgram, ResolvedEntrypoint, WorkerBudget};
 use tsc_types::JsStr;
 
-use super::alias_resolver::extract_from_resolved_files;
+use super::alias_resolver::{extract_from_resolved_files, AliasFiles};
 use super::index::Index;
 use super::node_modules::{
     discover_bucket_packages, extract_package, get_package_names_in_node_modules,
@@ -786,9 +787,14 @@ impl Registry {
             project_reference_outputs: &project_reference_outputs,
             file_exclude_patterns: file_exclude_patterns.as_ref(),
         };
-        // tsgo extracts each unique package on its work group.
-        let workers = tsc_program::WorkerBudget::automatic();
+        // tsgo extracts each unique package on its work group, and parses and
+        // binds a package's entrypoints on another: the packages share the
+        // workers here, and one alone has them all.
+        let workers = WorkerBudget::automatic();
         let extract_all = |jobs: Vec<(String, &PackageJsonInfo, &str, bool)>| {
+            let share = workers.max_workers() / jobs.len().max(1);
+            let package_workers =
+                NonZeroUsize::new(share).map_or(WorkerBudget::serial(), WorkerBudget::new);
             workers.map_ordered(
                 jobs,
                 |_| 1,
@@ -798,6 +804,7 @@ impl Registry {
                         package_json,
                         package_name,
                         enable_directory_search,
+                        package_workers,
                     );
                     (realpath, result)
                 },
@@ -1018,12 +1025,10 @@ impl Registry {
                 .collect();
             let realpath = |file_name: &str| super::node_modules::realpath(fs, file_name);
             let Some((_, exports)) = extract_from_resolved_files(
-                fs,
-                host.documents(),
+                AliasFiles::new(fs, host.documents(), workers, &path_of),
                 &mut resolver,
                 &root_files,
                 &source_file_names,
-                &path_of,
                 /* record_failures */ false,
                 |alias, resolver| {
                     let mut exports = Vec::new();

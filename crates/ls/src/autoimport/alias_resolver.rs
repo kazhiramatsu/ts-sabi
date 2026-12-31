@@ -8,9 +8,10 @@
 //! tsgo reads a module's file when the checker first resolves it, a
 //! JavaScript one included (`GetSourceFileForResolvedModule` parses any
 //! file, and an alias resolution reports no resolution diagnostic); tsc-rs's
-//! checker takes its files up front, so every module the files' requests
-//! resolve to is read before the checker is made, and the checker's lookups
-//! are answered from those resolutions.
+//! checker takes its files up front, so it is built again with the files it
+//! resolved modules to until it resolved none it lacked. [`AliasFiles`] keeps
+//! the files between these checkers: each is read, parsed and its modules
+//! resolved once.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -24,10 +25,11 @@ use tsc_checker::{
     AuthoritativeSourceToken, AuthoritativeUntypedModule, CompilerOptions, InputFile,
 };
 use tsc_compiler::DocumentRegistry;
+use tsc_diagnostics::{DocumentVersion, TextSnapshot};
 use tsc_host::CompilerHost;
 use tsc_program::{
-    HostResolvedModule, ModuleExtension, ModuleResolver, PreparedSourceFile, ProgramPath,
-    ResolutionMode, ResolutionOutcome, WorkerBudget,
+    HostResolvedModule, ModuleExtension, ModuleResolver, ParseCache, PreparedSourceFile,
+    PreparsedSyntax, ProgramPath, ResolutionMode, ResolutionOutcome, WorkerBudget,
 };
 use tsc_types::{JsStr, JsString};
 
@@ -58,201 +60,235 @@ pub(super) struct AliasResolver {
 /// it resolved modules to files it had not read, again over a checker with
 /// those files too. The last answer is returned with its checker. A checker is
 /// kept until the next is built, so the next takes the documents both read.
-#[allow(clippy::too_many_arguments)]
+///
+/// The checker's program is `program_files`, with `other_files` read outside
+/// it (the second pass's files that failed a lookup); a file that cannot be
+/// read is left out. `resolver` resolves the checker's modules (tsgo's
+/// `GetResolvedModule`, ESM mode); failed lookups are recorded unless
+/// `record_failures` is off.
 pub(super) fn extract_from_resolved_files<'r, T>(
-    host: &dyn CompilerHost,
-    documents: Option<&DocumentRegistry>,
+    mut files: AliasFiles<'_>,
     resolver: &mut ModuleResolver<'r>,
     program_files: &[String],
     other_files: &[String],
-    path_of: &dyn Fn(&str) -> String,
     record_failures: bool,
     mut extract: impl FnMut(&mut AliasResolver, &mut ModuleResolver<'r>) -> T,
 ) -> Option<(AliasResolver, T)> {
-    let mut other_files = other_files.to_vec();
+    files.read(resolver, program_files);
+    let program_file_count = files.files.len();
+    if program_file_count == 0 && other_files.is_empty() {
+        return None;
+    }
+    files.read(resolver, other_files);
     let mut previous: Option<AliasResolver> = None;
     loop {
-        let mut alias = AliasResolver::new(
-            host,
-            documents,
-            resolver,
-            program_files,
-            &other_files,
-            path_of,
-            record_failures,
-        )?;
+        let mut alias = AliasResolver::new(&files, program_file_count, record_failures)?;
         drop(previous.take());
         let extracted = extract(&mut alias, resolver);
         let wanted = alias.wanted_files();
         if wanted.is_empty() {
             return Some((alias, extracted));
         }
-        other_files.extend(wanted);
+        files.read(resolver, &wanted);
         previous = Some(alias);
     }
+}
+
+/// The files an alias resolver's checkers read.
+pub(super) struct AliasFiles<'a> {
+    host: &'a dyn CompilerHost,
+    documents: Option<&'a DocumentRegistry>,
+    workers: WorkerBudget,
+    path_of: &'a dyn Fn(&str) -> String,
+    files: Vec<Arc<AliasFile>>,
+    /// Where `files` has each file asked for so far, by path: nowhere when
+    /// it cannot be read.
+    indices: Arc<HashMap<String, Option<usize>>>,
 }
 
 /// One file the checker reads.
 struct AliasFile {
     file_name: String,
     path: String,
-    text: String,
-    /// The module requests' resolutions, by specifier.
-    resolutions: Vec<(String, AuthoritativeModuleResolution)>,
-    /// The requests resolved to a file not read yet: specifier, file name.
-    unread: Vec<(String, String)>,
+    snapshot: Arc<TextSnapshot>,
+    /// The parse the requests were found in, for the first checker; the next
+    /// ones find that checker's document in the registry.
+    syntax: PreparsedSyntax,
+    /// The module requests' answers, by specifier.
+    requests: HashMap<String, ModuleAnswer>,
 }
 
-impl AliasResolver {
-    /// tsgo `newAliasResolver` with `checker.NewChecker`: a program of
-    /// `program_files`, with `other_files` read outside it (the second
-    /// pass's files that failed a lookup); a file that cannot be read is
-    /// left out. `resolver` resolves the checker's modules (tsgo's
-    /// `GetResolvedModule`, ESM mode); failed lookups are recorded unless
-    /// `record_failures` is off.
+/// What a module request resolves to.
+enum ModuleAnswer {
+    /// A file the checker reads when it asks for the module.
+    Source {
+        module: Box<HostResolvedModule>,
+        file_name: String,
+        path: String,
+    },
+    Other(AuthoritativeModuleResolution),
+}
+
+impl<'a> AliasFiles<'a> {
     pub(super) fn new(
-        host: &dyn CompilerHost,
-        documents: Option<&DocumentRegistry>,
-        resolver: &mut ModuleResolver<'_>,
-        program_files: &[String],
-        other_files: &[String],
-        path_of: &dyn Fn(&str) -> String,
-        record_failures: bool,
-    ) -> Option<Self> {
-        let options = CompilerOptions::default();
-        let mut files: Vec<AliasFile> = Vec::new();
-        let mut index_by_path: HashMap<String, usize> = HashMap::new();
-        let mut read = |file_name: &str, files: &mut Vec<AliasFile>| -> Option<usize> {
-            let path = path_of(file_name);
-            if let Some(&index) = index_by_path.get(&path) {
-                return Some(index);
+        host: &'a dyn CompilerHost,
+        documents: Option<&'a DocumentRegistry>,
+        workers: WorkerBudget,
+        path_of: &'a dyn Fn(&str) -> String,
+    ) -> Self {
+        Self {
+            host,
+            documents,
+            workers,
+            path_of,
+            files: Vec::new(),
+            indices: Arc::default(),
+        }
+    }
+
+    /// Read the files not read before, and resolve their module requests.
+    fn read(&mut self, resolver: &mut ModuleResolver<'_>, file_names: &[String]) {
+        let indices = Arc::make_mut(&mut self.indices);
+        let mut texts = Vec::new();
+        for file_name in file_names {
+            let path = (self.path_of)(file_name);
+            if indices.contains_key(&path) {
+                continue;
             }
-            let text = host
+            let text = self
+                .host
                 .read_file_js(JsStr::from_str(file_name))
                 .ok()
                 .flatten()
-                .and_then(|bytes| tsc_program::decode_host_text(bytes).ok())?;
-            index_by_path.insert(path.clone(), files.len());
-            files.push(AliasFile {
-                file_name: file_name.to_owned(),
-                path,
-                text,
-                resolutions: Vec::new(),
-                unread: Vec::new(),
-            });
-            Some(files.len() - 1)
-        };
-        for file_name in program_files {
-            read(file_name, &mut files);
-        }
-        let program_file_count = files.len();
-        if program_file_count == 0 && other_files.is_empty() {
-            return None;
-        }
-        for file_name in other_files {
-            read(file_name, &mut files);
-        }
-        // tsgo's checker reads a module's file when it resolves the module
-        // (`GetSourceFileForResolvedModule`); a request to a file this
-        // checker has not read is answered when it is read (see
-        // [`extract_from_resolved_files`]). A file read and found missing
-        // stays missing.
-        let attempted: BTreeSet<String> = program_files
-            .iter()
-            .chain(other_files)
-            .map(|file_name| path_of(file_name))
-            .collect();
-        for file in &mut files {
-            let source = {
-                let path = ProgramPath::from_js_parts(
-                    JsStr::from_str(&file.file_name),
-                    JsStr::from_str(&file.path),
-                )
-                .ok()?;
-                PreparedSourceFile::new(path, file.text.clone())
-            };
-            let specifiers: Vec<String> = tsc_program::plan_source_requests_cached(
-                &source,
-                &options,
-                documents.map(|documents| documents as &dyn tsc_program::ParseCache),
-            )
-            .map(|plan| {
-                let mut seen = BTreeSet::new();
-                plan.module_requests()
-                    .iter()
-                    .map(|key| key.specifier().to_string_lossy().into_owned())
-                    .filter(|specifier| seen.insert(specifier.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
-            let containing = file.file_name.clone();
-            for specifier in specifiers {
-                let outcome = resolver
-                    .resolve(
-                        JsStr::from_str(&containing),
-                        JsStr::from_str(&specifier),
-                        ResolutionMode::EsNext,
-                    )
-                    .unwrap_or(ResolutionOutcome::NotFound);
-                let resolution = match outcome {
-                    ResolutionOutcome::Resolved(module) if is_source(module.extension()) => {
-                        let target_name = module
-                            .resolved_file()
-                            .display()
-                            .to_string_lossy()
-                            .into_owned();
-                        let target_path = path_of(&target_name);
-                        match index_by_path.get(&target_path) {
-                            Some(&target) => resolved(&module, target),
-                            None if attempted.contains(&target_path) => {
-                                AuthoritativeModuleResolution::NotFound(
-                                    AuthoritativeNotFoundModule::default(),
-                                )
-                            }
-                            None => {
-                                file.unread.push((specifier, target_name));
-                                continue;
-                            }
-                        }
-                    }
-                    ResolutionOutcome::Resolved(module) => untyped(&module),
-                    ResolutionOutcome::NotFound => AuthoritativeModuleResolution::NotFound(
-                        AuthoritativeNotFoundModule::default(),
-                    ),
-                };
-                file.resolutions.push((specifier, resolution));
+                .and_then(|bytes| tsc_program::decode_host_text(bytes).ok());
+            let index = self.files.len() + texts.len();
+            indices.insert(path.clone(), text.is_some().then_some(index));
+            if let Some(text) = text {
+                let snapshot = TextSnapshot::new(text, DocumentVersion::default());
+                texts.push((file_name.clone(), path, snapshot));
             }
         }
+        let options = alias_options();
+        let cache = self.documents.map(|documents| documents as &dyn ParseCache);
+        let parsed = self.workers.map_ordered(
+            texts,
+            |(_, _, snapshot)| snapshot.text().len(),
+            |(file_name, path, snapshot)| {
+                let (specifiers, syntax) =
+                    module_requests(&file_name, &path, &snapshot, &options, cache);
+                (file_name, path, snapshot, specifiers, syntax)
+            },
+        );
+        for (file_name, path, snapshot, specifiers, syntax) in parsed {
+            let requests = specifiers
+                .into_iter()
+                .map(|specifier| {
+                    let answer = self.answer(resolver, &file_name, &specifier);
+                    (specifier, answer)
+                })
+                .collect();
+            self.files.push(Arc::new(AliasFile {
+                file_name,
+                path,
+                snapshot,
+                syntax,
+                requests,
+            }));
+        }
+    }
 
+    /// tsgo `aliasResolver.GetResolvedModule`'s resolution.
+    fn answer(
+        &self,
+        resolver: &mut ModuleResolver<'_>,
+        containing_file: &str,
+        specifier: &str,
+    ) -> ModuleAnswer {
+        let outcome = resolver.resolve(
+            JsStr::from_str(containing_file),
+            JsStr::from_str(specifier),
+            ResolutionMode::EsNext,
+        );
+        match outcome {
+            Ok(ResolutionOutcome::Resolved(module)) if is_source(module.extension()) => {
+                let file_name = module
+                    .resolved_file()
+                    .display()
+                    .to_string_lossy()
+                    .into_owned();
+                let path = (self.path_of)(&file_name);
+                ModuleAnswer::Source {
+                    module: Box::new(module),
+                    file_name,
+                    path,
+                }
+            }
+            Ok(ResolutionOutcome::Resolved(module)) => ModuleAnswer::Other(untyped(&module)),
+            _ => ModuleAnswer::Other(not_found()),
+        }
+    }
+}
+
+/// The specifiers a file's checker may ask for, each once, with the parse
+/// they were found in.
+fn module_requests(
+    file_name: &str,
+    path: &str,
+    snapshot: &Arc<TextSnapshot>,
+    options: &CompilerOptions,
+    cache: Option<&dyn ParseCache>,
+) -> (Vec<String>, PreparsedSyntax) {
+    let planned = ProgramPath::from_js_parts(JsStr::from_str(file_name), JsStr::from_str(path))
+        .ok()
+        .and_then(|path| {
+            let source = PreparedSourceFile::from_snapshot(path, Arc::clone(snapshot));
+            tsc_program::plan_source_requests_retaining_syntax(&source, options, cache).ok()
+        });
+    let Some((plan, syntax)) = planned else {
+        return (Vec::new(), PreparsedSyntax::empty());
+    };
+    let mut seen = BTreeSet::new();
+    let specifiers = plan
+        .module_requests()
+        .iter()
+        .map(|key| key.specifier().to_string_lossy().into_owned())
+        .filter(|specifier| seen.insert(specifier.clone()))
+        .collect();
+    (specifiers, syntax)
+}
+
+/// tsgo `aliasResolver.Options`. Its files are parsed without the options
+/// that make a file a module (`autoImportRegistryCloneHost.GetSourceFile`
+/// passes no `ExternalModuleIndicatorOptions`): only its syntax does.
+fn alias_options() -> CompilerOptions {
+    CompilerOptions {
+        no_check: Some(true),
+        module_detection: Some(MODULE_DETECTION_LEGACY),
+        ..CompilerOptions::default()
+    }
+}
+
+/// tsc `ModuleDetectionKind.Legacy`.
+const MODULE_DETECTION_LEGACY: i32 = 1;
+
+impl AliasResolver {
+    /// tsgo `newAliasResolver` with `checker.NewChecker`: a checker of the
+    /// files read so far, whose program is the first `program_file_count`.
+    fn new(
+        files: &AliasFiles<'_>,
+        program_file_count: usize,
+        record_failures: bool,
+    ) -> Option<Self> {
         let failed = Arc::new(Mutex::new(FailedLookups::default()));
         let wanted = Arc::new(Mutex::new(WantedFiles::default()));
         let provider = AliasModuleProvider {
-            unread: files
-                .iter()
-                .enumerate()
-                .flat_map(|(index, file)| {
-                    file.unread.iter().map(move |(specifier, file_name)| {
-                        ((index as u32, specifier.clone()), file_name.clone())
-                    })
-                })
-                .collect(),
-            wanted: Arc::clone(&wanted),
-            resolutions: files
-                .iter()
-                .enumerate()
-                .flat_map(|(index, file)| {
-                    file.resolutions.iter().map(move |(specifier, resolution)| {
-                        ((index as u32, specifier.clone()), resolution.clone())
-                    })
-                })
-                .collect(),
-            files: files
-                .iter()
-                .map(|file| (file.file_name.clone(), file.path.clone()))
-                .collect(),
+            files: files.files.clone(),
+            indices: Arc::clone(&files.indices),
             failed: record_failures.then(|| Arc::clone(&failed)),
+            wanted: Arc::clone(&wanted),
         };
         let file_metadata = files
+            .files
             .iter()
             .enumerate()
             .map(|(index, file)| AuthoritativeSourceMetadata {
@@ -269,41 +305,36 @@ impl AliasResolver {
                 project_reference: None,
             })
             .collect();
-        let names = files
-            .iter()
-            .map(|file| (file.file_name.clone(), file.path.clone()))
-            .collect::<Vec<_>>();
-        let files_outside_program = files.len() - program_file_count;
         let inputs = LiveCheckerInputs {
             libs: Vec::new(),
             files: files
-                .into_iter()
-                .map(|file| InputFile::new(file.file_name, file.text))
+                .files
+                .iter()
+                .map(|file| {
+                    InputFile::from_snapshot(file.file_name.as_str(), Arc::clone(&file.snapshot))
+                        .with_preparsed_syntax(file.syntax.clone())
+                })
                 .collect(),
             lib_metadata: Vec::new(),
             file_metadata,
-            // tsgo `aliasResolver.Options`.
-            options: CompilerOptions {
-                no_check: Some(true),
-                ..CompilerOptions::default()
-            },
-            current_directory: host
+            options: alias_options(),
+            current_directory: files
+                .host
                 .current_directory_js()
                 .unwrap_or_else(|_| JsString::from("/")),
-            files_outside_program,
+            files_outside_program: files.files.len() - program_file_count,
         };
         // tsgo's alias resolver takes its files from the session's parse
         // cache, as the programs do.
-        let checker = LiveChecker::new(
-            inputs,
-            Box::new(provider),
-            WorkerBudget::default(),
-            documents,
-        )
-        .ok()?;
+        let checker =
+            LiveChecker::new(inputs, Box::new(provider), files.workers, files.documents).ok()?;
         Some(Self {
             checker,
-            files: names,
+            files: files
+                .files
+                .iter()
+                .map(|file| (file.file_name.clone(), file.path.clone()))
+                .collect(),
             program_file_count,
             failed,
             wanted,
@@ -393,16 +424,17 @@ fn untyped(module: &HostResolvedModule) -> AuthoritativeModuleResolution {
     })
 }
 
+fn not_found() -> AuthoritativeModuleResolution {
+    AuthoritativeModuleResolution::NotFound(AuthoritativeNotFoundModule::default())
+}
+
 /// tsgo `aliasResolver.GetResolvedModule`: the resolutions computed for the
 /// checker's files, a failed non-relative lookup recorded.
 struct AliasModuleProvider {
-    /// By file token and specifier.
-    resolutions: HashMap<(u32, String), AuthoritativeModuleResolution>,
-    /// The requests resolved to a file not read yet, by file token and
-    /// specifier: the file's name.
-    unread: HashMap<(u32, String), String>,
-    /// The files by token: name and path.
-    files: Vec<(String, String)>,
+    /// By file token.
+    files: Vec<Arc<AliasFile>>,
+    /// [`AliasFiles::indices`].
+    indices: Arc<HashMap<String, Option<usize>>>,
     failed: Option<Arc<Mutex<FailedLookups>>>,
     wanted: Arc<Mutex<WantedFiles>>,
 }
@@ -420,39 +452,38 @@ impl AuthoritativeModuleProvider for AliasModuleProvider {
         &self,
         request: AuthoritativeModuleRequest<'_>,
     ) -> Result<AuthoritativeModuleResolution, AuthoritativeModuleLookupFailure> {
-        let specifier = request.specifier.to_string_lossy().into_owned();
-        if let Some(file_name) = self
-            .unread
-            .get(&(request.source_token.0, specifier.clone()))
-        {
-            // Resolved: no failed lookup. The next checker reads the file.
-            let mut wanted = self.wanted.lock().unwrap_or_else(PoisonError::into_inner);
-            if wanted.seen.insert(file_name.clone()) {
-                wanted.files.push(file_name.clone());
-            }
-            return Ok(AuthoritativeModuleResolution::NotFound(
-                AuthoritativeNotFoundModule::default(),
-            ));
-        }
-        let resolution = self
-            .resolutions
-            .get(&(request.source_token.0, specifier.clone()))
-            .cloned()
-            .unwrap_or_else(|| {
-                AuthoritativeModuleResolution::NotFound(AuthoritativeNotFoundModule::default())
-            });
-        if let (AuthoritativeModuleResolution::NotFound(_), Some(failed)) =
-            (&resolution, &self.failed)
+        let specifier = request.specifier.to_string_lossy();
+        let file = self.files.get(request.source_token.0 as usize);
+        let resolution = match file.and_then(|file| file.requests.get(&*specifier)) {
+            Some(ModuleAnswer::Source {
+                module,
+                file_name,
+                path,
+            }) => match self.indices.get(path) {
+                Some(Some(target)) => resolved(module, *target),
+                Some(None) => not_found(),
+                None => {
+                    // Resolved: no failed lookup. The next checker reads the file.
+                    let mut wanted = self.wanted.lock().unwrap_or_else(PoisonError::into_inner);
+                    if wanted.seen.insert(file_name.clone()) {
+                        wanted.files.push(file_name.clone());
+                    }
+                    return Ok(not_found());
+                }
+            },
+            Some(ModuleAnswer::Other(resolution)) => resolution.clone(),
+            None => not_found(),
+        };
+        if let (AuthoritativeModuleResolution::NotFound(_), Some(failed), Some(file)) =
+            (&resolution, &self.failed, file)
         {
             if !tsc_program::path_is_relative(JsStr::from_str(&specifier)) {
-                if let Some((file_name, path)) = self.files.get(request.source_token.0 as usize) {
-                    let mut failed = failed.lock().unwrap_or_else(PoisonError::into_inner);
-                    failed.targets.insert(specifier);
-                    failed
-                        .sources
-                        .entry(path.clone())
-                        .or_insert_with(|| file_name.clone());
-                }
+                let mut failed = failed.lock().unwrap_or_else(PoisonError::into_inner);
+                failed.targets.insert(specifier.into_owned());
+                failed
+                    .sources
+                    .entry(file.path.clone())
+                    .or_insert_with(|| file.file_name.clone());
             }
         }
         Ok(resolution)
@@ -463,3 +494,7 @@ impl AuthoritativeModuleProvider for AliasModuleProvider {
         false
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/autoimport_alias_resolver.rs"]
+mod tests;
