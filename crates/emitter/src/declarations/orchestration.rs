@@ -269,13 +269,14 @@ pub(crate) fn emit_declaration_unit(
         None,
         None,
         None,
+        None,
         &[],
     )?
     .finish()
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn prepare_declaration_unit(
+pub(crate) fn prepare_declaration_unit<'scope>(
     resolver: &dyn EmitResolver,
     host: &dyn EmitHost,
     preflight: &EmitPreflight,
@@ -284,8 +285,9 @@ pub(crate) fn prepare_declaration_unit(
     declaration_path: JsStr<'_>,
     declaration_map_path: Option<JsStr<'_>>,
     force_dts_emit: bool,
-    pool: Option<&crate::print_pool::EmitPrintPool>,
+    pool: Option<&crate::print_pool::EmitPrintPool<'scope, '_>>,
     credit: Option<crate::print_pool::PrintCredit>,
+    writes: Option<std::sync::Arc<crate::execute::UnitWrites<'scope>>>,
     span: Option<tsc_types::tracing::Span>,
     legacy_parameter_map_names: &[EmitResolverNode],
 ) -> Result<DeclarationWork, EmitFailure> {
@@ -483,7 +485,17 @@ pub(crate) fn prepare_declaration_unit(
                     let inputs = inputs.into_owned();
                     return Ok(DeclarationWork::Pending(pool.submit(credit, move |_| {
                         let _charge = charge;
-                        print_prepared_declaration(owned.into_result(), printer, prepared, inputs)
+                        let mut outcome = print_prepared_declaration(
+                            owned.into_result(),
+                            printer,
+                            prepared,
+                            inputs,
+                        );
+                        if let (Some(writes), Ok(unit)) = (writes, &mut outcome) {
+                            let files = [unit.map_artifact.take(), unit.artifact.take()];
+                            writes.write_declaration(files.into_iter().flatten().collect());
+                        }
+                        outcome
                     })));
                 }
             }

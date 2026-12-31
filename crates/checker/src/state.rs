@@ -2180,12 +2180,11 @@ pub struct CheckerState<'a> {
     pub(crate) host_input_snapshots: std::sync::Arc<
         rustc_hash::FxHashMap<tsc_types::JsString, std::sync::Arc<tsc_diagnostics::TextSnapshot>>,
     >,
-    /// The checker's module-specifier host view over its files, built on
-    /// the first specifier lookup and shared by the rest (the file set and
-    /// host inputs are fixed once the state is set up); see
-    /// [`CheckerState::module_specifier_host`].
-    pub(crate) basic_module_specifier_host:
-        std::cell::OnceCell<std::sync::Arc<crate::node_builder::chains::BasicModuleSpecifierHost>>,
+    /// The module-specifier host view over the program's files, built on the
+    /// first specifier lookup of any of the program's checkers and shared by
+    /// the rest (the file set and host inputs are fixed once a state is set
+    /// up); see [`CheckerState::module_specifier_host`].
+    pub(crate) basic_module_specifier_host: crate::node_builder::chains::SharedModuleSpecifierHost,
     /// tsgo Checker.externalModuleContainers: the external modules by the
     /// symbols they export, built on the first symbol whose containers are
     /// not among the modules its file imports.
@@ -3203,7 +3202,7 @@ impl<'a> CheckerState<'a> {
             outside_type_declarations: Default::default(),
             module_name_outside_program: std::cell::Cell::new(false),
             host_input_snapshots: Default::default(),
-            basic_module_specifier_host: std::cell::OnceCell::new(),
+            basic_module_specifier_host: Default::default(),
             external_module_containers: None,
             host_current_directory: "/".into(),
             host_package_json_module_types: Default::default(),

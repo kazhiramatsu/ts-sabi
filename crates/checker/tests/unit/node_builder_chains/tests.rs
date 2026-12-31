@@ -723,12 +723,12 @@ fn prepared_package_fixture() -> (BasicModuleSpecifierHost, PreparedPackageProvi
     ));
     let fallback = BasicModuleSpecifierHost {
         current_directory: "/project".into(),
-        files: [(name.clone(), Some(std::sync::Arc::clone(&snapshot)))]
+        files: [(name, Some(std::sync::Arc::clone(&snapshot)))]
             .into_iter()
             .collect(),
-        folded_files: [(name.clone(), name)].into_iter().collect(),
+        folded_files: std::sync::OnceLock::new(),
         modes: HashMap::default(),
-        symlinks: tsc_program::SymlinkFacts::default(),
+        symlinks: Default::default(),
         project_references: None,
     };
     (
@@ -821,8 +821,7 @@ fn package_input_fallback_preserves_case_policy_and_absence() {
     let name = JsString::from("/project/pkg/package.json");
     let spelling = JsString::from("/project/Pkg/package.json");
     let snapshot = fallback.files.remove(&name).expect("package entry");
-    fallback.files.insert(spelling.clone(), snapshot);
-    fallback.folded_files.insert(name.clone(), spelling);
+    fallback.files.insert(spelling, snapshot);
     for case_sensitive in [true, false] {
         let primary = PackageTextHost {
             text: None,

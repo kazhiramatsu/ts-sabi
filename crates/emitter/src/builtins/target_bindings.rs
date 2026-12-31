@@ -82,8 +82,7 @@ pub(super) struct UsedNames {
 /// The names a [`UsedNames`] started from.
 #[derive(Clone, Debug)]
 enum SharedNames {
-    /// A set collected for the purpose: the parsed census, or the identifiers
-    /// of one subtree.
+    /// A set collected for the purpose: the identifiers of one subtree.
     Set(Arc<FxHashSet<String>>),
     /// The identifiers an emit source had when the allocator was made. Their
     /// texts are hashed on the first question, which a pass that generates
@@ -120,15 +119,6 @@ impl UsedNames {
     }
 }
 
-impl From<Arc<FxHashSet<String>>> for UsedNames {
-    fn from(names: Arc<FxHashSet<String>>) -> Self {
-        Self {
-            shared: SharedNames::Set(names),
-            added: FxHashSet::default(),
-        }
-    }
-}
-
 impl From<IdentifierCensusSnapshot> for UsedNames {
     fn from(census: IdentifierCensusSnapshot) -> Self {
         Self {
@@ -146,7 +136,10 @@ impl From<BTreeSet<String>> for UsedNames {
 
 impl From<FxHashSet<String>> for UsedNames {
     fn from(names: FxHashSet<String>) -> Self {
-        Self::from(Arc::new(names))
+        Self {
+            shared: SharedNames::Set(Arc::new(names)),
+            added: FxHashSet::default(),
+        }
     }
 }
 
@@ -158,14 +151,13 @@ impl FromIterator<String> for UsedNames {
 
 /// Immutable `SourceFile.identifiers` projection used by file-level names.
 ///
-/// A transform arena also contains nodes appended by earlier passes. Filtering
-/// by parse ownership is essential: those synthetic identifiers participate
-/// in ordinary scoped name generation, but TypeScript's file-level predicate
-/// deliberately ignores them. Candidate lookup never mutates this snapshot,
-/// so two independently allocated file-level bindings can select the same
-/// spelling while retaining distinct [`GeneratedBindingId`] values. The
-/// parsed nodes never change, so the census is collected once per emit
-/// source and shared by every later reader.
+/// A transform arena also contains nodes appended by earlier passes. Leaving
+/// them out is essential: those synthetic identifiers participate in ordinary
+/// scoped name generation, but TypeScript's file-level predicate deliberately
+/// ignores them. Candidate lookup never mutates this snapshot, so two
+/// independently allocated file-level bindings can select the same spelling
+/// while retaining distinct [`GeneratedBindingId`] values. The names are the
+/// part of the source's census its parsed nodes hold.
 #[derive(Clone, Debug)]
 pub(super) struct ParsedSourceIdentifierNames(UsedNames);
 
@@ -174,42 +166,8 @@ impl ParsedSourceIdentifierNames {
         arena: &TransformArena,
         source: TransformSourceId,
     ) -> Result<Self, TransformError> {
-        let cell = arena.parsed_identifier_names_cell(source)?;
-        if let Some(names) = cell.get() {
-            return Ok(Self(UsedNames::from(Arc::clone(names))));
-        }
-        let syntax = arena.source(source)?.syntax();
-        let node_base = syntax.arena.node_base();
-        let mut names = FxHashSet::default();
-        // Most identifier texts repeat many times per file; a name already
-        // in the census is skipped before its parse ownership is checked.
-        for (offset, record) in syntax.arena.nodes().iter().enumerate() {
-            let Some(identifier) = record.as_identifier() else {
-                continue;
-            };
-            if names.contains(identifier.text()) {
-                continue;
-            }
-            let offset = u32::try_from(offset).expect("transform node count exceeds u32");
-            let id = NodeId::new(
-                node_base
-                    .checked_add(offset)
-                    .expect("transform node identity overflow"),
-            );
-            let node = TransformNode::new(source, id);
-            // A synthesized spelling does not reserve the name; a later
-            // parsed node with the same text still must.
-            if !arena.is_parsed_node(node)? {
-                continue;
-            }
-            names.insert(identifier.text().to_owned());
-        }
-        let names = Arc::new(names);
-        // A concurrent first collector of the same source (none exists: an
-        // arena is used by one thread) would have won the cell; either way
-        // the census returned is the parsed one.
-        let _ = cell.set(Arc::clone(&names));
-        Ok(Self(UsedNames::from(names)))
+        let census = arena.parsed_identifier_census(source)?;
+        Ok(Self(UsedNames::from(census)))
     }
 
     pub(super) fn contains(&self, name: &str) -> bool {

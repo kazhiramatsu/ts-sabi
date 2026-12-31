@@ -169,8 +169,8 @@ impl EmitModuleSpecifierHost for TestModuleSpecifierHost {
             .unwrap_or_default()
     }
 
-    fn symlinked_directories(&self) -> Vec<(JsString, JsString)> {
-        self.directories.clone()
+    fn symlinked_directories(&self) -> &[(JsString, JsString)] {
+        &self.directories
     }
 
     fn get_global_typings_cache_location(&self) -> Option<JsString> {
@@ -183,6 +183,41 @@ impl EmitModuleSpecifierHost for TestModuleSpecifierHost {
 
     fn redirect_targets(&self, _file_path: JsStr<'_>) -> Vec<JsString> {
         self.redirects.clone()
+    }
+}
+
+#[test]
+fn relative_paths_and_ancestors_normalize_only_the_paths_that_need_it() {
+    for (directory, target, case_sensitive, expected) in [
+        ("/a/b", "/a/b/c.ts", true, "c.ts"),
+        ("/a/b", "/a/c/d.ts", true, "../c/d.ts"),
+        ("/a/b", "/a/bc/d.ts", true, "../bc/d.ts"),
+        ("/a/B", "/a/b/c.ts", true, "../b/c.ts"),
+        ("/a/B", "/a/b/c.ts", false, "c.ts"),
+        ("/", "/a.ts", true, "a.ts"),
+        ("/a/b", "/a/b", true, ""),
+        ("/a/b/c", "/a", true, "../.."),
+        ("/a/.b", "/a/.b/..c", true, "..c"),
+        ("/a/./b/", "\\a\\b\\..\\c.ts", true, "../c.ts"),
+        ("c:/a", "d:/a/b.ts", true, "d:/a/b.ts"),
+        ("a/b", "a/c.ts", true, "../c.ts"),
+    ] {
+        assert_eq!(
+            get_relative_path_from_directory(directory, target, case_sensitive),
+            JsString::from(expected),
+            "{directory} {target}"
+        );
+    }
+    for (path, expected) in [
+        ("/a/b/", &["/a/b", "/a", "/"][..]),
+        ("/a/../b", &["/b", "/"]),
+        ("c:/a", &["c:/a", "c:/", ""]),
+        ("a/b", &["a/b", "a", ""]),
+    ] {
+        assert!(
+            ancestor_directories(path).eq(expected.iter().copied().map(JsString::from)),
+            "{path}"
+        );
     }
 }
 

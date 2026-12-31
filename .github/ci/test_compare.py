@@ -28,6 +28,17 @@ class Differences(unittest.TestCase):
         other = Answer(2, b"a", b"", (("a.js", "2"),))
         self.assertIn("emitted files", compare.preset_difference([a, a], [a, other]))
 
+    def test_the_preset_runs_again_while_no_answer_is_common(self):
+        a, b, c = (Answer(2, text, b"") for text in (b"a", b"b", b"c"))
+        base, head = compare.preset_runs(lambda: a, iter([b] * 6 + [a, b]).__next__)
+        self.assertEqual((len(base), len(head)), (7, 7))
+        self.assertIsNone(compare.preset_difference(base, head))
+        base, head = compare.preset_runs(lambda: a, lambda: a)
+        self.assertEqual((len(base), len(head)), (compare.PRESET_RUNS,) * 2)
+        base, head = compare.preset_runs(lambda: a, lambda: c)
+        self.assertEqual((len(base), len(head)), (compare.PRESET_RUNS_WITHOUT_A_COMMON_ANSWER,) * 2)
+        self.assertIn("no common answer in 20 and 20 runs", compare.preset_difference(base, head))
+
 
 class Checkers(unittest.TestCase):
     def test_reads_the_listed_configurations(self):
