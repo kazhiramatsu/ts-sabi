@@ -17,11 +17,11 @@ jobs:
       matrix:
         include:
           - {side: base, repository: "${{ github.repository }}", ref: a022d415c0f166a2ea6e5769c95c315828cbbda1, package: tsc-rs-cli, binary: tsc-rs}
-          - {side: head, repository: "${{ github.repository }}", ref: 646322e2986a1e2812d7c1ef74c2b7b02cfce00e, package: tsc-rs-cli, binary: tsc-rs}
-          - {side: d100, repository: "${{ github.repository }}", ref: 60088c3d2539b21cab1123e425879bbf3caec602, package: tsc-rs-cli, binary: tsc-rs}
-          - {side: d20, repository: "${{ github.repository }}", ref: c31fac619352edb947b6b328cafd9290e53de956, package: tsc-rs-cli, binary: tsc-rs}
           - {side: small, repository: "${{ github.repository }}", ref: d156e0b3380f949b2a0519e3a8433956f5ee21d3, package: tsc-rs-cli, binary: tsc-rs}
           - {side: small100, repository: "${{ github.repository }}", ref: 027daaa7bbf5ce49c0503ff70439e2f2c8e769d0, package: tsc-rs-cli, binary: tsc-rs}
+          - {side: small300, repository: "${{ github.repository }}", ref: 5969c20bbf55298971dfd38860c9df1a810be9e0, package: tsc-rs-cli, binary: tsc-rs}
+          - {side: docs100, repository: "${{ github.repository }}", ref: 2cc36c1ba6515ea9f54f17d49adb22c8c538ba98, package: tsc-rs-cli, binary: tsc-rs}
+          - {side: tsrs, repository: oxc-project/tsrs, ref: v7.1.0-beta.tsrs3, package: tsrs_cli, binary: tsrs}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [hono, vue, effect, typescript, playwright, next, vscode]
+        project: [hono, vue, effect, zod, typescript, playwright, next, vscode]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
