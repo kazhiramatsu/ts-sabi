@@ -32,10 +32,13 @@ short user guide.
   emitted files and syntax fingerprints on the eight projects (one thread,
   four, the default settings and the preset), the fingerprints of the vendored
   cases, and the four-checker conformance control with its known four
-  differing configurations. Both must pass. Time, cycles and peak memory
-  cannot be judged on shared runners: a measurement on the owner's machine
-  needs the owner's word first. Change `ratchets/ts71/` only with `--update`
-  at the final bytes.
+  differing configurations. Both must pass. Time, peak memory and
+  instructions are measured there too (owner's decision 2026-12-31), by hand
+  with `measure` ([docs/setup.md](docs/setup.md#github-actions)): it runs the
+  base twice a round, and a difference it does not resolve stays open. Cycles
+  and small wall-time differences need the owner's machine, and that needs the
+  owner's word first. Change `ratchets/ts71/` only with `--update` at the
+  final bytes.
 - Keep the machine's load low: one heavy job at a time, `nice -n 20`,
   `cargo -j 2`, one or two workers. Keep wall-time measurements in dedicated
   windows without concurrent builds or tests.

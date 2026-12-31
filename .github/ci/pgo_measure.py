@@ -1,17 +1,67 @@
 #!/usr/bin/env python3
-"""Shared same-runner, serial A/B measurements; GNU time and Cachegrind Ir."""
+"""Shared same-runner, serial A/B measurements; GNU time and Cachegrind Ir.
+
+measure.py takes its single runs from `sample`.
+"""
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import resource
 import statistics
 import subprocess
 import time
 
 # Allowed spread between the two Cachegrind repeats of one binary (fraction).
 IR_TOLERANCE = 0.0005
+
+
+def sample(command, prefix, directory, env, count=False, timeout=180):
+    """Run once under GNU time, or under Cachegrind to count: a row and the answer.
+
+    The files of the run are written beside `prefix`. The answer is the exit
+    code, stdout and stderr.
+    """
+    if count:
+        command = ['valgrind', '--tool=cachegrind', '--cache-sim=no',
+                   '--branch-sim=no', '--trace-children=no',
+                   f'--cachegrind-out-file={prefix}.cg', f'--log-file={prefix}.valgrind',
+                   *command]
+    else:
+        command = ['/usr/bin/time', '-v', '-o', f'{prefix}.time', *command]
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    started = time.perf_counter()
+    with Path(f'{prefix}.stdout').open('wb') as stdout, Path(f'{prefix}.stderr').open('wb') as stderr:
+        result = subprocess.run(command, cwd=directory, env=env, stdout=stdout,
+                                stderr=stderr, timeout=timeout)
+    elapsed = time.perf_counter() - started
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    name = Path(prefix).name
+    if result.returncode not in (0, 1, 2):
+        raise RuntimeError(f'{name}: abnormal exit {result.returncode}')
+    answer = (result.returncode, Path(f'{prefix}.stdout').read_bytes(),
+              Path(f'{prefix}.stderr').read_bytes())
+    if re.search(rb'TS(?:18003|5058|5083|6053)\b', answer[1] + answer[2]):
+        raise RuntimeError(f'{name}: missing input/configuration; invalid measurement')
+    row = dict(exit=result.returncode, wall_seconds=elapsed)
+    if count:
+        lines = Path(f'{prefix}.cg').read_text().splitlines()
+        events = next(line.split()[1:] for line in lines if line.startswith('events:'))
+        summary = next(line.split()[1:] for line in lines if line.startswith('summary:'))
+        row['ir'] = int(summary[events.index('Ir')])
+        if row['ir'] <= 0:
+            raise RuntimeError(f'{name}: empty instruction count')
+        log = Path(f'{prefix}.valgrind').read_text()
+        human = re.search(r'I\s+refs:\s*([0-9,]+)', log)
+        assert human and int(human[1].replace(',', '')) == row['ir']
+    else:
+        # Of every child that ended in between: runs are timed one at a time.
+        row['cpu_seconds'] = (after.ru_utime + after.ru_stime) - (before.ru_utime + before.ru_stime)
+        log = Path(f'{prefix}.time').read_text()
+        row['rss_kib'] = int(re.search(r'Maximum resident set size \(kbytes\):\s*(\d+)', log)[1])
+    return row, answer
 
 
 def measure(root, out, project, release=False, counts=True):
@@ -46,50 +96,20 @@ def measure(root, out, project, release=False, counts=True):
     if release and (a['kind'] != 'normal' or b['kind'] != 'pgo' or not b['profdata_sha256']):
         raise RuntimeError('expected normal then PGO binary with training provenance')
     def run(side, mode, iteration):
-        binary = root/'binaries'/side/'tsc-rs'
-        prefix = out/f'{side}-{mode}-{iteration}'
-        command = [str(binary), '-p', 'tsconfig.ci-pgo.json', '--noEmit', '--pretty', 'false']
-        env = base_env if mode == 'default' else env_1t
-        if mode == 'count':
-            command = ['valgrind', '--tool=cachegrind', '--cache-sim=no',
-                       '--branch-sim=no', '--trace-children=no',
-                       f'--cachegrind-out-file={prefix}.cg', f'--log-file={prefix}.valgrind',
-                       *command]
-        else:
-            command = ['/usr/bin/time', '-v', '-o', f'{prefix}.time', *command]
-        started = time.perf_counter()
-        with Path(f'{prefix}.stdout').open('wb') as stdout, Path(f'{prefix}.stderr').open('wb') as stderr:
-            result = subprocess.run(command, cwd=directory, env=env, stdout=stdout,
-                                    stderr=stderr, timeout=1800 if mode == 'count' else 180)
-        elapsed = time.perf_counter() - started
-        if result.returncode not in (0, 1, 2):
-            raise RuntimeError(f'{side}/{mode}: abnormal exit {result.returncode}')
-        identity = (result.returncode, Path(f'{prefix}.stdout').read_bytes(),
-                    Path(f'{prefix}.stderr').read_bytes())
+        command = [str(root/'binaries'/side/'tsc-rs'), '-p', 'tsconfig.ci-pgo.json', '--noEmit', '--pretty', 'false']
+        count = mode == 'count'
+        row, identity = sample(command, out/f'{side}-{mode}-{iteration}', directory,
+                               base_env if mode == 'default' else env_1t,
+                               count=count, timeout=1800 if count else 180)
         # Includes equality across native serial/default and Cachegrind,
         # and across base/head. Do not publish a speedup of changed output.
         if outputs and identity != next(iter(outputs.values())):
             raise RuntimeError(f'{side}/{mode}: diagnostic/exit identity changed')
         outputs[side, mode, iteration] = identity
-        if re.search(rb'TS(?:18003|5058|5083|6053)\b', identity[1] + identity[2]):
-            raise RuntimeError('Missing input/configuration; invalid measurement')
-        row = dict(side=side, mode=mode, iteration=iteration, exit=result.returncode,
-                   wall_seconds=elapsed, warmup=mode != 'count' and iteration == 0)
-        if mode == 'count':
-            lines = Path(f'{prefix}.cg').read_text().splitlines()
-            events = next(line.split()[1:] for line in lines if line.startswith('events:'))
-            summary = next(line.split()[1:] for line in lines if line.startswith('summary:'))
-            row['ir'] = int(summary[events.index('Ir')])
-            if row['ir'] <= 0:
-                raise RuntimeError('empty instruction count')
-            log = Path(f'{prefix}.valgrind').read_text()
-            human = re.search(r'I\s+refs:\s*([0-9,]+)', log)
-            assert human and int(human[1].replace(',', '')) == row['ir']
+        if count:
             print(f'{side}/{project}: I refs: {row["ir"]:,}', flush=True)
-        else:
-            log = Path(f'{prefix}.time').read_text()
-            row['rss_kib'] = int(re.search(r'Maximum resident set size \(kbytes\):\s*(\d+)', log)[1])
-        records.append(row)
+        records.append(dict(side=side, mode=mode, iteration=iteration,
+                            warmup=not count and iteration == 0, **row))
         (out/'samples.json').write_text(json.dumps(records, indent=2) + '\n')
     # Warm both binaries outside the reported sample; then interleave.
     for mode in ['serial', 'default']:
