@@ -275,7 +275,7 @@ impl SourceLeadingCommentPhaseVisit {
 /// trailing boundary so it cannot be emitted again after a generated `)`.
 #[derive(Debug)]
 struct DeferredExpressionSourceComments {
-    container: Option<ExpressionCommentContainer>,
+    container: ExpressionCommentContainer,
     preceding_token: Option<TokenEmission>,
     extent: DeferredSourceCommentExtent,
 }
@@ -332,11 +332,11 @@ impl DeferredExpressionSourceComments {
     const fn container_for_parent(
         parent: TransformNode,
         inherited: CommentEmissionScope,
-    ) -> Option<ExpressionCommentContainer> {
+    ) -> ExpressionCommentContainer {
         if inherited.container_pos().is_some() || inherited.container_end().is_some() {
-            Some(ExpressionCommentContainer::Scope(inherited))
+            ExpressionCommentContainer::Scope(inherited)
         } else {
-            Some(ExpressionCommentContainer::Node(parent))
+            ExpressionCommentContainer::Node(parent)
         }
     }
 
@@ -378,7 +378,7 @@ impl DeferredExpressionSourceComments {
 
     const fn nested(scope: CommentEmissionScope, extent: DeferredSourceCommentExtent) -> Self {
         Self {
-            container: Some(ExpressionCommentContainer::Scope(scope)),
+            container: ExpressionCommentContainer::Scope(scope),
             preceding_token: None,
             extent,
         }
@@ -22029,19 +22029,12 @@ impl Printer {
             .map(|token| self.token_owned_comment_phase_prefix(transformation, token, owner))
             .transpose()?
             .flatten();
-        let container_owned = deferred
-            .container
-            .map(|container| self.deferred_container_scope(transformation, container))
-            .transpose()?
-            .map(|scope| {
-                self.parent_comment_container_owned_prefix_for_owner(
-                    transformation,
-                    scope.container_pos(),
-                    owner,
-                )
-            })
-            .transpose()?
-            .flatten();
+        let container = self.deferred_container_scope(transformation, deferred.container)?;
+        let container_owned = self.parent_comment_container_owned_prefix_for_owner(
+            transformation,
+            container.container_pos(),
+            owner,
+        )?;
         self.emit_leading_comments_for_comment_phase_owner(
             transformation,
             owner,
@@ -22134,11 +22127,9 @@ impl Printer {
         if !owner_range.has_nonempty_extent() {
             return Ok(Some(TrailingSourceCommentOwnership::EmptySourceRange));
         }
-        if deferred
-            .container
-            .map(|container| self.deferred_container_scope(transformation, container))
-            .transpose()?
-            .is_some_and(|scope| scope.retains_end(owner_end))
+        if self
+            .deferred_container_scope(transformation, deferred.container)?
+            .retains_end(owner_end)
         {
             return Ok(Some(TrailingSourceCommentOwnership::RetainedByParent));
         }
@@ -23144,20 +23135,29 @@ impl Printer {
     /// parent captured, or the parent itself claimed lazily — through the
     /// same per-side producer as every eager claim — when no container
     /// was active at capture time.
+    #[inline(always)]
     fn deferred_container_scope(
         &self,
         transformation: &TransformationResult<'_>,
         container: ExpressionCommentContainer,
     ) -> Result<CommentEmissionScope, PrinterError> {
-        Ok(match container {
-            ExpressionCommentContainer::Scope(scope) => scope,
+        match container {
+            ExpressionCommentContainer::Scope(scope) => Ok(scope),
             ExpressionCommentContainer::Node(parent) => {
-                let parent_owner =
-                    self.expression_comment_phase_owner_for_node(transformation, parent)?;
-                let (pos, end) = Self::established_container_sides(parent_owner);
-                CommentEmissionScope::empty().claim_sides(pos, end)
+                self.claimed_container_scope(transformation, parent)
             }
-        })
+        }
+    }
+
+    #[cold]
+    fn claimed_container_scope(
+        &self,
+        transformation: &TransformationResult<'_>,
+        parent: TransformNode,
+    ) -> Result<CommentEmissionScope, PrinterError> {
+        let owner = self.expression_comment_phase_owner_for_node(transformation, parent)?;
+        let (pos, end) = Self::established_container_sides(owner);
+        Ok(CommentEmissionScope::empty().claim_sides(pos, end))
     }
 
     /// The active scope for one expression comment phase: the inherited
@@ -23170,8 +23170,8 @@ impl Printer {
         expression_context: EmitContext,
         owner: ExpressionCommentPhaseOwner,
     ) -> Result<CommentEmissionScope, PrinterError> {
-        let inherited = match deferred.and_then(|deferred| deferred.container) {
-            Some(container) => self.deferred_container_scope(transformation, container)?,
+        let inherited = match deferred {
+            Some(deferred) => self.deferred_container_scope(transformation, deferred.container)?,
             None => expression_context.comments(),
         };
         let (pos, end) = Self::established_container_sides(owner);
