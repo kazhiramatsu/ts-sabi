@@ -53,6 +53,14 @@ def sample(command, prefix, directory, env, count=False, timeout=180):
         events = next(line.split()[1:] for line in lines if line.startswith('events:'))
         summary = next(line.split()[1:] for line in lines if line.startswith('summary:'))
         row['ir'] = int(summary[events.index('Ir')])
+        # Diagnosis only: the instructions of each function.
+        functions, name = {}, None
+        for line in lines:
+            if line.startswith('fn='):
+                name = line[3:]
+            elif line[:1].isdigit() and name is not None:
+                functions[name] = functions.get(name, 0) + int(line.split()[1])
+        row['functions'] = {name: ir for name, ir in functions.items() if ir >= 20000}
         if row['ir'] <= 0:
             raise RuntimeError(f'{name}: empty instruction count')
         log = Path(f'{prefix}.valgrind').read_text()
