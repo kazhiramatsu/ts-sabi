@@ -2619,6 +2619,7 @@ main の code は結果 83 を含む（`crates/` の tree `46d367417`）。
 | [#1070](https://github.com/kazhiramatsu/tsc-rs/pull/1070) | 印字で node から node へ渡す値を減らす | `d296c80a4` | 52970210077 / 52970209981 |
 | [#1065](https://github.com/kazhiramatsu/tsc-rs/pull/1065) | symbol を export する外部 module の索引（tsgo の `externalModuleContainerIndex`） | `1b8095446` | 52973561108 / 52973561248 |
 | [#1063](https://github.com/kazhiramatsu/tsc-rs/pull/1063) | file ごとの list と解放した page を使い回す（Linux の purge delay は 1,000 ms） | `989510bb9` | 52959670563 / 52959670577 |
+| [#1071](https://github.com/kazhiramatsu/tsc-rs/pull/1071) | 型の record と共有 arena に大きなページ（Linux だけ） | `0263d4832` | 52984964607 / 52984964486 |
 
 - **emit の wall。** #1068 は自分の base に対して 1 thread 平均 −0.74 %、preset 平均 −0.63 %
   （8 案件、run [52965725970](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52965725970)）。
@@ -2647,9 +2648,14 @@ main の code は結果 83 を含む（`crates/` の tree `46d367417`）。
   （run [52973472664](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52973472664)）、emit は 5 案件 8 条件のうち 7 条件で −3.23〜−0.29 %
   （run [52975628836](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52975628836)）。VS Code の通常設定の emit は 12 組で +3.69 ± 4.83 %、
   CPU 時間は +0.03 %、同じ版どうしの差が −4.86 % で、この計測では決まらない。上の tsrs との比較は #1063 を含む。
-- 残り：[#1071](https://github.com/kazhiramatsu/tsc-rs/pull/1071)（Linux の huge page を型と共有 arena に）は検査と macOS の計測の途中。
+- **#1071（型と共有 arena の大きなページ）。** hosted Linux の 8 案件平均（run 52974604332）は `--noEmit` が
+  −1.82 / −1.33 / −1.92 %（通常・1 thread・preset。peak は +1.5 / +1.1 / +1.2 %）、emit が −1.24 / −1.14 %
+  （1 thread・preset。peak +0.2 / +1.0 %）。4 案件 13 条件を対で測り直しても、中央値は全部速い（52980388559）。
+  symbol の store にも頼む案は差が出ず、使わない部屋の端を返す案は得にならず、どちらも入れない。macOS の `--noEmit`
+  （52982104625、hono・playwright・next）は、同じ版どうしの差と区別できない（分解能は 1.5〜2.5 %）。
+- 残り：[#1072](https://github.com/kazhiramatsu/tsc-rs/pull/1072)（`TSRS_FAST=1` の時だけ木の node にも大きなページ）は検査の途中。
 
-main の code は #1063 までを含む（`crates/` の tree `b5ada58ad`）。
+main の code は #1071 までを含む（`crates/` の tree `d34f118ef`）。
 
 ## 構造変更の試作と評価（2026-11-07、採用なし）
 
