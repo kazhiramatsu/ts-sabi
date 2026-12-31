@@ -12,9 +12,8 @@ import measure
 
 
 def rounds(*walls):
-    """One row for each run of the rounds (base, head, again)."""
-    return [{"side": side, "mode": "--noEmit", "setting": measure.ONE_THREAD, "number": number,
-             "wall_seconds": wall, "cpu_seconds": wall, "rss_kib": 1024}
+    """The rows of the rounds (base, head, again)."""
+    return [{"side": side, "number": number, "wall_seconds": wall}
             for number, values in enumerate(walls, 1) for side, wall in zip(measure.SIDES, values)]
 
 
@@ -52,65 +51,98 @@ class Differences(unittest.TestCase):
         self.assertNotIn("**", measure.cell(found))
 
 
+# How long a stand-in for each compiler takes.
+SECONDS = {"base": 1, "head": 0.5, "tsrs": 0.625, "tsgo": 2}
+
+
+def compiler(command):
+    return Path(command[0]).parent.name.removeprefix("compiler-")
+
+
 class Project(unittest.TestCase):
-    def measure(self, sample):
-        """Three rounds and two counts of hono with a stand-in for the compilers."""
+    def setUp(self):
+        self.commands = []
+
+    def measure(self, part, amount, sample=None):
+        """Measure hono with stand-ins for the compilers."""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            for side in ("base", "head"):
-                (root / side).mkdir()
-                (root / side / "tsc-rs").write_bytes(side.encode())
-                (root / side / "revision").write_text(side + "\n")
+            for side in measure.BUILT:
+                (root / f"compiler-{side}").mkdir()
+                (root / f"compiler-{side}/compiler").write_bytes(side.encode())
+                (root / f"compiler-{side}/revision").write_text(f"{side}-revision\n")
             size = compare.Answer(0, b"Files: 362\n", b"")
             with patch.object(compare, "compile_project", return_value=size), \
-                 patch.object(measure.pgo_measure, "sample", side_effect=sample), \
-                 patch.object(measure.subprocess, "check_output", return_value="valgrind\n"), \
+                 patch.object(measure.pgo_measure, "sample", side_effect=sample or self.sample), \
+                 patch.object(measure.subprocess, "check_output", return_value="Version 7\n"), \
                  contextlib.redirect_stdout(io.StringIO()):
-                measure.measure_project("hono", root, root / "base", root / "head", root / "out", 3, 2)
+                measure.measure_project(part, "hono", root, root, root / "out", amount)
             return json.loads((root / "out/measurement.json").read_text())
 
-    @staticmethod
-    def sample(command, prefix, directory, env, count=False, timeout=0):
+    def sample(self, command, prefix, directory, env, count=False, timeout=0):
+        self.commands.append((compiler(command), command[5:], {name for name in env if name.startswith("TSRS_")}))
         if "--outDir" in command:
-            Path(command[command.index("--outDir") + 1]).mkdir()
-        wall = 1 if Path(command[0]).parent.name == "base" else 0.5
-        row = {"ir": int(wall * 1e9)} if count else {"cpu_seconds": wall, "rss_kib": 2048}
-        return {"exit": 0, "wall_seconds": wall, **row}, (0, b"", b"")
+            (Path(command[-1]) / "a.js").touch()
+        seconds = SECONDS[compiler(command)]
+        row = {"ir": int(seconds * 1e9)} if count else {"cpu_seconds": seconds, "rss_kib": 2048}
+        # The other compilers may print something else.
+        return {"exit": 0, "wall_seconds": seconds, **row}, (0, b"tsgo" if seconds == 2 else b"", b"")
 
-    def test_every_side_takes_every_place_and_the_warm_up_is_dropped(self):
-        found = self.measure(self.sample)
-        self.assertEqual(len(found["runs"]), 3 * 3 * len(measure.MODES) * len(measure.SETTINGS))
-        for mode in measure.MODES:
-            for setting in measure.SETTINGS:
-                sides = [row["side"] for row in found["runs"] if (row["mode"], row["setting"]) == (mode, setting)]
-                for place in range(3):
-                    self.assertEqual(set(sides[place::3]), set(measure.SIDES))
-        self.assertEqual({row["number"] for row in found["runs"]}, {1, 2, 3})
-        self.assertEqual(len(found["counts"]), 2 * 2 * len(measure.MODES))
+    def test_every_compiler_takes_every_place_and_the_warm_up_is_dropped(self):
+        found = self.measure("time", 20)
+        for setting, sides in ((measure.ONE_THREAD, 4), (measure.DEFAULT, 5), (measure.PRESET, 4)):
+            for mode in measure.MODES:
+                order = [row["side"] for row in found["rows"] if (row["mode"], row["setting"]) == (mode, setting)]
+                self.assertEqual(len(order), 20 * sides)
+                for place in range(sides):
+                    self.assertEqual(sorted(order[place::sides]),
+                                     sorted([*measure.SIDES, *measure.others_with(setting)] * (20 // sides)))
+        self.assertEqual({row["number"] for row in found["rows"]}, set(range(1, 21)))
 
-        text = measure.report([found])
-        self.assertIn("Base `base`, change `head`", text)
+    def test_each_compiler_gets_the_setting_in_its_own_way(self):
+        self.measure("time", 1)
+        settings = {(side, tuple(argument for argument in arguments if argument in ("--singleThreaded", "--fast")),
+                     tuple(sorted(variables))) for side, arguments, variables in self.commands}
+        ours = {((), ("TSRS_CHECKERS", "TSRS_WORKERS")), ((), ()), ((), ("TSRS_FAST",))}
+        self.assertEqual(settings, {("base", *way) for way in ours} | {("head", *way) for way in ours}
+                         | {("tsgo", (), ()), ("tsrs", (), ()), ("tsrs", ("--singleThreaded",), ()),
+                            ("tsrs", ("--fast",), ())})
+
+    def test_the_report_of_both_measurements(self):
+        time, count = self.measure("time", 3), self.measure("count", 2)
+        self.assertEqual(len(count["rows"]), 2 * len(measure.COUNTED) * len(measure.MODES))
+        text = measure.report([time, count])
+        self.assertIn("Base `base-revision`, change `head-revision`", text)
         self.assertIn("| hono | 1,000 ms | -50.00 % (+0.00 %, 6/6)", text)
-        self.assertIn("| hono | emit | 1.000 G | **-50.00 %** | +0.00 %, +0.00 % |", text)
-        self.assertIn("| hono | 3 of 3 |", text)
+        self.assertIn("| Project | tsgo | tsrs | tsc-rs |", text)
+        self.assertIn("| hono | 2,000 ms · 2 MiB | 625 ms · 2 MiB | 500 ms · 2 MiB | -20.00 % (3/3) "
+                      "| -20.00 % (3/3) | +0.00 % (0/3) |", text)
+        self.assertIn("| mean of 1 | | | | -20.00 % | -20.00 % | +0.00 % |", text)
+        self.assertIn("| Project | tsrs --fast | tsc-rs |", text)
+        self.assertIn("| hono | emit | 1.000 G | **-50.00 %** | +0.00 %, +0.00 % | 0.625 G | -20.00 % |", text)
+        self.assertIn("| hono | time, 3 of 3 |", text)
+        # One of the two is enough for a report.
+        self.assertNotIn("Instructions", measure.report([time]))
+        self.assertNotIn("Base wall", measure.report([count]))
 
     def test_changed_output_is_not_measured(self):
         def sample(command, prefix, directory, env, count=False, timeout=0):
             row, answer = self.sample(command, prefix, directory, env, count)
-            return row, answer if row["wall_seconds"] == 1 else (0, b"other", b"")
-        with self.assertRaisesRegex(SystemExit, "printed something else"):
-            self.measure(sample)
+            return row, (0, b"other", b"") if compiler(command) == "head" else answer
+        for part in ("time", "count"):
+            with self.assertRaisesRegex(SystemExit, "printed something else"):
+                self.measure(part, 1, sample)
 
     def test_the_preset_may_print_another_answer(self):
         def sample(command, prefix, directory, env, count=False, timeout=0):
             row, answer = self.sample(command, prefix, directory, env, count)
             return row, (0, prefix.name.encode(), b"") if "TSRS_FAST" in env else answer
-        self.assertEqual(len(self.measure(sample)["counts"]), 8)
+        self.assertEqual(len(self.measure("time", 1, sample)["rows"]), 2 * (4 + 5 + 4))
 
     def test_two_comparisons_are_not_put_in_one_report(self):
-        found = self.measure(self.sample)
-        with self.assertRaisesRegex(SystemExit, "2 different comparisons"):
-            measure.report([found, {**found, "revisions": {"base": "a", "head": "b"}}])
+        found = self.measure("time", 1)
+        with self.assertRaisesRegex(SystemExit, "different comparisons"):
+            measure.report([found, {**found, "revisions": {**found["revisions"], "tsrs": "another"}}])
 
 
 if __name__ == "__main__":
