@@ -9136,20 +9136,21 @@ impl<'a> CheckerState<'a> {
             .exports()
             .get(tsc_types::InternalSymbolName::EXPORT_EQUALS)
             .copied();
+        let target = self.resolved_target(symbol)?;
         if let Some(export_equals) = export_equals {
-            if self.symbol_if_same_reference(export_equals, symbol)? {
+            if self.resolved_target(export_equals)? == target {
                 return Ok(Some(container));
             }
         }
         let exports = self.get_exports_of_symbol(container)?;
         let escaped = self.binder.symbol(symbol).escaped_name;
         if let Some(&quick) = exports.get(escaped) {
-            if self.symbol_if_same_reference(quick, symbol)? {
+            if self.resolved_target(quick)? == target {
                 return Ok(Some(quick));
             }
         }
-        for (_, &exported) in exports.iter() {
-            if self.symbol_if_same_reference(exported, symbol)? {
+        for &exported in exports.values() {
+            if self.resolved_target(exported)? == target {
                 return Ok(Some(exported));
             }
         }
@@ -9164,15 +9165,16 @@ impl<'a> CheckerState<'a> {
         s1: SymbolId,
         s2: SymbolId,
     ) -> CheckResult<bool> {
-        let merged1 = self.get_merged_symbol(s1);
-        let resolved1 = self
-            .resolve_symbol_ex(Some(merged1), false)?
+        Ok(self.resolved_target(s1)? == self.resolved_target(s2)?)
+    }
+
+    /// tsgo-port: getResolvedTarget @7.1 (checker/checker.go:14650-14652)
+    pub(crate) fn resolved_target(&mut self, symbol: SymbolId) -> CheckResult<SymbolId> {
+        let merged = self.get_merged_symbol(symbol);
+        let resolved = self
+            .resolve_symbol_ex(Some(merged), false)?
             .expect("resolveSymbol(Some) is Some");
-        let merged2 = self.get_merged_symbol(s2);
-        let resolved2 = self
-            .resolve_symbol_ex(Some(merged2), false)?
-            .expect("resolveSymbol(Some) is Some");
-        Ok(self.get_merged_symbol(resolved1) == self.get_merged_symbol(resolved2))
+        Ok(self.get_merged_symbol(resolved))
     }
 
     /// tsgo-port: createAccessFromSymbolChain's lookup of a link's name in

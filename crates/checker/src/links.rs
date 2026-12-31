@@ -1069,12 +1069,12 @@ pub struct SymbolLinksCold {
     /// read by the display path.
     pub specifier_cache: SparseLinks<SymbolId, Option<ModuleSpecifierCache>>,
     /// tsc links.extendedContainersByFile (getAlternativeContainingModules
-    /// 49954-49973): per enclosing Program file, the re-exporting module
-    /// chains (module, alias) found through that file's imports.
-    pub extended_containers_by_file: SparseLinks<SymbolId, FxHashMap<usize, Vec<Vec<SymbolId>>>>,
+    /// 49954-49973): per enclosing Program file, the re-exporting modules
+    /// found through that file's imports.
+    pub extended_containers_by_file: SparseLinks<SymbolId, FxHashMap<usize, Vec<SymbolId>>>,
     /// tsc links.extendedContainers (49976-49988): the program-wide
     /// fallback over every external module, computed once per symbol.
-    pub extended_containers: SparseLinks<SymbolId, Option<Vec<Vec<SymbolId>>>>,
+    pub extended_containers: SparseLinks<SymbolId, Option<Vec<SymbolId>>>,
     /// tsc SymbolLinks.referenced (markAliasSymbolAsReferenced 71930)
     /// — alias accessibility/emit bookkeeping. This is deliberately
     /// distinct from Symbol.isReferenced ([`LinksTables::symbol_is_referenced`]):
@@ -4219,18 +4219,18 @@ impl LinksTables {
         &mut self,
         id: SymbolId,
         file_index: usize,
-        chains: Vec<Vec<SymbolId>>,
+        modules: Vec<SymbolId>,
     ) {
         self.symbol_cold
             .extended_containers_by_file
             .slot(id)
-            .insert(file_index, chains);
+            .insert(file_index, modules);
     }
 
     /// tsc-port: getAlternativeContainingModules @6.0.3
     /// (links.extendedContainers write, _tsc.js:49988)
-    pub fn set_symbol_extended_containers(&mut self, id: SymbolId, chains: Vec<Vec<SymbolId>>) {
-        self.symbol_cold.extended_containers.set(id, Some(chains));
+    pub fn set_symbol_extended_containers(&mut self, id: SymbolId, modules: Vec<SymbolId>) {
+        self.symbol_cold.extended_containers.set(id, Some(modules));
     }
 
     /// tsrs-native: grouped LinksTables setter for tsc

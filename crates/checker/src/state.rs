@@ -2185,6 +2185,11 @@ pub struct CheckerState<'a> {
     /// the rest (the file set and host inputs are fixed once a state is set
     /// up); see [`CheckerState::module_specifier_host`].
     pub(crate) basic_module_specifier_host: crate::node_builder::chains::SharedModuleSpecifierHost,
+    /// tsgo Checker.externalModuleContainers: the external modules by the
+    /// symbols they export, built on the first symbol whose containers are
+    /// not among the modules its file imports.
+    pub(crate) external_module_containers:
+        Option<crate::node_builder::chains::ExternalModuleContainers>,
     /// tsrs-native: the harness ProgramJson `cwd` (tsc
     /// host.getCurrentDirectory). The oracle host absolutizes every
     /// program fileName against it (program-host.mjs
@@ -3198,6 +3203,7 @@ impl<'a> CheckerState<'a> {
             module_name_outside_program: std::cell::Cell::new(false),
             host_input_snapshots: Default::default(),
             basic_module_specifier_host: Default::default(),
+            external_module_containers: None,
             host_current_directory: "/".into(),
             host_package_json_module_types: Default::default(),
             host_package_json_values: Default::default(),
