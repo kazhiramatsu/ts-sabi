@@ -604,7 +604,7 @@ impl Files<'_, '_> {
         Some(DocumentSymbol {
             name: text,
             detail: None,
-            kind: symbol_kind_from_node(self, node),
+            kind: symbol_kind_from_node(source, node),
             tags: None,
             deprecated: None,
             range,
@@ -1095,7 +1095,7 @@ impl Request<'_, '_> {
         }
         Some(SymbolInformation {
             name: name.to_owned(),
-            kind: symbol_kind_from_node(self, declaration),
+            kind: symbol_kind_from_node(source, declaration),
             tags: None,
             container_name,
             deprecated: None,
@@ -1535,9 +1535,8 @@ fn list(source: &SourceFile, list: Option<tsc_syntax::NodeArrayId>) -> Vec<NodeI
 }
 
 /// tsgo `getSymbolKindFromNode`.
-pub(crate) fn symbol_kind_from_node(request: &Request<'_, '_>, node: NodeId) -> SymbolKind {
-    let source = request.state.binder.source_of_node(node);
-    match request.node_kind(node) {
+pub(crate) fn symbol_kind_from_node(source: &SourceFile, node: NodeId) -> SymbolKind {
+    match source.arena.node(node).kind {
         SyntaxKind::SourceFile => {
             if source.external_module_indicator.is_some() {
                 SymbolKind::MODULE

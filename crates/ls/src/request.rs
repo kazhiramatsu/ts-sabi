@@ -5,7 +5,7 @@
 use tsc_checker::program::ProgramBinder;
 use tsc_checker::state::{CheckResult, CheckerState};
 use tsc_lsproto::{Position, ResolvedClientCapabilities};
-use tsc_syntax::SourceFile;
+use tsc_syntax::{NodeArrayId, NodeId, SourceFile, SyntaxKind};
 use tsc_types::JsString;
 
 use crate::language_service::{Host, LanguageService, LsError};
@@ -96,6 +96,21 @@ impl LanguageService<'_> {
 }
 
 impl Files<'_, '_> {
+    pub(crate) fn node_kind(&self, node: NodeId) -> SyntaxKind {
+        self.binder.node_record(node).kind
+    }
+
+    /// tsgo `Node.Parent`.
+    pub(crate) fn parent_of(&self, node: NodeId) -> Option<NodeId> {
+        self.binder.node_record(node).parent
+    }
+
+    /// The nodes of a list (none without one).
+    pub(crate) fn node_list(&self, list: Option<NodeArrayId>) -> Vec<NodeId> {
+        list.map(|list| self.binder.node_array(list).nodes.to_vec())
+            .unwrap_or_default()
+    }
+
     /// tsgo `sourceFileProjections`: a file, then its content mapper's
     /// supplemental outputs.
     pub(crate) fn source_projections(&self, file: usize) -> Vec<usize> {
