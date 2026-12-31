@@ -1,0 +1,28 @@
+name: diagnose
+on:
+  push:
+    branches: [diag/checks]
+permissions:
+  contents: read
+env:
+  CARGO_BUILD_JOBS: "2"
+  CARGO_INCREMENTAL: "0"
+  RUSTC_WRAPPER: ""
+jobs:
+  checks:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: fmt, run: "cargo fmt --all --check"}
+          - {part: clippy, run: "cargo clippy --locked -p tsc-rs-emitter -p tsc-rs-compiler --all-targets -- -D warnings"}
+          - {part: test, run: "cargo test --locked -p tsc-rs-emitter --no-fail-fast"}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: "30e6dc53fea0ad4feaef359979dd83de46791be0"
+      - run: ${{ matrix.run }}
