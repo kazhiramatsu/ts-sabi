@@ -24,7 +24,7 @@ use tsc_types::{
 
 use crate::check::can_use_property_access;
 use crate::modules::ModuleResolutionMode;
-use crate::state::{CheckAbort, CheckerState, PackageJsonModuleType};
+use crate::state::{CheckAbort, CheckResult, CheckerState, PackageJsonModuleType};
 
 use super::signatures::type_parameter_to_declaration;
 use super::specifier::{
@@ -944,11 +944,9 @@ fn symbol_chain_with_reexport_containers(
         // ordinary container(s) (_tsc.js:50035, 50046); a symbol without any
         // container yields no parents at all (50011-50013).
         if !parents.is_empty() {
-            for chain in alternative_containing_module_chains(checker, context, walk_from)? {
-                if let Some(&module) = chain.first() {
-                    if !parents.contains(&module) {
-                        parents.push(module);
-                    }
+            for module in alternative_containing_modules(checker, context, walk_from)? {
+                if !parents.contains(&module) {
+                    parents.push(module);
                 }
             }
         }
@@ -1107,20 +1105,168 @@ pub(super) fn symbol_is_shadowed_in_synthetic_scope(
     shadowed
 }
 
-/// tsc-port: getAlternativeContainingModules @6.0.3
-/// tsc-hash: 2993e3c865bd02307b93e7eb47d2eaea892fd2e3b321ba2bb78612cb66c60724
-/// tsc-span: _tsc.js:49949-49988
+/// The external modules of the program by the symbols they export (tsgo
+/// `externalModuleContainerIndex`, checker/symbolaccessibility.go:216-220):
+/// one walk over the export tables answers every symbol's containers.
+#[derive(Debug, Default)]
+pub(crate) struct ExternalModuleContainers {
+    /// Whether the walk is over: an alias it resolves can ask for the
+    /// containers of another symbol before that.
+    complete: bool,
+    /// The resolved target of an export and the file of a module exporting
+    /// it, in order and each pair once.
+    by_target: Vec<(SymbolId, usize)>,
+    /// The file of each module's symbol.
+    files: HashMap<SymbolId, usize>,
+}
+
+impl CheckerState<'_> {
+    /// The symbol of `file` when the file is an external module.
+    fn external_module_symbol(&self, file: usize) -> Option<SymbolId> {
+        let source = self.binder.source(file);
+        source.external_module_indicator.as_ref()?;
+        let symbol = self.binder.node_symbol(source.root)?;
+        Some(self.get_merged_symbol(symbol))
+    }
+
+    /// tsgo-port: getExternalModuleContainers @7.1
+    /// (checker/symbolaccessibility.go:229-249): the external modules that
+    /// contain `symbol`, in the program's file order.
+    ///
+    /// A file whose records the fast preset releases is passed over, unless
+    /// it is `printed`, the file printed for: no other file refers to it and
+    /// its export table holds no alias, so it has no chain to a symbol of
+    /// another file - and its records may be gone.
+    pub(crate) fn external_module_containers(
+        &mut self,
+        symbol: SymbolId,
+        printed: usize,
+    ) -> CheckResult<Vec<SymbolId>> {
+        if self.external_module_containers.is_none() {
+            self.build_external_module_containers()?;
+        }
+        if !self
+            .external_module_containers
+            .as_ref()
+            .is_some_and(|index| index.complete)
+        {
+            return self.scan_external_module_containers(symbol, printed);
+        }
+        let target = self.resolved_target(symbol)?;
+        let index = self
+            .external_module_containers
+            .as_ref()
+            .expect("the index is complete");
+        let from = index
+            .by_target
+            .partition_point(|&(exported, _)| exported < target);
+        let mut files = index.by_target[from..]
+            .iter()
+            .take_while(|&&(exported, _)| exported == target)
+            .map(|&(_, file)| file)
+            .collect::<Vec<_>>();
+        // The parent module contains the symbol even when the symbol is
+        // absent from its exports.
+        let mut absent = self
+            .get_parent_of_symbol(symbol)
+            .and_then(|parent| index.files.get(&parent).copied());
+        if self.releases_file(printed) {
+            if let Some(module) = self.external_module_symbol(printed) {
+                if self
+                    .alias_for_symbol_in_container(module, symbol)?
+                    .is_some()
+                {
+                    absent = Some(printed);
+                }
+            }
+        }
+        if let Some(file) = absent {
+            if let Err(at) = files.binary_search(&file) {
+                files.insert(at, file);
+            }
+        }
+        Ok(files
+            .into_iter()
+            .filter_map(|file| self.external_module_symbol(file))
+            .collect())
+    }
+
+    /// tsgo-port: buildExternalModuleContainerIndex @7.1
+    /// (checker/symbolaccessibility.go:251-272)
+    fn build_external_module_containers(&mut self) -> CheckResult<()> {
+        self.external_module_containers = Some(ExternalModuleContainers::default());
+        let mut index = ExternalModuleContainers::default();
+        for file in 0..self.binder.file_count() {
+            if self.releases_file(file) {
+                continue;
+            }
+            let Some(container) = self.external_module_symbol(file) else {
+                continue;
+            };
+            index.files.insert(container, file);
+            let exports = self.get_exports_of_symbol(container)?;
+            for &exported in exports.values() {
+                index.by_target.push((self.resolved_target(exported)?, file));
+            }
+            let export_equals = self
+                .binder
+                .symbol(container)
+                .exports()
+                .get(tsc_types::InternalSymbolName::EXPORT_EQUALS)
+                .copied();
+            if let Some(export_equals) = export_equals {
+                let target = self.resolved_target(export_equals)?;
+                index.by_target.push((target, file));
+            }
+        }
+        index.by_target.sort_unstable();
+        index.by_target.dedup();
+        index.by_target.shrink_to_fit();
+        index.complete = true;
+        self.external_module_containers = Some(index);
+        Ok(())
+    }
+
+    /// tsgo-port: scanExternalModuleContainers @7.1
+    /// (checker/symbolaccessibility.go:274-285)
+    fn scan_external_module_containers(
+        &mut self,
+        symbol: SymbolId,
+        printed: usize,
+    ) -> CheckResult<Vec<SymbolId>> {
+        let mut containers = Vec::new();
+        for file in 0..self.binder.file_count() {
+            if file != printed && self.releases_file(file) {
+                continue;
+            }
+            let Some(container) = self.external_module_symbol(file) else {
+                continue;
+            };
+            if self
+                .alias_for_symbol_in_container(container, symbol)?
+                .is_some()
+            {
+                containers.push(container);
+            }
+        }
+        Ok(containers)
+    }
+}
+
+/// tsgo-port: getAlternativeContainingModules @7.1
+/// (checker/symbolaccessibility.go:169-214): the modules that export
+/// `symbol`, those the enclosing file imports when there are any.
 ///
 /// The shared display slice deliberately omits the enclosing-file import
 /// candidates because its non-emitting callers do not have the declaration
 /// tracker's module-specifier host. The NodeBuilder caller does: reconstruct
 /// `SourceFile.imports`, resolve each module, and retain the modules whose
 /// export table contains the symbol by reference.
-fn alternative_containing_module_chains(
+fn alternative_containing_modules(
     checker: &mut CheckerState<'_>,
     context: &NodeBuilderContext<'_>,
     symbol: SymbolId,
-) -> BuildResult<Vec<Vec<SymbolId>>> {
+) -> BuildResult<Vec<SymbolId>> {
     let Some(enclosing) = context.enclosing_declaration else {
         return Ok(Vec::new());
     };
@@ -1179,15 +1325,12 @@ fn alternative_containing_module_chains(
                 module
             }
         };
-        let alias = alias_for_symbol_in_module(checker, context, module, symbol)?;
-        let Some(alias) = alias else {
-            continue;
-        };
-        let mut chain = vec![module];
-        if alias != module {
-            chain.push(alias);
+        let alias = checker
+            .alias_for_symbol_in_container(module, symbol)
+            .map_err(|abort| checker_abort_error(checker, context, abort))?;
+        if alias.is_some() {
+            results.push(module);
         }
-        results.push(chain);
     }
     if !results.is_empty() {
         checker
@@ -1206,90 +1349,14 @@ fn alternative_containing_module_chains(
     }
 
     // Once the per-containing-file import cache misses, upstream computes
-    // the symbol-wide fallback by scanning every external source file.
-    // A file whose records the fast preset releases is passed over, unless
-    // it is the file printed for: no other file refers to it and its export
-    // table holds no alias, so it has no chain to a symbol of another file -
-    // and its records may be gone.
-    let modules = (0..checker.binder.file_count())
-        .filter(|&index| index == file_index || !checker.releases_file(index))
-        .filter_map(|index| {
-            let root = checker.binder.source(index).root;
-            checker
-                .binder
-                .is_external_module_of_node(root)
-                .then(|| checker.binder.node_symbol(root))
-                .flatten()
-        })
-        .map(|module| checker.get_merged_symbol(module))
-        .collect::<Vec<_>>();
-    for module in modules {
-        let Some(alias) = alias_for_symbol_in_module(checker, context, module, symbol)? else {
-            continue;
-        };
-        let mut chain = vec![module];
-        if alias != module {
-            chain.push(alias);
-        }
-        results.push(chain);
-    }
+    // the symbol-wide fallback over every external source file.
+    let results = checker
+        .external_module_containers(symbol, file_index)
+        .map_err(|abort| checker_abort_error(checker, context, abort))?;
     checker
         .links
         .set_symbol_extended_containers(symbol, results.clone());
     Ok(results)
-}
-
-/// tsc-port: getAliasForSymbolInContainer @6.0.3
-/// tsc-hash: 33333377bf20d625fbd2b1ed3577e8e1ff93b9385d89c1fd0818cf487e348c63
-/// tsc-span: _tsc.js:50065-50083
-fn alias_for_symbol_in_module(
-    checker: &mut CheckerState<'_>,
-    context: &NodeBuilderContext<'_>,
-    module: SymbolId,
-    symbol: SymbolId,
-) -> BuildResult<Option<SymbolId>> {
-    if checker.get_parent_of_symbol(symbol) == Some(module) {
-        return Ok(Some(symbol));
-    }
-    let export_equals = checker
-        .binder
-        .symbol(module)
-        .exports()
-        .get(tsc_types::InternalSymbolName::EXPORT_EQUALS)
-        .copied();
-    if let Some(export_equals) = export_equals {
-        if checker
-            .get_symbol_if_same_reference(export_equals, symbol)
-            .map_err(|abort| checker_abort_error(checker, context, abort))?
-            .is_some()
-        {
-            return Ok(Some(module));
-        }
-    }
-    let exports = checker
-        .get_exports_of_symbol(module)
-        .map_err(|abort| checker_abort_error(checker, context, abort))?;
-    let escaped_name = checker.binder.symbol(symbol).escaped_name;
-    if let Some(candidate) = exports.get(escaped_name).copied() {
-        if checker
-            .get_symbol_if_same_reference(candidate, symbol)
-            .map_err(|abort| checker_abort_error(checker, context, abort))?
-            .is_some()
-        {
-            return Ok(Some(candidate));
-        }
-    }
-    let candidates = exports.values().copied().collect::<Vec<_>>();
-    for candidate in candidates {
-        if checker
-            .get_symbol_if_same_reference(candidate, symbol)
-            .map_err(|abort| checker_abort_error(checker, context, abort))?
-            .is_some()
-        {
-            return Ok(Some(candidate));
-        }
-    }
-    Ok(None)
 }
 
 fn module_specifier_is_relative(specifier: &tsc_types::JsString) -> bool {

@@ -394,6 +394,82 @@ fn external_symbol_uses_lane_h_relative_import_type_and_threads_arguments() {
 }
 
 #[test]
+fn the_index_of_external_modules_answers_as_the_scan_of_every_module() {
+    let files = [
+        (
+            "/project/source.ts",
+            "export interface Shape {}\nexport class Circle {}\nexport default Circle;\n",
+        ),
+        (
+            "/project/renamed.ts",
+            "export { Shape as Form } from \"./source\";\nexport interface Own {}\n",
+        ),
+        ("/project/star.ts", "export * from \"./renamed\";\n"),
+        // `Beside` is not among the exports of a module with an `export =`,
+        // and the module contains it all the same.
+        (
+            "/project/equals.ts",
+            "import { Circle } from \"./source\";\nexport interface Beside {}\nexport = Circle;\n",
+        ),
+        ("/project/script.ts", "interface Global {}\n"),
+        ("/project/main.ts", "export {};\n"),
+    ];
+    with_program_state(&files, &CompilerOptions::default(), |checker| {
+        let cases = [
+            (0, SyntaxKind::InterfaceDeclaration, "Shape", vec![0, 1, 2]),
+            (0, SyntaxKind::ClassDeclaration, "Circle", vec![0, 3]),
+            (1, SyntaxKind::InterfaceDeclaration, "Own", vec![1, 2]),
+            (3, SyntaxKind::InterfaceDeclaration, "Beside", vec![3]),
+            (4, SyntaxKind::InterfaceDeclaration, "Global", vec![]),
+        ];
+        for (file, kind, name, expected) in cases {
+            let symbol = declaration_symbol(checker, file, kind, name);
+            let expected = expected
+                .into_iter()
+                .map(|file| checker.external_module_symbol(file).expect("a module"))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                checker.scan_external_module_containers(symbol, 5).unwrap(),
+                expected,
+                "{name} by the scan"
+            );
+            assert_eq!(
+                checker.external_module_containers(symbol, 5).unwrap(),
+                expected,
+                "{name} by the index"
+            );
+        }
+    });
+}
+
+#[test]
+fn the_index_of_external_modules_leaves_released_files_out_but_for_the_printed_one() {
+    let files = [
+        ("/project/leaf.ts", "export interface Shape {}\n"),
+        ("/project/main.ts", "export interface Main {}\n"),
+    ];
+    with_program_state(&files, &CompilerOptions::default(), |checker| {
+        checker.released_leaves = std::sync::Arc::from(vec![true, false]);
+        let leaf = checker.external_module_symbol(0).expect("a module");
+        let shape = declaration_symbol(checker, 0, SyntaxKind::InterfaceDeclaration, "Shape");
+        for (printed, expected) in [(1, vec![]), (0, vec![leaf])] {
+            assert_eq!(
+                checker
+                    .scan_external_module_containers(shape, printed)
+                    .unwrap(),
+                expected,
+                "by the scan, printing file {printed}"
+            );
+            assert_eq!(
+                checker.external_module_containers(shape, printed).unwrap(),
+                expected,
+                "by the index, printing file {printed}"
+            );
+        }
+    });
+}
+
+#[test]
 fn computed_entity_chain_and_write_computed_props_keep_computed_shapes() {
     let source = "declare const key: unique symbol;\n\
                   class Container { static [key]: number; }";
