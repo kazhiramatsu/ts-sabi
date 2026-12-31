@@ -844,6 +844,10 @@ impl ProgramSnapshot {
     /// checker builds the table or waits for the one that does; without the
     /// call the first checker to read the table builds it.
     pub fn warm_path_index(&self) {
+        self.checker_tables();
+    }
+
+    fn checker_tables(&self) -> &ProgramCheckerTables {
         self.checker_tables.get_or_init(|| {
             let sources = self
                 .documents
@@ -851,7 +855,48 @@ impl ProgramSnapshot {
                 .map(|document| document.source())
                 .collect::<Vec<_>>();
             ProgramCheckerTables::build(&sources)
-        });
+        })
+    }
+
+    /// The index of the file named `file_name`, as the Program (which names
+    /// each file once) spells it: found in the module resolver's path table.
+    pub(crate) fn file_index(&self, file_name: JsStr<'_>) -> Option<usize> {
+        let named = |index: &usize| self.documents[*index].source().file_name.as_js() == file_name;
+        let path =
+            crate::state::CheckerState::normalized_js_program_path_text(file_name, "".into());
+        let index = self
+            .checker_tables()
+            .path_index
+            .get(path.as_js().as_bytes())?;
+        // A later file with the same path under another spelling has the
+        // table's entry.
+        Some(*index)
+            .filter(named)
+            .or_else(|| (0..*index).find(named))
+    }
+
+    /// tsgo `ReuseProgram`: this snapshot with another document for some of
+    /// its files, which keep their names and membership facts.
+    pub(crate) fn with_replaced_documents(
+        &self,
+        replaced: impl IntoIterator<Item = (usize, Arc<BoundDocument>)>,
+    ) -> Self {
+        let mut documents = self.documents.clone();
+        for (index, document) in replaced {
+            debug_assert_eq!(
+                documents[index].source().file_name,
+                document.source().file_name
+            );
+            documents[index] = document;
+        }
+        Self {
+            documents,
+            file_facts: self.file_facts.clone(),
+            owner_routes: Arc::default(),
+            // The path table reads only the files' names.
+            checker_tables: Arc::clone(&self.checker_tables),
+            checker_starts: Arc::default(),
+        }
     }
 
     /// tsrs-native: returns all ordered immutable document handles.

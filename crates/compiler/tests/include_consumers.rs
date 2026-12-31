@@ -232,15 +232,16 @@ fn a_reused_program_starts_with_unrendered_details() {
         }
         let host = host.build().unwrap();
         let documents = tsc_compiler::DocumentRegistry::new();
-        let reused = LiveProgram::reuse(
-            &program,
-            source.path().canonical(),
-            "export {}; // replacement\n".to_owned(),
-            &host,
-            &documents,
-        )
-        .expect("the dependency's requests and diagnostic ownership are unchanged")
-        .unwrap();
+        let live = LiveProgram::with_documents(program.clone(), &documents).unwrap();
+        let reused = live
+            .reuse(
+                source.path().canonical(),
+                "export {}; // replacement\n".to_owned(),
+                &host,
+                &documents,
+            )
+            .expect("the dependency's requests and diagnostic ownership are unchanged")
+            .unwrap();
         // Go ReuseProgram's new Program omits includeProcessor from its
         // initializer (program.go:427-438), while retaining processedFiles.
         assert_eq!(explain(reused.prepared()), relative.explanation);

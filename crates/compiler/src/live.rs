@@ -31,8 +31,8 @@ use tsc_types::{JsStr, JsString};
 
 use crate::{
     get_emit_declarations, map_authoritative_failure, program_rows_outside_sources,
-    programmatic_option_diagnostics, project_checker_inputs, CheckedEmitHost, DeclarationSession,
-    DriverError, PreparedEmitHost, PreparedModuleProvider,
+    programmatic_option_diagnostics, project_checker_inputs, project_source, CheckedEmitHost,
+    DeclarationSession, DriverError, PreparedEmitHost, PreparedModuleProvider,
 };
 
 /// One Program and its checkers, kept for queries (tsgo `compiler.Program`
@@ -80,7 +80,7 @@ impl LiveProgram {
     /// first use, and no source is checked until its diagnostics or a query
     /// asks for it.
     pub fn new(prepared: PreparedProgram) -> Result<Self, DriverError> {
-        Self::build(prepared, None)
+        Self::build(Arc::new(prepared), None)
     }
 
     /// [`Self::new`] over the documents Programs share (tsgo's parse cache):
@@ -90,15 +90,15 @@ impl LiveProgram {
         prepared: PreparedProgram,
         documents: &DocumentRegistry,
     ) -> Result<Self, DriverError> {
-        Self::build(prepared, Some(documents))
+        Self::build(Arc::new(prepared), Some(documents))
     }
 
-    /// tsgo `ReuseProgram`: the Program `prepared` with the source at `path`
-    /// read again as `text`, sharing the resolutions, the Program
-    /// diagnostics and (through `documents`) every other file. A content
-    /// mapper's file runs through its mapper again, over `host`, and its
-    /// supplemental outputs are replaced with it. `None` when the file
-    /// cannot be replaced in place (tsgo `canReplaceFileInProgram`): its
+    /// tsgo `ReuseProgram`: this Program with the source at `path` read
+    /// again as `text`, sharing the resolutions, the Program diagnostics and
+    /// every other file. A content mapper's file runs through its mapper
+    /// again, over `host`, and its supplemental outputs are replaced with
+    /// it. `None` when the file cannot be replaced in place (tsgo
+    /// `canReplaceFileInProgram`): its
     /// requests change (the imports and their modes, module augmentations,
     /// path, type and lib references, module status), its check directive
     /// changes, it has the synthesized `tslib` or JSX runtime import, it
@@ -106,12 +106,13 @@ impl LiveProgram {
     /// (tsgo locates those in the new file), or its mapper fails or names
     /// other supplemental outputs (the loader's failure policy then runs).
     pub fn reuse(
-        prepared: &PreparedProgram,
+        &self,
         path: &CanonicalPath,
         text: String,
         host: &dyn CompilerHost,
         documents: &DocumentRegistry,
     ) -> Option<Result<Self, DriverError>> {
+        let prepared = &*self.prepared;
         let id = prepared.source_id(path)?;
         let old = prepared.source_file(id)?;
         if old.path().canonical() != path || !old.package_redirect_paths().is_empty() {
@@ -130,6 +131,7 @@ impl LiveProgram {
             })
             .collect::<Vec<_>>();
         let mut reused = None::<PreparedProgram>;
+        let mut replaced = Vec::with_capacity(replacements.len());
         for (id, new) in replacements {
             let old = prepared.source_file(id)?;
             if rows.contains(&id) {
@@ -151,21 +153,30 @@ impl LiveProgram {
                     .unwrap_or(prepared)
                     .with_replaced_source(id, new.with_preparsed_syntax(syntax)),
             );
+            replaced.push(id);
         }
-        Some(Self::build(reused?, Some(documents)))
+        let prepared = Arc::new(reused?);
+        let files = replaced
+            .into_iter()
+            .map(|id| project_source(prepared.source_file(id)?, id, None).ok())
+            .collect::<Option<_>>()?;
+        let checker = self.checker.with_replaced_files(
+            files,
+            Box::new(provider(&prepared)),
+            WorkerBudget::automatic(),
+            Some(documents),
+        );
+        Some(match checker {
+            Some(checker) => Ok(Self::over(prepared, checker)),
+            None => Self::build(prepared, Some(documents)),
+        })
     }
 
     fn build(
-        prepared: PreparedProgram,
+        prepared: Arc<PreparedProgram>,
         documents: Option<&DocumentRegistry>,
     ) -> Result<Self, DriverError> {
-        let prepared = Arc::new(prepared);
         let inputs = project_checker_inputs(&prepared, &BTreeMap::new())?;
-        let provider = PreparedModuleProvider {
-            prepared: Arc::clone(&prepared),
-            request_plans: std::sync::Mutex::new(BTreeMap::new()),
-            tracing: None,
-        };
         let checker = LiveChecker::new(
             LiveCheckerInputs {
                 libs: inputs.libs,
@@ -176,18 +187,22 @@ impl LiveProgram {
                 current_directory: inputs.current_directory,
                 files_outside_program: 0,
             },
-            Box::new(provider),
+            Box::new(provider(&prepared)),
             // tsgo parses and binds a program's files on its workers
             // (`BindSourceFiles`' work group).
             WorkerBudget::automatic(),
             documents,
         )
         .map_err(|failure| map_authoritative_failure(&prepared, failure))?;
-        Ok(Self {
+        Ok(Self::over(prepared, checker))
+    }
+
+    fn over(prepared: Arc<PreparedProgram>, checker: LiveChecker) -> Self {
+        Self {
             prepared,
             checker,
             declaration_diagnostics: Mutex::default(),
-        })
+        }
     }
 
     pub fn prepared(&self) -> &PreparedProgram {
@@ -207,9 +222,7 @@ impl LiveProgram {
     /// The checker index of the file named `file_name` (as the Program
     /// spells it).
     pub fn file_index<'n>(&self, file_name: impl Into<JsStr<'n>>) -> Option<usize> {
-        let file_name = file_name.into();
-        (0..self.checker.file_count())
-            .find(|&index| self.checker.file_name(index) == Some(file_name))
+        self.checker.file_index(file_name.into())
     }
 
     /// The parsed and bound document of the checker's file at `index`: the
@@ -615,6 +628,15 @@ impl LiveProgram {
     /// checker; none for a Program without files.
     pub fn with_files<T>(&self, query: impl FnOnce(&ProgramBinder<'_>) -> T) -> Option<T> {
         self.checker.with_files(query)
+    }
+}
+
+/// The module provider of a Program kept between requests.
+fn provider(prepared: &Arc<PreparedProgram>) -> PreparedModuleProvider<Arc<PreparedProgram>> {
+    PreparedModuleProvider {
+        prepared: Arc::clone(prepared),
+        request_plans: Mutex::new(BTreeMap::new()),
+        tracing: None,
     }
 }
 

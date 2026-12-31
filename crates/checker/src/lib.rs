@@ -129,6 +129,7 @@ pub mod flow;
 mod flow_memo;
 pub mod functions;
 pub mod globals;
+mod host_inputs;
 pub mod incremental;
 mod infer_memo;
 mod lane_profile;
@@ -2962,9 +2963,7 @@ fn validate_authoritative_metadata(
 #[derive(Clone)]
 struct HostFacts {
     current_directory: JsString,
-    /// Every input by its normalized path, excluded and host-only rows
-    /// included: the keys are the resolver's set of host paths.
-    input_snapshots: Arc<rustc_hash::FxHashMap<JsString, Arc<TextSnapshot>>>,
+    input_snapshots: host_inputs::HostInputs,
     /// Whether every input has a rooted name.
     input_names_are_rooted: bool,
     package_json_module_types: Arc<rustc_hash::FxHashMap<JsString, state::PackageJsonModuleType>>,
@@ -3613,7 +3612,7 @@ fn parse_program_inputs(
         program_diagnostics,
         host: HostFacts {
             current_directory: host_current_directory,
-            input_snapshots: Arc::new(input_snapshots),
+            input_snapshots: host_inputs::HostInputs::new(input_snapshots),
             input_names_are_rooted,
             package_json_module_types: Arc::new(host_package_json_module_types),
             package_json_values: Arc::new(package_json_values),

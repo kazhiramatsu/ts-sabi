@@ -2179,9 +2179,7 @@ pub struct CheckerState<'a> {
     /// allowJs) — the resolver's suppression probes read them through
     /// [`CheckerState::host_file_paths`] and [`CheckerState::is_host_file_path`]
     /// to decide whether a miss is tsc-undecidable (FP=0 rule).
-    pub(crate) host_input_snapshots: std::sync::Arc<
-        rustc_hash::FxHashMap<tsc_types::JsString, std::sync::Arc<tsc_diagnostics::TextSnapshot>>,
-    >,
+    pub(crate) host_input_snapshots: crate::host_inputs::HostInputs,
     /// Whether every host input has a rooted name, so that its path does not
     /// depend on the current directory.
     pub(crate) host_input_names_are_rooted: bool,

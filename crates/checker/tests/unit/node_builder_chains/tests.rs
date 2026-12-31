@@ -723,7 +723,7 @@ fn prepared_package_fixture() -> (BasicModuleSpecifierHost, PreparedPackageProvi
     ));
     let fallback = BasicModuleSpecifierHost {
         current_directory: "/project".into(),
-        inputs: std::sync::Arc::new(
+        inputs: crate::host_inputs::HostInputs::new(
             [(name, std::sync::Arc::clone(&snapshot))]
                 .into_iter()
                 .collect(),
@@ -732,7 +732,6 @@ fn prepared_package_fixture() -> (BasicModuleSpecifierHost, PreparedPackageProvi
         folded_files: std::sync::OnceLock::new(),
         symlinks: Default::default(),
         project_references: None,
-        packages: std::sync::Mutex::default(),
     };
     (
         fallback,
@@ -762,7 +761,7 @@ fn prepared_package_inputs_reuse_only_the_confirmed_snapshot() {
         assert!(std::sync::Arc::ptr_eq(&value, &provider.value));
     }
     // Identical text alone does not establish the loader object's provenance.
-    std::sync::Arc::make_mut(&mut fallback.inputs).insert(
+    fallback.inputs.table_mut().insert(
         name.clone(),
         tsc_diagnostics::TextSnapshot::new(
             provider.snapshot.text().to_owned(),
@@ -846,7 +845,7 @@ fn package_input_fallback_preserves_case_policy_and_absence() {
     let (mut fallback, provider) = prepared_package_fixture();
     let name = JsString::from("/project/pkg/package.json");
     let spelling = JsString::from("/project/Pkg/package.json");
-    let inputs = std::sync::Arc::make_mut(&mut fallback.inputs);
+    let inputs = fallback.inputs.table_mut();
     let snapshot = inputs.remove(&name).expect("package entry");
     inputs.insert(spelling, snapshot);
     for case_sensitive in [true, false] {

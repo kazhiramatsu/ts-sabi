@@ -332,10 +332,10 @@ pub(crate) type SharedModuleSpecifierHost =
 pub(crate) struct BasicModuleSpecifierHost {
     current_directory: JsString,
     /// The host inputs ([`CheckerState::host_input_snapshots`]).
-    inputs: std::sync::Arc<HostInputs>,
+    inputs: crate::host_inputs::HostInputs,
     /// The Program sources that are no host input under the same path: the
     /// libraries, and inputs with a relative name.
-    sources: HostInputs,
+    sources: HashMap<JsString, std::sync::Arc<tsc_diagnostics::TextSnapshot>>,
     /// The files' paths under toFileNameLowerCase, for a wrapping host whose
     /// file names are case-insensitive: getLocalModuleSpecifier probes
     /// `getDirectoryPath(toPath(moduleFileName))/package.json`, a canonical
@@ -347,13 +347,7 @@ pub(crate) struct BasicModuleSpecifierHost {
     /// The Program's referenced projects, and whether its file names are
     /// case-sensitive.
     project_references: Option<(std::sync::Arc<tsc_program::ResolvedProjectReferences>, bool)>,
-    /// The manifests read for a specifier that the Program did not parse,
-    /// each read once (tsgo asks the Program's package.json cache): a
-    /// completion asks for the same few for every export it offers.
-    packages: std::sync::Mutex<HashMap<JsString, std::sync::Arc<tsc_program::JsonValue>>>,
 }
-
-type HostInputs = HashMap<JsString, std::sync::Arc<tsc_diagnostics::TextSnapshot>>;
 
 impl CheckerState<'_> {
     /// The checker's module-specifier host, built on the first lookup (a
@@ -372,13 +366,13 @@ impl BasicModuleSpecifierHost {
         // override an equal-path Program source without changing its binder
         // identity. Re-serializing parsed JSON would lose the original text
         // and expose its internal object representation at this boundary.
-        let inputs = std::sync::Arc::clone(&checker.host_input_snapshots);
+        let inputs = checker.host_input_snapshots.clone();
         let is_input = |index: usize| {
             let path = CheckerState::normalized_js_program_path_text(
                 checker.binder.source(index).file_name.as_js(),
                 current_directory.as_js(),
             );
-            inputs.contains_key(path.as_js().as_bytes())
+            inputs.contains(path.as_js())
         };
         // Every source but a library comes from an input, and a rooted name
         // has one path.
@@ -424,29 +418,7 @@ impl BasicModuleSpecifierHost {
             folded_files: std::sync::OnceLock::new(),
             symlinks,
             project_references,
-            packages: std::sync::Mutex::default(),
         }
-    }
-
-    /// The package reader's value of the manifest `file_name`, whose text is
-    /// this host's `snapshot`.
-    fn package_json(
-        &self,
-        file_name: JsStr<'_>,
-        snapshot: &std::sync::Arc<tsc_diagnostics::TextSnapshot>,
-    ) -> std::sync::Arc<tsc_program::JsonValue> {
-        let mut packages = self
-            .packages
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(value) = packages.get(file_name.as_bytes()) {
-            return std::sync::Arc::clone(value);
-        }
-        let value = std::sync::Arc::new(tsc_program::JsonValue::Object(
-            tsc_program::read_package_json_object_from_snapshot(file_name, snapshot),
-        ));
-        packages.insert(file_name.to_owned(), std::sync::Arc::clone(&value));
-        value
     }
 
     /// The host entry for `file_name` under the given case policy.
@@ -455,12 +427,16 @@ impl BasicModuleSpecifierHost {
         file_name: JsStr<'_>,
         case_sensitive: bool,
     ) -> Option<&std::sync::Arc<tsc_diagnostics::TextSnapshot>> {
-        let file = |path: &[u8]| self.inputs.get(path).or_else(|| self.sources.get(path));
+        let file = |path: JsStr<'_>| {
+            self.inputs
+                .get(path)
+                .or_else(|| self.sources.get(path.as_bytes()))
+        };
         let normalized = CheckerState::normalized_js_program_path_text(
             file_name,
             self.current_directory.as_js(),
         );
-        if let Some(entry) = file(normalized.as_js().as_bytes()) {
+        if let Some(entry) = file(normalized.as_js()) {
             return Some(entry);
         }
         if case_sensitive {
@@ -468,7 +444,7 @@ impl BasicModuleSpecifierHost {
         }
         let folded_files = self.folded_files.get_or_init(|| {
             self.inputs
-                .keys()
+                .paths()
                 .chain(self.sources.keys())
                 .map(|key| {
                     (
@@ -479,7 +455,7 @@ impl BasicModuleSpecifierHost {
                 .collect()
         });
         let key = folded_files.get(&tsc_program::to_file_name_lower_case_js(normalized.as_js()))?;
-        file(key.as_js().as_bytes())
+        file(key.as_js())
     }
 }
 
@@ -598,7 +574,7 @@ impl EmitModuleSpecifierHost for BasicModuleSpecifierHost {
     fn read_package_json_input(&self, file_name: JsStr<'_>) -> Option<EmitPackageJsonInput> {
         let snapshot = self.entry(file_name, true)?;
         Some(EmitPackageJsonInput::Parsed(
-            self.package_json(file_name, snapshot),
+            self.inputs.manifest(file_name, snapshot),
         ))
     }
 
@@ -724,7 +700,7 @@ impl EmitModuleSpecifierHost for ModuleSpecifierHostWithFallback<'_> {
         let parsed = |snapshot| {
             self.package_provider
                 .and_then(|provider| provider.package_json_value(file_name, snapshot))
-                .unwrap_or_else(|| self.fallback.package_json(file_name, snapshot))
+                .unwrap_or_else(|| self.fallback.inputs.manifest(file_name, snapshot))
         };
         match input {
             Some(EmitPackageJsonInput::Text(text)) => {

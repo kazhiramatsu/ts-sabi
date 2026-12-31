@@ -28,10 +28,10 @@ use crate::state::CheckerState;
 use crate::{
     bind_sources_in_program_order, globals, init_checker_state, lib_bundle, parse_program_inputs,
     program_file_id, reserve_type_tables, semantic_diagnostics_for_program_file,
-    snapshot_node_count, syntactic_file_rows, validate_authoritative_metadata,
-    AuthoritativeModuleFailure, AuthoritativeModuleProvider, AuthoritativeProviderSource,
-    AuthoritativeRun, AuthoritativeSourceMetadata, CheckWorkCounters, CompilerOptions,
-    DiagnosticSchedule, FileDiagnosticPasses, HostFacts, InputFile, LibraryPrefixCompletion,
+    snapshot_node_count, syntactic_file_rows, syntactic_rows_of_sources,
+    validate_authoritative_metadata, AuthoritativeModuleFailure, AuthoritativeModuleProvider,
+    AuthoritativeProviderSource, AuthoritativeRun, AuthoritativeSourceMetadata, CheckWorkCounters,
+    CompilerOptions, DiagnosticSchedule, HostFacts, InputFile, LibraryPrefixCompletion,
     ParsedProgramInputs, SharedDocument, WorkerBudget,
 };
 
@@ -51,14 +51,16 @@ pub struct LiveCheckerInputs {
 
 /// What the checker borrows, owned.
 struct LiveOwner {
+    identity_domain: IdentityDomain,
     snapshot: ProgramSnapshot,
     options: CompilerOptions,
     provider: Box<dyn AuthoritativeModuleProvider + Send>,
-    metadata: crate::AuthoritativeSources,
+    /// Shared by the Programs that differ in the text of a file.
+    metadata: Arc<crate::AuthoritativeSources>,
     host: HostFacts,
     lib_count: usize,
     /// The syntactic rows of every Program source (after the libraries).
-    passes: Vec<FileDiagnosticPasses>,
+    syntactic: Vec<DiagnosticList>,
     /// The Program's preparation diagnostics.
     program_diagnostics: Vec<Diagnostic>,
     materialized_program_diagnostics: OnceLock<DiagnosticList>,
@@ -299,23 +301,17 @@ impl LiveChecker {
 
         let mut work_counters = CheckWorkCounters::default();
         let ParsedProgramInputs {
-            mut program_sources,
+            program_sources,
             shared_documents,
             authoritative_program_metadata,
             program_diagnostics,
             host,
         } = {
-            let run = AuthoritativeRun {
-                provider: AuthoritativeProviderSource::Shared(&*provider),
-                lib_metadata: effective_lib_metadata.clone(),
-                file_metadata: file_metadata.clone(),
-                library_prefix: LibraryPrefixCompletion::Complete,
-                diagnostic_schedule: DiagnosticSchedule::OnDemand,
-                incremental_facts: false,
-                leak_at_end: false,
-                tracing: None,
-                bind_span: std::sync::Mutex::new(None),
-            };
+            let run = on_demand_run(
+                &*provider,
+                effective_lib_metadata.clone(),
+                file_metadata.clone(),
+            );
             parse_program_inputs(
                 &libs,
                 &files,
@@ -343,34 +339,14 @@ impl LiveChecker {
             identity_domain.clone(),
             lib_documents.iter().cloned(),
         );
-        // The sources no Program holds a document for are bound, in program
-        // order; the others are those documents.
-        let mut bind_data =
-            bind_sources_in_program_order(&mut program_sources, &identity_domain, workers, None)
-                .into_iter();
         let program_source_count = program_sources.len();
-        for (index, source_file) in program_sources.into_iter().enumerate() {
-            let builder = match source_file {
-                crate::ProgramSource::New(builder) => builder,
-                crate::ProgramSource::Shared(document) => {
-                    document_store
-                        .adopt(document)
-                        .expect("a shared document must belong to the Program's identity domain");
-                    continue;
-                }
-            };
-            let document = document_store
-                .publish_builder(
-                    builder,
-                    bind_data.next().expect("a bind of every new source"),
-                )
-                .expect("completed bind must belong to the ephemeral document domain");
-            if let (Some(documents), Some(SharedDocument::New(address))) =
-                (documents, shared_documents.get(index))
-            {
-                documents.insert(DocumentAddress::clone(address), &document);
-            }
-        }
+        publish_sources(
+            &mut document_store,
+            program_sources,
+            &shared_documents,
+            workers,
+            documents,
+        );
         let mut file_facts = crate::program_file_facts(
             ProgramFileFacts::DEFAULT_LIBRARY,
             lib_count,
@@ -384,29 +360,130 @@ impl LiveChecker {
         let snapshot = document_store
             .into_snapshot_with_file_facts(file_facts)
             .expect("program snapshot identity allocation failed");
-        let passes = syntactic_file_rows(&snapshot, lib_count, &options);
+        let syntactic = syntactic_file_rows(&snapshot, lib_count, &options)
+            .into_iter()
+            .map(|passes| passes.syntactic)
+            .collect();
         let mut metadata = effective_lib_metadata;
         metadata.extend(authoritative_program_metadata);
-        let metadata = crate::AuthoritativeSources::new(&snapshot, metadata);
-        let owner = LiveOwner {
+        let metadata = Arc::new(crate::AuthoritativeSources::new(&snapshot, metadata));
+        Ok(Self::over(LiveOwner {
+            identity_domain,
             snapshot,
             options,
             provider,
             metadata,
             host,
             lib_count,
-            passes,
+            syntactic,
             program_diagnostics,
             materialized_program_diagnostics: OnceLock::new(),
+        }))
+    }
+
+    fn over(owner: LiveOwner) -> Self {
+        Self {
+            live: Live::Checked(LiveCell::new(owner, |_| LiveState {
+                diagnostics: Mutex::new(None),
+                api: Mutex::new(None),
+                query: QueryCheckers::new(),
+            })),
+        }
+    }
+
+    /// tsgo `ReuseProgram`: the checker of the Program that has other texts
+    /// for `files` and is this one's otherwise, `provider` its provider.
+    /// Only `files` are read; what the other files give is shared. `None`
+    /// when a file's text gives more than its document and its rows, and the
+    /// checker is to be made of all inputs: a library, a JSON file (a
+    /// manifest's text decides modes and specifiers) and a file with path
+    /// references (the missing ones are the Program's rows).
+    pub fn with_replaced_files(
+        &self,
+        files: Vec<(InputFile, AuthoritativeSourceMetadata)>,
+        provider: Box<dyn AuthoritativeModuleProvider + Send>,
+        workers: WorkerBudget,
+        documents: Option<&DocumentRegistry>,
+    ) -> Option<Self> {
+        let Live::Checked(cell) = &self.live else {
+            return None;
         };
-        let cell = LiveCell::new(owner, |_| LiveState {
-            diagnostics: Mutex::new(None),
-            api: Mutex::new(None),
-            query: QueryCheckers::new(),
-        });
-        Ok(Self {
-            live: Live::Checked(cell),
-        })
+        let owner = cell.borrow_owner();
+        if owner.metadata.invalid.is_some() {
+            return None;
+        }
+        let mut indexes = Vec::with_capacity(files.len());
+        for (file, metadata) in &files {
+            let index = owner.metadata.file_index(metadata.token)?;
+            let replaced = owner.snapshot.document(index).source();
+            if index < owner.lib_count
+                || owner.metadata.files[index] != *metadata
+                || file.name.ends_with(".json")
+                || !replaced.referenced_files.is_empty()
+            {
+                return None;
+            }
+            indexes.push(index);
+        }
+        let (files, metadata): (Vec<_>, Vec<_>) = files.into_iter().unzip();
+        let ParsedProgramInputs {
+            program_sources,
+            shared_documents,
+            ..
+        } = parse_program_inputs(
+            &[],
+            &files,
+            0,
+            &owner.options,
+            owner.host.current_directory.as_js(),
+            &owner.identity_domain,
+            Some(&on_demand_run(&*provider, Vec::new(), metadata)),
+            &mut CheckWorkCounters::default(),
+            workers,
+            documents,
+        );
+        if program_sources.len() != indexes.len() {
+            return None;
+        }
+        let mut replaced = EphemeralDocumentStore::new(owner.identity_domain.clone());
+        publish_sources(
+            &mut replaced,
+            program_sources,
+            &shared_documents,
+            workers,
+            documents,
+        );
+        let mut syntactic = owner.syntactic.clone();
+        let sources = replaced
+            .documents()
+            .iter()
+            .map(|document| document.source());
+        let rows = syntactic_rows_of_sources(sources, &owner.options);
+        for (&index, rows) in indexes.iter().zip(rows) {
+            syntactic[index - owner.lib_count] = rows.syntactic;
+        }
+        let mut host = owner.host.clone();
+        host.module_specifier_host = Arc::default();
+        for file in &files {
+            host.input_snapshots.replace(
+                CheckerState::normalize_program_path(&file.name, ""),
+                Arc::clone(file.snapshot()),
+            );
+        }
+        Some(Self::over(LiveOwner {
+            identity_domain: owner.identity_domain.clone(),
+            snapshot: owner
+                .snapshot
+                .with_replaced_documents(indexes.into_iter().zip(replaced.documents().to_vec())),
+            options: owner.options.clone(),
+            provider,
+            metadata: Arc::clone(&owner.metadata),
+            host,
+            lib_count: owner.lib_count,
+            syntactic,
+            program_diagnostics: owner.program_diagnostics.clone(),
+            materialized_program_diagnostics: OnceLock::new(),
+        }))
     }
 
     /// The parsed and bound document of the file at `index` (libraries
@@ -416,6 +493,14 @@ impl LiveChecker {
         match &self.live {
             Live::Empty { .. } => None,
             Live::Checked(cell) => cell.borrow_owner().snapshot.documents().get(index),
+        }
+    }
+
+    /// The index of the file named `file_name` (as the Program spells it).
+    pub fn file_index(&self, file_name: JsStr<'_>) -> Option<usize> {
+        match &self.live {
+            Live::Empty { .. } => None,
+            Live::Checked(cell) => cell.borrow_owner().snapshot.file_index(file_name),
         }
     }
 
@@ -474,8 +559,8 @@ impl LiveChecker {
         };
         let owner = cell.borrow_owner();
         file.checked_sub(owner.lib_count)
-            .and_then(|index| owner.passes.get(index))
-            .map_or(&[][..], |passes| &passes.syntactic)
+            .and_then(|index| owner.syntactic.get(index))
+            .map_or(&[][..], Vec::as_slice)
     }
 
     /// The authoritative token of the file at `index` (libraries first):
@@ -749,12 +834,69 @@ impl<'a> LiveState<'a> {
     }
 }
 
+/// The run of a Program kept for requests: a file is checked when its rows
+/// are first asked for.
+fn on_demand_run(
+    provider: &dyn AuthoritativeModuleProvider,
+    lib_metadata: Vec<AuthoritativeSourceMetadata>,
+    file_metadata: Vec<AuthoritativeSourceMetadata>,
+) -> AuthoritativeRun<'_> {
+    AuthoritativeRun {
+        provider: AuthoritativeProviderSource::Shared(provider),
+        lib_metadata,
+        file_metadata,
+        library_prefix: LibraryPrefixCompletion::Complete,
+        diagnostic_schedule: DiagnosticSchedule::OnDemand,
+        incremental_facts: false,
+        leak_at_end: false,
+        tracing: None,
+        bind_span: Mutex::new(None),
+    }
+}
+
+/// Add the documents of `sources` to `store`, in order: the sources no
+/// Program holds a document for are bound and recorded in `documents`, the
+/// others (`shared` says which) are those documents.
+fn publish_sources(
+    store: &mut EphemeralDocumentStore,
+    mut sources: Vec<crate::ProgramSource>,
+    shared: &[SharedDocument],
+    workers: WorkerBudget,
+    documents: Option<&DocumentRegistry>,
+) {
+    let mut bind_data =
+        bind_sources_in_program_order(&mut sources, store.identity_domain(), workers, None)
+            .into_iter();
+    for (index, source) in sources.into_iter().enumerate() {
+        let builder = match source {
+            crate::ProgramSource::New(builder) => builder,
+            crate::ProgramSource::Shared(document) => {
+                store
+                    .adopt(document)
+                    .expect("a shared document must belong to the Program's identity domain");
+                continue;
+            }
+        };
+        let document = store
+            .publish_builder(
+                builder,
+                bind_data.next().expect("a bind of every new source"),
+            )
+            .expect("completed bind must belong to the ephemeral document domain");
+        if let (Some(documents), Some(SharedDocument::New(address))) =
+            (documents, shared.get(index))
+        {
+            documents.insert(DocumentAddress::clone(address), &document);
+        }
+    }
+}
+
 /// A checker over the Program (globals merged, no source checked).
 fn new_checker_state(owner: &LiveOwner) -> CheckerState<'_> {
     let mut state = init_checker_state(
         &owner.snapshot,
         &owner.options,
-        Some((&*owner.provider, &owner.metadata)),
+        Some((&*owner.provider, &*owner.metadata)),
         owner.host.clone(),
         None,
         Some(0),

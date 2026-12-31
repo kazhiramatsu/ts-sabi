@@ -12,8 +12,8 @@ use tsc_compiler::{DocumentRegistry, LiveProgram, NativeHarnessCollection, Progr
 use tsc_diagnostics::{sort_and_dedupe_diagnostics, Diagnostic};
 use tsc_host::MemoryCompilerHost;
 use tsc_program::{
-    load_program, CompilerOptions, LibraryCatalog, PreparedProgram, ProgramLoadLimits,
-    ProgramOptions,
+    load_program, CanonicalPath, CompilerOptions, LibraryCatalog, PreparedProgram,
+    ProgramLoadLimits, ProgramOptions,
 };
 
 const MINIMAL_GLOBALS: &str = r#"
@@ -818,4 +818,93 @@ fn programs_without_libraries_share_documents_too() {
         shared_with(&second, &first),
         [("/work/a.ts".to_owned(), true)]
     );
+}
+
+/// tsgo `ReuseProgram`: after every edit the reused Program, which reads the
+/// edited file alone, answers what a Program loaded from the new texts
+/// answers — for the edited file and for those that depend on it.
+#[test]
+fn a_reused_program_answers_as_one_loaded_anew() {
+    let mut files = vec![
+        (
+            "/work/a.ts",
+            "import { b } from './b';\nimport data from './data.json';\nexport const a: string = b;\nconst n: number = g;\ndata.value;\n",
+        ),
+        ("/work/b.ts", "export const b = 1;\n"),
+        ("/work/c.js", "var x: number = 1;\n"),
+        ("/work/g.ts", "declare const g: number;\n"),
+        (
+            "/work/r.ts",
+            "/// <reference path=\"./g.ts\" />\nexport const r: string = g;\n",
+        ),
+        ("/work/data.json", "{ \"value\": 1 }\n"),
+    ];
+    let options = || CompilerOptions {
+        allow_js: true,
+        resolve_json_module: Some(true),
+        ..CompilerOptions::default()
+    };
+    let edits = [
+        // The error goes.
+        (
+            "/work/a.ts",
+            "import { b } from './b';\nimport data from './data.json';\n\nexport const a: number = b;\nconst n: number = g;\ndata.value;\n",
+        ),
+        // An error comes in the file that imports the edited one.
+        ("/work/b.ts", "export const b = 'text';\n"),
+        // Errors come in every file that reads the global.
+        ("/work/g.ts", "/* moved */ declare const g: string[];\n"),
+        // The syntactic rows of a JavaScript file.
+        ("/work/c.js", "\nvar x;\nvar y: string = 1;\n"),
+        // A file with a path reference.
+        (
+            "/work/r.ts",
+            "/// <reference path=\"./g.ts\" />\n\nexport const r: number = g;\n",
+        ),
+        ("/work/data.json", "{ \"other\": 1 }\n"),
+        // A parse error, and its repair.
+        (
+            "/work/a.ts",
+            "import { b } from './b';\nimport data from './data.json';\nexport const a: = b;\n",
+        ),
+        (
+            "/work/a.ts",
+            "import { b } from './b';\nimport data from './data.json';\nexport const a: string = b;\n",
+        ),
+    ];
+    let host = MemoryCompilerHost::builder("/work").build().unwrap();
+    let documents = DocumentRegistry::new();
+    let mut live =
+        LiveProgram::with_documents(prepared(&files, options()), &documents).expect("a program");
+    for (step, (name, text)) in edits.into_iter().enumerate() {
+        // The checkers of the Program before exist when it is reused.
+        diagnostics_of(&live);
+        let path = CanonicalPath::from_trusted_normalized(name).unwrap();
+        live = live
+            .reuse(&path, text.to_owned(), &host, &documents)
+            .unwrap_or_else(|| panic!("edit {step} keeps the file's requests"))
+            .expect("the program with the edited file");
+        files.iter_mut().find(|file| file.0 == name).unwrap().1 = text;
+        let fresh = LiveProgram::new(prepared(&files, options())).expect("a program");
+
+        assert_eq!(live.file_count(), fresh.file_count());
+        for index in 0..live.file_count() {
+            let name = live.file_name(index).expect("a file");
+            assert_eq!(Some(name), fresh.file_name(index), "edit {step}");
+            assert_eq!(live.file_index(name), Some(index), "edit {step}");
+            assert_eq!(
+                live.document(index).unwrap().source().text(),
+                fresh.document(index).unwrap().source().text(),
+                "edit {step}"
+            );
+        }
+        assert_eq!(live.file_index("/work/none.ts"), None);
+        let (reused, fresh) = (diagnostics_of(&live), diagnostics_of(&fresh));
+        assert!(!fresh.semantic.is_empty(), "edit {step}");
+        assert_eq!(reused.semantic, fresh.semantic, "edit {step}");
+        assert_eq!(reused.syntactic, fresh.syntactic, "edit {step}");
+        assert_eq!(reused.global, fresh.global, "edit {step}");
+        assert_eq!(reused.program, fresh.program, "edit {step}");
+        assert_eq!(reused.config, fresh.config, "edit {step}");
+    }
 }

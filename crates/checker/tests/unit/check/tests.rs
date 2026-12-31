@@ -9120,7 +9120,7 @@ fn json_declaration_twin_precedes_the_json_resolution() {
         with_program_state(files, options, |state| {
             // The unit harness has no ProgramJson host: its inputs are the
             // host's paths.
-            state.host_input_snapshots = std::sync::Arc::new(
+            state.host_input_snapshots = crate::host_inputs::HostInputs::new(
                 files
                     .iter()
                     .map(|(name, text)| {

@@ -715,7 +715,10 @@ impl<'a> ProjectCollectionBuilder<'a> {
             SourceFs::new(self.fs),
             self.host.paths().current_directory.clone(),
         );
-        match LiveProgram::reuse(prepared, &canonical, text, &host, self.host.documents()) {
+        match old
+            .live()
+            .reuse(&canonical, text, &host, self.host.documents())
+        {
             Some(Ok(live)) => Ok(Some(ProjectProgram::new(live, old.references().clone()))),
             Some(Err(error)) => Err(ProjectError::new(format!(
                 "cannot reuse the program for {file_name}: {error}"

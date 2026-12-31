@@ -2,7 +2,11 @@
 //! Program holds yet is parsed at its final identities in the domain they
 //! share, so the checker relocates no tree; one that is held is taken from
 //! the cache and parsed nowhere.
-use std::{num::NonZeroUsize, path::PathBuf, sync::Arc};
+use std::{
+    num::NonZeroUsize,
+    path::PathBuf,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
 use tsc_diagnostics::TextSnapshot;
 use tsc_host::MemoryCompilerHost;
 use tsc_program::{
@@ -11,6 +15,12 @@ use tsc_program::{
 };
 use tsc_syntax::{ParseOptions, SourceFile};
 use tsc_types::{IdentityDomain, IdentitySpace, JsStr};
+
+/// The tests count the process's identities, so one runs at a time.
+fn identities() -> MutexGuard<'static, ()> {
+    static IDENTITIES: Mutex<()> = Mutex::new(());
+    IDENTITIES.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The parses of an earlier Program.
 #[derive(Default)]
@@ -67,6 +77,7 @@ fn parsed(program: &PreparedProgram) -> Vec<SourceFile> {
 
 #[test]
 fn a_load_that_shares_parses_places_its_own_and_takes_the_held_ones() {
+    let _identities = identities();
     let domain = IdentityDomain::new();
     let program = load(
         &domain,
@@ -106,6 +117,7 @@ fn a_load_that_shares_parses_places_its_own_and_takes_the_held_ones() {
 
 #[test]
 fn an_edited_source_takes_the_place_its_earlier_versions_left() {
+    let _identities = identities();
     let domain = IdentityDomain::new();
     let node_end = || {
         let stats = domain.stats().unwrap();
