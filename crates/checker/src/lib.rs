@@ -2965,6 +2965,8 @@ struct HostFacts {
     /// Every input by its normalized path, excluded and host-only rows
     /// included: the keys are the resolver's set of host paths.
     input_snapshots: Arc<rustc_hash::FxHashMap<JsString, Arc<TextSnapshot>>>,
+    /// Whether every input has a rooted name.
+    input_names_are_rooted: bool,
     package_json_module_types: Arc<rustc_hash::FxHashMap<JsString, state::PackageJsonModuleType>>,
     package_json_values: Arc<rustc_hash::FxHashMap<JsString, Arc<tsc_program::JsonValue>>>,
     package_json_names: Arc<rustc_hash::FxHashMap<JsString, JsString>>,
@@ -3582,7 +3584,9 @@ fn parse_program_inputs(
     // Host facts include every input, including excluded and host-only rows.
     // Normalize once; the snapshots keep the last of two rows of one path,
     // and their keys are the path set.
+    let mut input_names_are_rooted = true;
     for file in files {
+        input_names_are_rooted &= file.name.starts_with("/");
         let path = state::CheckerState::normalize_program_path(&file.name, "");
         input_snapshots.insert(path, Arc::clone(file.snapshot()));
     }
@@ -3610,6 +3614,7 @@ fn parse_program_inputs(
         host: HostFacts {
             current_directory: host_current_directory,
             input_snapshots: Arc::new(input_snapshots),
+            input_names_are_rooted,
             package_json_module_types: Arc::new(host_package_json_module_types),
             package_json_values: Arc::new(package_json_values),
             package_json_names: Arc::new(package_json_names),
@@ -3715,6 +3720,7 @@ fn init_checker_state<'a>(
     // allowJs) — the suppression probes need them to keep 2307
     // FP-free.
     state.host_input_snapshots = host.input_snapshots;
+    state.host_input_names_are_rooted = host.input_names_are_rooted;
     state.host_package_json_module_types = host.package_json_module_types;
     state.host_package_json_values = host.package_json_values;
     state.host_package_json_names = host.package_json_names;

@@ -50,6 +50,8 @@ pub(crate) enum PackageJsonModuleType {
 pub(crate) struct ImpliedNodeFormatMemo {
     pub(crate) for_emit: Option<Option<crate::modules::ModuleResolutionMode>>,
     pub(crate) for_file: Option<Option<crate::modules::ModuleResolutionMode>>,
+    /// The default mode of the module specifiers written in the file.
+    pub(crate) for_specifiers: Option<tsc_emitter::EmitResolutionMode>,
 }
 
 /// The checker's failure channel, which no value inhabits: checker functions
@@ -2180,6 +2182,9 @@ pub struct CheckerState<'a> {
     pub(crate) host_input_snapshots: std::sync::Arc<
         rustc_hash::FxHashMap<tsc_types::JsString, std::sync::Arc<tsc_diagnostics::TextSnapshot>>,
     >,
+    /// Whether every host input has a rooted name, so that its path does not
+    /// depend on the current directory.
+    pub(crate) host_input_names_are_rooted: bool,
     /// The module-specifier host view over the program's files, built on the
     /// first specifier lookup of any of the program's checkers and shared by
     /// the rest (the file set and host inputs are fixed once a state is set
@@ -3211,6 +3216,7 @@ impl<'a> CheckerState<'a> {
             outside_type_declarations: Default::default(),
             module_name_outside_program: std::cell::Cell::new(false),
             host_input_snapshots: Default::default(),
+            host_input_names_are_rooted: false,
             basic_module_specifier_host: Default::default(),
             external_module_containers: None,
             host_current_directory: "/".into(),

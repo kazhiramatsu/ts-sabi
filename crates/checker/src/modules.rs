@@ -7512,7 +7512,7 @@ impl<'a> CheckerState<'a> {
     }
 
     /// The memo row for one Program file, growing the table on first use.
-    fn implied_node_format_memo_slot(
+    pub(crate) fn implied_node_format_memo_slot(
         &self,
         file_index: usize,
     ) -> std::cell::RefMut<'_, crate::state::ImpliedNodeFormatMemo> {

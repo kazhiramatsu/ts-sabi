@@ -23,6 +23,8 @@ use tsc_types::{JsStr, JsString};
 
 use crate::state::{CheckResult, CheckerState};
 
+use super::chains::ModuleSpecifierHostWithFallback;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RelativePreference {
     Relative,
@@ -1147,7 +1149,7 @@ pub(crate) fn get_module_specifiers_for_file_with_info(
     user_preferences: &ModuleSpecifierUserPreferences,
 ) -> CheckResult<(Vec<JsString>, Option<ModuleSpecifierKind>)> {
     let shared_host = state.module_specifier_host();
-    let host: &super::chains::BasicModuleSpecifierHost = &shared_host;
+    let host = &ModuleSpecifierHostWithFallback::of_checker(state, importing_file, &shared_host);
     let compiler_options = SpecifierCompilerOptions::of_program(state);
     let options = ModuleSpecifierOptions {
         override_import_mode: None,
@@ -1194,11 +1196,11 @@ pub(crate) fn update_module_specifier(
     to_file_name: &JsString,
     user_preferences: &ModuleSpecifierUserPreferences,
 ) -> JsString {
-    let shared_host = state.module_specifier_host();
-    let host: &super::chains::BasicModuleSpecifierHost = &shared_host;
-    let compiler_options = SpecifierCompilerOptions::of_program(state);
     let file_index = state.binder.file_index_of_node(literal);
     let importing_file = state.binder.source(file_index).root;
+    let shared_host = state.module_specifier_host();
+    let host = &ModuleSpecifierHostWithFallback::of_checker(state, importing_file, &shared_host);
+    let compiler_options = SpecifierCompilerOptions::of_program(state);
     let override_import_mode = literal_usage_mode(state, literal);
     let options = ModuleSpecifierOptions {
         override_import_mode: Some(override_import_mode),

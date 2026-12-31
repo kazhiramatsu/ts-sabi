@@ -323,22 +323,25 @@ impl EmitTrackerAccess for CheckerTrackerAccess<'_, '_> {
 pub(crate) type SharedModuleSpecifierHost =
     std::sync::Arc<std::sync::OnceLock<std::sync::Arc<BasicModuleSpecifierHost>>>;
 
-/// The checker's own module-specifier host view: every Program source and
-/// host input by normalized path, with each file's default resolution
-/// mode. Built once per program (see
-/// [`CheckerState::basic_module_specifier_host`]): building it walked every
-/// file, normalized its path and copied its text on every specifier lookup
-/// of a declaration emit.
+/// The checker's own module-specifier host view: every host input and
+/// Program source by normalized path. Built once per program (see
+/// [`CheckerState::basic_module_specifier_host`]), over the program's table
+/// of its inputs: a program an editor builds again after a keystroke writes
+/// its first specifier for a hover, which waited for a table of its own of
+/// every file.
 pub(crate) struct BasicModuleSpecifierHost {
     current_directory: JsString,
-    files: HashMap<JsString, Option<std::sync::Arc<tsc_diagnostics::TextSnapshot>>>,
-    /// `files` keys under toFileNameLowerCase, for a wrapping host whose file
-    /// names are case-insensitive: getLocalModuleSpecifier probes
+    /// The host inputs ([`CheckerState::host_input_snapshots`]).
+    inputs: std::sync::Arc<HostInputs>,
+    /// The Program sources that are no host input under the same path: the
+    /// libraries, and inputs with a relative name.
+    sources: HostInputs,
+    /// The files' paths under toFileNameLowerCase, for a wrapping host whose
+    /// file names are case-insensitive: getLocalModuleSpecifier probes
     /// `getDirectoryPath(toPath(moduleFileName))/package.json`, a canonical
     /// (lower-cased) spelling that tsc's real file system answers
     /// (_tsc.js:45621-45631, 123503-123508). Made by the first such probe.
     folded_files: std::sync::OnceLock<HashMap<JsString, JsString>>,
-    modes: HashMap<u32, EmitResolutionMode>,
     /// The Program's known symlinks (tsgo `GetSymlinkCache`).
     symlinks: std::sync::Arc<tsc_program::SymlinkFacts>,
     /// The Program's referenced projects, and whether its file names are
@@ -350,10 +353,11 @@ pub(crate) struct BasicModuleSpecifierHost {
     packages: std::sync::Mutex<HashMap<JsString, std::sync::Arc<tsc_program::JsonValue>>>,
 }
 
+type HostInputs = HashMap<JsString, std::sync::Arc<tsc_diagnostics::TextSnapshot>>;
+
 impl CheckerState<'_> {
     /// The checker's module-specifier host, built on the first lookup (a
-    /// declaration emit's or an auto-import's) and shared by the rest:
-    /// building it walks every file, and auto-imports ask it once per fix.
+    /// declaration emit's or an auto-import's) and shared by the rest.
     pub(crate) fn module_specifier_host(&self) -> std::sync::Arc<BasicModuleSpecifierHost> {
         self.basic_module_specifier_host
             .get_or_init(|| std::sync::Arc::new(BasicModuleSpecifierHost::new(self)))
@@ -364,36 +368,40 @@ impl CheckerState<'_> {
 impl BasicModuleSpecifierHost {
     pub(crate) fn new(checker: &CheckerState<'_>) -> Self {
         let current_directory = checker.host_current_directory.clone();
-        let mut files =
-            HashMap::with_capacity_and_hasher(checker.binder.file_count(), Default::default());
-        let mut modes =
-            HashMap::with_capacity_and_hasher(checker.binder.file_count(), Default::default());
-        for index in 0..checker.binder.file_count() {
-            let source = checker.binder.source(index);
-            let normalized =
-                CheckerState::normalize_js_program_path(&source.file_name, &current_directory);
-            files.insert(normalized, Some(source.snapshot().clone()));
-            modes.insert(
-                program_source_id(checker, index).raw(),
-                default_resolution_mode_for_checker_file(checker, source.root),
-            );
-        }
-        let mut host_file_paths = checker.host_file_paths().collect::<Vec<_>>();
-        host_file_paths.sort_unstable();
-        for path in host_file_paths {
-            let normalized = CheckerState::normalize_js_program_path(path, &current_directory);
-            files.entry(normalized).or_insert(None);
-        }
         // readFile returns the host's original input text. Host-only manifests
         // override an equal-path Program source without changing its binder
         // identity. Re-serializing parsed JSON would lose the original text
         // and expose its internal object representation at this boundary.
-        let mut host_inputs = checker.host_input_snapshots.iter().collect::<Vec<_>>();
-        host_inputs.sort_unstable_by(|(left, _), (right, _)| left.cmp_utf16(right.as_js()));
-        for (path, snapshot) in host_inputs {
-            let normalized = CheckerState::normalize_js_program_path(path, &current_directory);
-            files.insert(normalized, Some(snapshot.clone()));
-        }
+        let inputs = std::sync::Arc::clone(&checker.host_input_snapshots);
+        let is_input = |index: usize| {
+            let path = CheckerState::normalized_js_program_path_text(
+                checker.binder.source(index).file_name.as_js(),
+                current_directory.as_js(),
+            );
+            inputs.contains_key(path.as_js().as_bytes())
+        };
+        // Every source but a library comes from an input, and a rooted name
+        // has one path.
+        let known = |index: usize| {
+            let file = u32::try_from(index).expect("Program file index exceeds u32");
+            let facts = checker
+                .binder
+                .file_facts(crate::ProgramFileId::from_raw(file));
+            checker.host_input_names_are_rooted && !facts.is_default_library()
+        };
+        let sources = (0..checker.binder.file_count())
+            .filter(|&index| {
+                debug_assert!(!known(index) || is_input(index));
+                !known(index) && !is_input(index)
+            })
+            .map(|index| {
+                let source = checker.binder.source(index);
+                (
+                    CheckerState::normalize_js_program_path(&source.file_name, &current_directory),
+                    source.snapshot().clone(),
+                )
+            })
+            .collect();
 
         let symlinks = checker
             .authoritative_module_provider
@@ -411,9 +419,9 @@ impl BasicModuleSpecifierHost {
         });
         Self {
             current_directory,
-            files,
+            inputs,
+            sources,
             folded_files: std::sync::OnceLock::new(),
-            modes,
             symlinks,
             project_references,
             packages: std::sync::Mutex::default(),
@@ -446,20 +454,22 @@ impl BasicModuleSpecifierHost {
         &self,
         file_name: JsStr<'_>,
         case_sensitive: bool,
-    ) -> Option<&Option<std::sync::Arc<tsc_diagnostics::TextSnapshot>>> {
+    ) -> Option<&std::sync::Arc<tsc_diagnostics::TextSnapshot>> {
+        let file = |path: &[u8]| self.inputs.get(path).or_else(|| self.sources.get(path));
         let normalized = CheckerState::normalized_js_program_path_text(
             file_name,
             self.current_directory.as_js(),
         );
-        if let Some(entry) = self.files.get(normalized.as_js().as_bytes()) {
+        if let Some(entry) = file(normalized.as_js().as_bytes()) {
             return Some(entry);
         }
         if case_sensitive {
             return None;
         }
         let folded_files = self.folded_files.get_or_init(|| {
-            self.files
+            self.inputs
                 .keys()
+                .chain(self.sources.keys())
                 .map(|key| {
                     (
                         tsc_program::to_file_name_lower_case_js(key.as_js()),
@@ -469,14 +479,29 @@ impl BasicModuleSpecifierHost {
                 .collect()
         });
         let key = folded_files.get(&tsc_program::to_file_name_lower_case_js(normalized.as_js()))?;
-        self.files.get(key)
+        file(key.as_js().as_bytes())
     }
+}
+
+/// The default resolution mode of the file `file` is in, computed once a
+/// checker: a declaration emit asks for its file's at every specifier.
+fn default_resolution_mode_for_checker_file(
+    checker: &CheckerState<'_>,
+    file: NodeId,
+) -> EmitResolutionMode {
+    let index = checker.binder.file_index_of_node(file);
+    if let Some(mode) = checker.implied_node_format_memo_slot(index).for_specifiers {
+        return mode;
+    }
+    let mode = default_resolution_mode_for_checker_file_worker(checker, file);
+    checker.implied_node_format_memo_slot(index).for_specifiers = Some(mode);
+    mode
 }
 
 /// tsc-port: getDefaultResolutionModeForFileWorker @6.0.3
 /// tsc-hash: d8d78ed1732a7ecd9966c4b77346fa7c5622e33dc59ccfe78780e9efd612f0f0
 /// tsc-span: _tsc.js:125510-125512
-fn default_resolution_mode_for_checker_file(
+fn default_resolution_mode_for_checker_file_worker(
     checker: &CheckerState<'_>,
     file: NodeId,
 ) -> EmitResolutionMode {
@@ -566,13 +591,12 @@ impl EmitModuleSpecifierHost for BasicModuleSpecifierHost {
     }
 
     fn read_file(&self, file_name: JsStr<'_>) -> Option<String> {
-        self.entry(file_name, true)?
-            .as_ref()
+        self.entry(file_name, true)
             .map(|snapshot| snapshot.text().to_owned())
     }
 
     fn read_package_json_input(&self, file_name: JsStr<'_>) -> Option<EmitPackageJsonInput> {
-        let snapshot = self.entry(file_name, true)?.as_ref()?;
+        let snapshot = self.entry(file_name, true)?;
         Some(EmitPackageJsonInput::Parsed(
             self.package_json(file_name, snapshot),
         ))
@@ -582,11 +606,10 @@ impl EmitModuleSpecifierHost for BasicModuleSpecifierHost {
         self.current_directory.clone()
     }
 
-    fn get_default_resolution_mode_for_file(&self, file: EmitResolverNode) -> EmitResolutionMode {
-        self.modes
-            .get(&file.source().raw())
-            .copied()
-            .unwrap_or(EmitResolutionMode::None)
+    /// The importing file's mode is a fact of the checker that writes the
+    /// specifier: [`ModuleSpecifierHostWithFallback`] answers it.
+    fn get_default_resolution_mode_for_file(&self, _file: EmitResolverNode) -> EmitResolutionMode {
+        EmitResolutionMode::None
     }
 
     /// No mode, as the declaration emitter's host answers: both hosts fill
@@ -626,13 +649,30 @@ impl EmitModuleSpecifierHost for BasicModuleSpecifierHost {
 /// files, not emit sources, so the declaration tracker's syntax-only adapter
 /// deliberately needs this checker-owned fallback for `fileExists` and
 /// `readFile`.
-struct ModuleSpecifierHostWithFallback<'a> {
+pub(crate) struct ModuleSpecifierHostWithFallback<'a> {
     primary: Option<&'a dyn EmitModuleSpecifierHost>,
     package_provider: Option<&'a dyn crate::AuthoritativeModuleProvider>,
     fallback: &'a BasicModuleSpecifierHost,
+    /// The default resolution mode of the file the specifiers are for, the
+    /// only one a specifier asks for.
+    importing_mode: EmitResolutionMode,
 }
 
-impl ModuleSpecifierHostWithFallback<'_> {
+impl<'a> ModuleSpecifierHostWithFallback<'a> {
+    /// The checker's own host, for the specifiers in `importing_file`.
+    pub(crate) fn of_checker(
+        checker: &CheckerState<'_>,
+        importing_file: NodeId,
+        fallback: &'a BasicModuleSpecifierHost,
+    ) -> Self {
+        Self {
+            primary: None,
+            package_provider: None,
+            fallback,
+            importing_mode: default_resolution_mode_for_checker_file(checker, importing_file),
+        }
+    }
+
     fn primary(&self) -> &dyn EmitModuleSpecifierHost {
         self.primary.unwrap_or(self.fallback)
     }
@@ -664,8 +704,7 @@ impl EmitModuleSpecifierHost for ModuleSpecifierHostWithFallback<'_> {
         };
         primary.read_file(file_name).or_else(|| {
             self.fallback
-                .entry(file_name, primary.use_case_sensitive_file_names())?
-                .as_ref()
+                .entry(file_name, primary.use_case_sensitive_file_names())
                 .map(|snapshot| snapshot.text().to_owned())
         })
     }
@@ -681,8 +720,7 @@ impl EmitModuleSpecifierHost for ModuleSpecifierHostWithFallback<'_> {
         }
         let snapshot = self
             .fallback
-            .entry(file_name, self.use_case_sensitive_file_names())
-            .and_then(Option::as_ref);
+            .entry(file_name, self.use_case_sensitive_file_names());
         let parsed = |snapshot| {
             self.package_provider
                 .and_then(|provider| provider.package_json_value(file_name, snapshot))
@@ -706,8 +744,8 @@ impl EmitModuleSpecifierHost for ModuleSpecifierHostWithFallback<'_> {
         self.primary().get_common_source_directory()
     }
 
-    fn get_default_resolution_mode_for_file(&self, file: EmitResolverNode) -> EmitResolutionMode {
-        self.fallback.get_default_resolution_mode_for_file(file)
+    fn get_default_resolution_mode_for_file(&self, _file: EmitResolverNode) -> EmitResolutionMode {
+        self.importing_mode
     }
 
     fn get_mode_for_resolution_at_index(
@@ -1647,7 +1685,7 @@ fn specifier_result_for_module_symbol(
 ) -> BuildResult<ModuleSpecifierResult> {
     let enclosing_file = context.enclosing_file;
     let enclosing_declaration = context.enclosing_declaration;
-    if enclosing_file.is_none() {
+    let Some(importing_file) = enclosing_file else {
         return get_specifier_for_module_symbol(
             checker,
             symbol,
@@ -1657,34 +1695,20 @@ fn specifier_result_for_module_symbol(
             override_import_mode,
         )
         .map_err(|abort| checker_abort_error(checker, context, abort));
-    }
+    };
     let fallback = checker.module_specifier_host();
-    let fallback: &BasicModuleSpecifierHost = &fallback;
-    let primary = context.tracker.caller_module_resolver_host();
-    let package_provider = checker
-        .declaration_emit_inputs
-        .as_ref()
-        .and(checker.authoritative_module_provider);
-    if primary.is_some() || package_provider.is_some() {
-        let host = ModuleSpecifierHostWithFallback {
-            primary,
-            fallback,
-            package_provider,
-        };
-        return get_specifier_for_module_symbol(
-            checker,
-            symbol,
-            Some(&host),
-            enclosing_file,
-            enclosing_declaration,
-            override_import_mode,
-        )
-        .map_err(|abort| checker_abort_error(checker, context, abort));
-    }
+    let host = ModuleSpecifierHostWithFallback {
+        primary: context.tracker.caller_module_resolver_host(),
+        package_provider: checker
+            .declaration_emit_inputs
+            .as_ref()
+            .and(checker.authoritative_module_provider),
+        ..ModuleSpecifierHostWithFallback::of_checker(checker, importing_file, &fallback)
+    };
     get_specifier_for_module_symbol(
         checker,
         symbol,
-        Some(fallback),
+        Some(&host),
         enclosing_file,
         enclosing_declaration,
         override_import_mode,
