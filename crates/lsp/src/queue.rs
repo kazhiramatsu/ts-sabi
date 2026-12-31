@@ -40,6 +40,8 @@ impl<T> DynamicQueue<T> {
             return false;
         }
         state.items.push_back(item);
+        // The thread this wakes takes the lock at once.
+        drop(state);
         self.ready.notify_one();
         true
     }

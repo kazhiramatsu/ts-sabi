@@ -6,7 +6,8 @@
 //! routes the client's responses to the server's pending requests, cancels on
 //! `$/cancelRequest`, and queues every other message. The dispatch loop runs
 //! each handler's synchronous part in order; a handler may return work that
-//! runs on its own thread. The write loop sends the outgoing messages.
+//! runs on a thread of its own ([`RequestThreads`]). The write loop sends the
+//! outgoing messages.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Write};
@@ -38,6 +39,7 @@ use tsc_project::{Project, Session, SessionOptions, Snapshot};
 use crate::gofmt;
 use crate::logger::{is_valid_log_verbosity, Logger};
 use crate::queue::DynamicQueue;
+use crate::request_threads::RequestThreads;
 
 mod cross_project;
 
@@ -198,6 +200,7 @@ struct ServerState {
 pub struct Server {
     requests: DynamicQueue<RequestMessage>,
     outgoing: DynamicQueue<Message>,
+    request_threads: Arc<RequestThreads>,
     pending_client_requests: Mutex<HashMap<Id, Arc<AtomicBool>>>,
     pending_server_requests: Mutex<HashMap<Id, mpsc::Sender<ResponseMessage>>>,
     client_seq: AtomicI32,
@@ -295,6 +298,7 @@ impl Server {
         Arc::new(Self {
             requests: DynamicQueue::new(),
             outgoing: DynamicQueue::new(),
+            request_threads: Arc::default(),
             pending_client_requests: Mutex::default(),
             pending_server_requests: Mutex::default(),
             client_seq: AtomicI32::new(0),
@@ -526,16 +530,13 @@ impl Server {
                 }
                 Ok(Some(work)) => {
                     let server = Arc::clone(self);
-                    let spawned = std::thread::Builder::new()
-                        .name("tsc-rs-lsp-request".to_owned())
-                        .stack_size(tsc_program::WORKER_STACK_BYTES)
-                        .spawn(move || {
-                            if let Err(failure) = work() {
-                                server.handle_failure(request.id.clone(), failure);
-                            }
-                            server.remove_request(&request);
-                        });
-                    if let Err(error) = spawned {
+                    let started = self.request_threads.run(move || {
+                        if let Err(failure) = work() {
+                            server.handle_failure(request.id.clone(), failure);
+                        }
+                        server.remove_request(&request);
+                    });
+                    if let Err(error) = started {
                         self.logger
                             .error(self, &format!("cannot start a request thread: {error}"));
                     }
@@ -2599,6 +2600,10 @@ fn marshal_indent<T: Serialize>(value: &T) -> String {
 
 /// Whether JSON text nests objects and arrays deeper than `limit`.
 fn exceeds_depth(data: &[u8], limit: usize) -> bool {
+    // A level takes two bytes at least, its brackets.
+    if data.len() / 2 <= limit {
+        return false;
+    }
     let mut depth = 0_usize;
     let mut in_string = false;
     let mut escaped = false;
