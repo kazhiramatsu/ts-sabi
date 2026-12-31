@@ -783,6 +783,21 @@ fn prepared_package_inputs_reuse_only_the_confirmed_snapshot() {
 }
 
 #[test]
+fn a_manifest_asked_of_the_checkers_own_host_is_read_once() {
+    let (host, provider) = prepared_package_fixture();
+    let read = || match host.read_package_json_input("/project/pkg/package.json".into()) {
+        Some(EmitPackageJsonInput::Parsed(value)) => value,
+        _ => panic!("the host reads its own manifest"),
+    };
+    let value = read();
+    assert_eq!(value, provider.value);
+    assert!(std::sync::Arc::ptr_eq(&value, &read()));
+    assert!(host
+        .read_package_json_input("/project/missing/package.json".into())
+        .is_none());
+}
+
+#[test]
 fn package_caller_text_wins_and_is_read_once() {
     let (fallback, provider) = prepared_package_fixture();
     let name = JsString::from("/project/pkg/package.json");

@@ -571,6 +571,13 @@ impl EmitModuleSpecifierHost for BasicModuleSpecifierHost {
             .map(|snapshot| snapshot.text().to_owned())
     }
 
+    fn read_package_json_input(&self, file_name: JsStr<'_>) -> Option<EmitPackageJsonInput> {
+        let snapshot = self.entry(file_name, true)?.as_ref()?;
+        Some(EmitPackageJsonInput::Parsed(
+            self.package_json(file_name, snapshot),
+        ))
+    }
+
     fn get_common_source_directory(&self) -> JsString {
         self.current_directory.clone()
     }
