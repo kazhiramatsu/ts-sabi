@@ -207,11 +207,12 @@ fn claiming_a_room_leaves_its_pages_untouched() {
 }
 
 #[test]
-fn a_large_list_grows_through_a_mapping_of_its_own() {
-    let count = MAPPED_THRESHOLD / std::mem::size_of::<Record>() + 5;
+fn a_large_list_stays_on_the_heap() {
+    let count = (1 << 20) / std::mem::size_of::<Record>() + 5;
     let list = records(0..count as u64);
     assert_eq!(list.len(), count);
     assert_eq!(list[count - 1].value, count as u64 - 1);
+    assert!(list.heap_capacity_bytes() >= count * std::mem::size_of::<Record>());
     let copy = list.clone();
     drop(list);
     assert_eq!(copy[count - 1].value, count as u64 - 1);

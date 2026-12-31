@@ -82,8 +82,16 @@ pub struct NodeArena {
     factory_node_adjustment: isize,
 }
 
+/// An empty list for a copy of `len` records, with room for half as many
+/// again. A copied tree is one that records are added to (an emit's
+/// transforms append the nodes they make): a list of exactly `len` records
+/// would grow at the first of them, and copy the whole tree a second time.
+fn list_for_copy<T: tsc_store::StoreRecord>(len: usize) -> StoreVec<T> {
+    StoreVec::with_capacity(len + len / 2)
+}
+
 fn copy_records<T: tsc_store::StoreRecord + Copy>(records: &StoreVec<T>) -> StoreVec<T> {
-    let mut copy = StoreVec::with_capacity(records.len());
+    let mut copy = list_for_copy(records.len());
     copy.extend_from_slice(records);
     copy
 }
@@ -96,10 +104,14 @@ impl Clone for NodeArena {
         for node in nodes.iter_mut() {
             node.copy_tail(&mut tails);
         }
+        let mut arrays = list_for_copy(self.arrays.len());
+        for record in self.arrays.iter() {
+            arrays.push(record.clone());
+        }
         Self {
             nodes,
             tails,
-            arrays: self.arrays.clone(),
+            arrays,
             array_items: copy_records(&self.array_items),
             texts: copy_records(&self.texts),
             node_base: self.node_base,
