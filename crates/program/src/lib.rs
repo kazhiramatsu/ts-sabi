@@ -101,9 +101,9 @@ pub use js_path::{
     any_extension, base_file_name, canonical_dynamic_uri_path, change_any_extension,
     change_extension, change_full_extension, combine_paths, declaration_file_extension,
     directory_name as get_directory_path, extension_from_path, file_extension_is, has_extension,
-    is_declaration_file_name, normalize_path, normalize_slashes,
+    is_declaration_file_name, is_normalized_rooted_path, normalize_path, normalize_slashes,
     normalized_absolute_path as get_normalized_absolute_path, remove_file_extension,
-    root_parts as path_root_parts, try_get_js_extension_for_file, EXTENSIONS_TO_REMOVE,
+    root_parts as path_root_parts, try_get_js_extension_for_file, PathText, EXTENSIONS_TO_REMOVE,
 };
 pub use tsc_host::to_file_name_lower_case_js;
 pub use tsc_host::{is_encoded_dynamic_file_name, DYNAMIC_URI_FILE_NAME_PREFIX};
@@ -200,10 +200,10 @@ pub use module_resolution::{
     parse_package_name, unmangle_scoped_package_name,
 };
 pub use module_resolution::{
-    normalize_absolute_js_path_lexical, normalize_absolute_path_lexical, EntrypointEnding,
-    HostModuleResolution, HostResolvedModule, HostResolvedTypeReferenceDirective,
-    ModuleResolutionOverride, ModuleResolutionOverrideHandle, ModuleResolver, OverriddenResolution,
-    PackageJsonProbe, ResolvedEntrypoint,
+    normalize_absolute_js_path_lexical, normalize_absolute_js_path_text,
+    normalize_absolute_path_lexical, EntrypointEnding, HostModuleResolution, HostResolvedModule,
+    HostResolvedTypeReferenceDirective, ModuleResolutionOverride, ModuleResolutionOverrideHandle,
+    ModuleResolver, OverriddenResolution, PackageJsonProbe, ResolvedEntrypoint,
 };
 pub use option_validation::path_is_absolute;
 pub use option_validation::{

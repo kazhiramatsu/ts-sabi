@@ -28,7 +28,12 @@ pub fn canonical_emit_path(
     current_directory: JsStr<'_>,
     case_sensitive: bool,
 ) -> JsString {
-    canonical(normalized(path, current_directory).as_js(), case_sensitive)
+    let normalized = normalized(path, current_directory);
+    if case_sensitive {
+        normalized
+    } else {
+        canonical(normalized.as_js(), case_sensitive)
+    }
 }
 
 fn components(path: JsStr<'_>) -> Vec<JsString> {

@@ -264,14 +264,14 @@ pub trait EmitHost {
     /// `getSymlinkCache`, consumed by module specifier generation):
     /// `(real_path, symlink_path)` per aliased file. Hosts without
     /// resolutions expose none.
-    fn symlinked_files(&self) -> Vec<(JsString, JsString)> {
-        Vec::new()
+    fn symlinked_files(&self) -> &[(JsString, JsString)] {
+        &[]
     }
 
     /// `(real_directory, symlink_directory)` per guessed directory link (see
     /// [`Self::symlinked_files`]).
-    fn symlinked_directories(&self) -> Vec<(JsString, JsString)> {
-        Vec::new()
+    fn symlinked_directories(&self) -> &[(JsString, JsString)] {
+        &[]
     }
 
     /// The file names of the copies of a package that the program redirected

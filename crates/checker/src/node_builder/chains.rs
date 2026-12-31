@@ -316,10 +316,17 @@ impl EmitTrackerAccess for CheckerTrackerAccess<'_, '_> {
     }
 }
 
+/// The module-specifier host of a program's checkers, built by the first of
+/// them that needs it. Everything it holds is a fact of the program (its
+/// files, its host inputs, its options), so each checker would build the
+/// same one.
+pub(crate) type SharedModuleSpecifierHost =
+    std::sync::Arc<std::sync::OnceLock<std::sync::Arc<BasicModuleSpecifierHost>>>;
+
 #[derive(Clone)]
 /// The checker's own module-specifier host view: every Program source and
 /// host input by normalized path, with each file's default resolution
-/// mode. Built once per checker state (see
+/// mode. Built once per program (see
 /// [`CheckerState::basic_module_specifier_host`]): building it walked every
 /// file, normalized its path and copied its text on every specifier lookup
 /// of a declaration emit.
@@ -330,11 +337,11 @@ pub(crate) struct BasicModuleSpecifierHost {
     /// names are case-insensitive: getLocalModuleSpecifier probes
     /// `getDirectoryPath(toPath(moduleFileName))/package.json`, a canonical
     /// (lower-cased) spelling that tsc's real file system answers
-    /// (_tsc.js:45621-45631, 123503-123508).
-    folded_files: HashMap<JsString, JsString>,
+    /// (_tsc.js:45621-45631, 123503-123508). Made by the first such probe.
+    folded_files: std::sync::OnceLock<HashMap<JsString, JsString>>,
     modes: HashMap<u32, EmitResolutionMode>,
     /// The Program's known symlinks (tsgo `GetSymlinkCache`).
-    symlinks: tsc_program::SymlinkFacts,
+    symlinks: std::sync::Arc<tsc_program::SymlinkFacts>,
     /// The Program's referenced projects, and whether its file names are
     /// case-sensitive.
     project_references: Option<(std::sync::Arc<tsc_program::ResolvedProjectReferences>, bool)>,
@@ -385,15 +392,6 @@ impl BasicModuleSpecifierHost {
             files.insert(normalized, Some(snapshot.clone()));
         }
 
-        let folded_files = files
-            .keys()
-            .map(|key| {
-                (
-                    tsc_program::to_file_name_lower_case_js(key.as_js()),
-                    key.clone(),
-                )
-            })
-            .collect();
         let symlinks = checker
             .authoritative_module_provider
             .and_then(|provider| provider.symlink_facts())
@@ -411,15 +409,11 @@ impl BasicModuleSpecifierHost {
         Self {
             current_directory,
             files,
-            folded_files,
+            folded_files: std::sync::OnceLock::new(),
             modes,
             symlinks,
             project_references,
         }
-    }
-
-    fn normalized(&self, path: JsStr<'_>) -> JsString {
-        CheckerState::normalize_js_program_path(path, &self.current_directory)
     }
 
     /// The host entry for `file_name` under the given case policy.
@@ -428,16 +422,28 @@ impl BasicModuleSpecifierHost {
         file_name: JsStr<'_>,
         case_sensitive: bool,
     ) -> Option<&Option<std::sync::Arc<tsc_diagnostics::TextSnapshot>>> {
-        let normalized = self.normalized(file_name);
-        if let Some(entry) = self.files.get(&normalized) {
+        let normalized = CheckerState::normalized_js_program_path_text(
+            file_name,
+            self.current_directory.as_js(),
+        );
+        if let Some(entry) = self.files.get(normalized.as_js().as_bytes()) {
             return Some(entry);
         }
         if case_sensitive {
             return None;
         }
-        let key = self
-            .folded_files
-            .get(&tsc_program::to_file_name_lower_case_js(normalized.as_js()))?;
+        let folded_files = self.folded_files.get_or_init(|| {
+            self.files
+                .keys()
+                .map(|key| {
+                    (
+                        tsc_program::to_file_name_lower_case_js(key.as_js()),
+                        key.clone(),
+                    )
+                })
+                .collect()
+        });
+        let key = folded_files.get(&tsc_program::to_file_name_lower_case_js(normalized.as_js()))?;
         self.files.get(key)
     }
 }
@@ -501,18 +507,18 @@ fn checker_package_scope_module_type(
     checker: &CheckerState<'_>,
     file_name: JsStr<'_>,
 ) -> Option<PackageJsonModuleType> {
-    let normalized = CheckerState::normalize_js_program_path(file_name, "");
+    let normalized = CheckerState::normalized_js_program_path_text(file_name, "".into());
     let mut directory = normalized
         .as_js()
         .rsplit_once("/")
         .map(|(directory, _)| directory)
         .unwrap_or("".into());
+    let mut package_json =
+        JsString::with_capacity(directory.as_bytes().len() + "/package.json".len());
     loop {
-        let package_json = if directory.is_empty() {
-            JsString::from("/package.json")
-        } else {
-            crate::concat_js(&[&directory, &"/package.json"])
-        };
+        package_json.clear();
+        package_json.push_js(directory);
+        package_json.push_str("/package.json");
         if let Some(&module_type) = checker.host_package_json_module_types.get(&package_json) {
             return Some(module_type);
         }
@@ -563,12 +569,12 @@ impl EmitModuleSpecifierHost for BasicModuleSpecifierHost {
         EmitResolutionMode::None
     }
 
-    fn symlinked_files(&self) -> Vec<(JsString, JsString)> {
-        self.symlinks.files.clone()
+    fn symlinked_files(&self) -> &[(JsString, JsString)] {
+        &self.symlinks.files
     }
 
-    fn symlinked_directories(&self) -> Vec<(JsString, JsString)> {
-        self.symlinks.directories.clone()
+    fn symlinked_directories(&self) -> &[(JsString, JsString)] {
+        &self.symlinks.directories
     }
 
     fn module_resolution_cache_available(&self) -> bool {
@@ -692,11 +698,11 @@ impl EmitModuleSpecifierHost for ModuleSpecifierHostWithFallback<'_> {
         self.primary().get_mode_for_resolution_at_index(file, index)
     }
 
-    fn symlinked_directories(&self) -> Vec<(JsString, JsString)> {
+    fn symlinked_directories(&self) -> &[(JsString, JsString)] {
         self.primary().symlinked_directories()
     }
 
-    fn symlinked_files(&self) -> Vec<(JsString, JsString)> {
+    fn symlinked_files(&self) -> &[(JsString, JsString)] {
         self.primary().symlinked_files()
     }
 

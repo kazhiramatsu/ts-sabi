@@ -790,7 +790,7 @@ pub trait AuthoritativeModuleProvider: Sync {
     /// (nodebuilder.go:285), so a printed type names a module through a
     /// symlink as an emitted declaration does. Providers without a Program
     /// report none.
-    fn symlink_facts(&self) -> Option<tsc_program::SymlinkFacts> {
+    fn symlink_facts(&self) -> Option<Arc<tsc_program::SymlinkFacts>> {
         None
     }
 
@@ -2968,6 +2968,9 @@ struct HostFacts {
     package_json_module_types: Arc<rustc_hash::FxHashMap<JsString, state::PackageJsonModuleType>>,
     package_json_values: Arc<rustc_hash::FxHashMap<JsString, Arc<tsc_program::JsonValue>>>,
     package_json_names: Arc<rustc_hash::FxHashMap<JsString, JsString>>,
+    /// The module-specifier view of these inputs, built by the first checker
+    /// that writes a specifier.
+    module_specifier_host: node_builder::chains::SharedModuleSpecifierHost,
 }
 
 /// Stage-1 output of the check driver: parsed (or adopted) fixture sources
@@ -3610,6 +3613,7 @@ fn parse_program_inputs(
             package_json_module_types: Arc::new(host_package_json_module_types),
             package_json_values: Arc::new(package_json_values),
             package_json_names: Arc::new(package_json_names),
+            module_specifier_host: Default::default(),
         },
     }
 }
@@ -3714,6 +3718,7 @@ fn init_checker_state<'a>(
     state.host_package_json_module_types = host.package_json_module_types;
     state.host_package_json_values = host.package_json_values;
     state.host_package_json_names = host.package_json_names;
+    state.basic_module_specifier_host = host.module_specifier_host;
     // The globals merge runs once the resolver's host view exists: tsgo's
     // mergeSymbol resolves an alias it merges into (checker.go mergeSymbol),
     // which can load a module of the program.

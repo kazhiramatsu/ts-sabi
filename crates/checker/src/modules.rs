@@ -7057,6 +7057,19 @@ impl<'a> CheckerState<'a> {
         .expect("checker program paths have a rooted lexical base")
     }
 
+    /// [`CheckerState::normalize_js_program_path`] for a caller that only
+    /// reads the path: one that is normalized already is not copied.
+    pub(crate) fn normalized_js_program_path_text<'p>(
+        path: tsc_types::JsStr<'p>,
+        base: tsc_types::JsStr<'_>,
+    ) -> tsc_program::PathText<'p> {
+        tsc_program::normalize_absolute_js_path_text(
+            if path.is_empty() { ".".into() } else { path },
+            Some(if base.is_empty() { "/".into() } else { base }),
+        )
+        .expect("checker program paths have a rooted lexical base")
+    }
+
     /// tsrs-native: lexical getRelativePathFromFile over normalized
     /// in-program paths. Diagnostic module paths keep an explicit `./`
     /// when the target is below the importing file's directory.
@@ -7690,11 +7703,11 @@ impl<'a> CheckerState<'a> {
     ) -> Option<ModuleResolutionMode> {
         let file_name = file_name.into();
         if self.authoritative_module_provider.is_some() {
-            let normalized = Self::normalize_js_program_path(file_name, "");
+            let normalized = Self::normalized_js_program_path_text(file_name, "".into());
             return self
                 .binder
                 .path_index()
-                .get(&normalized)
+                .get(normalized.as_js().as_bytes())
                 .and_then(|&file_index| {
                     self.authoritative_sources
                         .files

@@ -736,11 +736,11 @@ impl EmitModuleSpecifierHost for ModuleSpecifierHostAdapter<'_> {
         EmitResolutionMode::None
     }
 
-    fn symlinked_directories(&self) -> Vec<(JsString, JsString)> {
+    fn symlinked_directories(&self) -> &[(JsString, JsString)] {
         self.host.symlinked_directories()
     }
 
-    fn symlinked_files(&self) -> Vec<(JsString, JsString)> {
+    fn symlinked_files(&self) -> &[(JsString, JsString)] {
         self.host.symlinked_files()
     }
 

@@ -15,7 +15,7 @@ use tsc_emitter::{EmitModuleSpecifierHost, EmitResolutionMode, EmitResolverNode}
 use tsc_program::SourceFileId;
 use tsc_program::{
     change_full_extension, extension_from_path, file_extension_is, package_json_own_entries,
-    package_json_property, remove_file_extension, JsonValue as Value,
+    package_json_property, remove_file_extension, JsonValue as Value, PathText,
 };
 use tsc_syntax::{NodeData, NodeId, NodeLookup, Published, SyntaxKind};
 use tsc_types::{CompilerOptions, NodeFlags, ScriptTarget, SymbolFlags, TypeId};
@@ -1767,9 +1767,9 @@ pub(crate) fn package_json_paths_are_equal(
     match (a, b) {
         (None, None) => true,
         (Some(a), Some(b)) => {
-            let a = normalize_path_text(a);
-            let b = normalize_path_text(b);
-            paths_equal(&a, &b, ignore_case)
+            let a = normalized_path_text(a);
+            let b = normalized_path_text(b);
+            paths_equal(a.as_js(), b.as_js(), ignore_case)
         }
         _ => false,
     }
@@ -1873,24 +1873,27 @@ pub(crate) fn for_each_file_name_of_module<'path, T>(
     // tsgo reads only the directory links (`DirectoriesByRealpath`), from
     // which the symlinks inside ignored paths are already left out.
     let mut symlink_candidates = Vec::new();
-    let mut symlinked_directories = host.symlinked_directories();
+    let mut symlinked_directories: Option<Vec<(PathText<'_>, &JsString)>> = None;
     let global_typings_cache_location = host
         .get_global_typings_cache_location()
         .map(|path| normalized_absolute_path(&path, &cwd));
     let full_imported_file_name = normalized_absolute_path(imported_file_name, &cwd);
-    let mut real_directories_normalized = false;
     for real_directory in ancestor_directories(&directory_path(&full_imported_file_name)) {
         if path_starts_with_directory(&importing_file_name, &real_directory, case_sensitive) {
             break;
         }
-        if !real_directories_normalized {
-            for (real, _) in &mut symlinked_directories {
-                *real = normalized_absolute_path(real.as_js(), &cwd);
-            }
-            real_directories_normalized = true;
-        }
-        for (real, symlink) in &symlinked_directories {
-            if !paths_equal(real, &real_directory, !case_sensitive) {
+        let symlinked_directories = symlinked_directories.get_or_insert_with(|| {
+            host.symlinked_directories()
+                .iter()
+                .map(|(real, symlink)| {
+                    let real =
+                        CheckerState::normalized_js_program_path_text(real.as_js(), cwd.as_js());
+                    (real, symlink)
+                })
+                .collect()
+        });
+        for (real, symlink) in symlinked_directories.iter() {
+            if !paths_equal(real.as_js(), &real_directory, !case_sensitive) {
                 continue;
             }
             for target in &targets {
@@ -1900,7 +1903,7 @@ pub(crate) fn for_each_file_name_of_module<'path, T>(
                 let relative =
                     get_relative_path_from_directory(&real_directory, target, case_sensitive);
                 symlink_candidates.push((
-                    normalized_absolute_path(&combine_paths(symlink, &relative), &cwd),
+                    normalized_absolute_path(&combine_paths(*symlink, &relative), &cwd),
                     reference_redirect
                         .as_ref()
                         .is_some_and(|redirect| paths_equal(target, redirect, !case_sensitive)),
@@ -3276,19 +3279,20 @@ pub(crate) fn get_relative_path_if_in_same_volume<'path>(
     let path = path.into();
     let directory_path = directory_path.into();
     let path = if path_is_absolute(path) {
-        normalize_path_text(path)
+        normalized_path_text(path)
     } else {
-        normalized_absolute_path(path, directory_path)
+        PathText::Owned(normalized_absolute_path(path, directory_path))
     };
     let directory_path = if path_is_absolute(directory_path) {
-        normalize_path_text(directory_path)
+        normalized_path_text(directory_path)
     } else {
-        normalized_absolute_path(directory_path, "/")
+        PathText::Owned(normalized_absolute_path(directory_path, "/"))
     };
     if !roots_equal(path.as_js(), directory_path.as_js()) {
         return None;
     }
-    let relative = get_relative_path_from_directory(&directory_path, &path, case_sensitive);
+    let relative =
+        get_relative_path_from_directory(directory_path.as_js(), path.as_js(), case_sensitive);
     (!path_is_absolute(&relative)).then_some(relative)
 }
 
@@ -3765,7 +3769,14 @@ fn byte_path_slice<'p>(
 /// tsc-hash: d53c3e92f0b97072b15fe2ed30c413ab7f33522619f88528f818eef207535163
 /// tsc-span: _tsc.js:5452-5454
 pub(crate) fn normalized_slashes<'p>(path: impl Into<JsStr<'p>>) -> JsString {
-    let mut path = path.into();
+    slashed_path_text(path.into()).into_owned()
+}
+
+/// [`normalized_slashes`] for a caller that only reads the result.
+fn slashed_path_text(mut path: JsStr<'_>) -> PathText<'_> {
+    if !path.as_bytes().contains(&b'\\') {
+        return PathText::Borrowed(path);
+    }
     let mut result = JsString::with_capacity(path.as_bytes().len());
     while let Some((span, rest)) = path.split_once("\\") {
         result.push_js(span);
@@ -3773,7 +3784,7 @@ pub(crate) fn normalized_slashes<'p>(path: impl Into<JsStr<'p>>) -> JsString {
         path = rest;
     }
     result.push_js(path);
-    result
+    PathText::Owned(result)
 }
 
 fn trim_path_separators<'p>(path: impl Into<JsStr<'p>>, leading: bool) -> JsStr<'p> {
@@ -3854,7 +3865,21 @@ fn canonical_file_name<'p>(path: impl Into<JsStr<'p>>, case_sensitive: bool) -> 
     }
 }
 
+/// [`normalize_path_text`] for a caller that only reads the result: a path
+/// that is normalized already is not copied.
+fn normalized_path_text(path: JsStr<'_>) -> PathText<'_> {
+    if tsc_program::is_normalized_rooted_path(path) {
+        PathText::Borrowed(path)
+    } else {
+        PathText::Owned(normalize_path_text(path))
+    }
+}
+
 fn normalize_path_text<'p>(path: impl Into<JsStr<'p>>) -> JsString {
+    let path = path.into();
+    if tsc_program::is_normalized_rooted_path(path) {
+        return path.to_owned();
+    }
     let path = normalized_slashes(path);
     let (root, remainder) = split_path_root(path.as_js());
     let mut components: Vec<JsStr<'_>> = Vec::new();
@@ -3883,7 +3908,12 @@ fn normalize_path_text<'p>(path: impl Into<JsStr<'p>>) -> JsString {
 
 fn split_path_root(path: JsStr<'_>) -> (JsStr<'_>, JsStr<'_>) {
     let bytes = path.as_bytes();
-    let end = if let Some(scheme) = ascii_index(path, "://") {
+    let scheme = if bytes.contains(&b':') {
+        ascii_index(path, "://")
+    } else {
+        None
+    };
+    let end = if let Some(scheme) = scheme {
         let after_scheme = scheme + 3;
         bytes[after_scheme..]
             .iter()
@@ -3915,7 +3945,7 @@ fn split_path_root(path: JsStr<'_>) -> (JsStr<'_>, JsStr<'_>) {
 }
 
 fn path_is_absolute<'p>(path: impl Into<JsStr<'p>>) -> bool {
-    !split_path_root(normalized_slashes(path).as_js())
+    !split_path_root(slashed_path_text(path.into()).as_js())
         .0
         .is_empty()
 }
@@ -3940,7 +3970,9 @@ fn path_is_bare_specifier<'p>(path: impl Into<JsStr<'p>>) -> bool {
 }
 
 fn path_contains_node_modules<'p>(path: impl Into<JsStr<'p>>) -> bool {
-    normalized_slashes(path).contains("/node_modules/")
+    slashed_path_text(path.into())
+        .as_js()
+        .contains("/node_modules/")
 }
 
 fn combine_paths<'p>(parent: impl Into<JsStr<'p>>, child: impl Into<JsStr<'p>>) -> JsString {
@@ -3960,11 +3992,12 @@ fn combine_paths<'p>(parent: impl Into<JsStr<'p>>, child: impl Into<JsStr<'p>>) 
 }
 
 fn directory_path<'p>(path: impl Into<JsStr<'p>>) -> JsString {
-    let normalized = normalized_slashes(path);
+    let normalized = slashed_path_text(path.into());
+    let normalized = normalized.as_js();
     let trimmed = if normalized == "/" {
-        normalized.as_js()
+        normalized
     } else {
-        trim_path_separators(&normalized, false)
+        trim_path_separators(normalized, false)
     };
     let Some((parent, _)) = trimmed.rsplit_once("/") else {
         return JsString::new();
@@ -4011,29 +4044,34 @@ fn get_relative_path_from_directory<'p>(
     target: impl Into<JsStr<'p>>,
     case_sensitive: bool,
 ) -> JsString {
-    let directory = normalize_path_text(directory);
-    let target = normalize_path_text(target);
-    if !roots_equal(directory.as_js(), target.as_js()) {
-        return target;
+    let directory = normalized_path_text(directory.into());
+    let target = normalized_path_text(target.into());
+    let (directory_root, directory) = split_path_root(directory.as_js());
+    let (target_root, target_rest) = split_path_root(target.as_js());
+    if !paths_equal(directory_root, target_root, true) {
+        return target.into_owned();
     }
-    let from: Vec<_> = split_path_root(directory.as_js())
-        .1
+    let mut from = directory.split_ascii(b'/').filter(|part| !part.is_empty());
+    let mut to = target_rest
         .split_ascii(b'/')
-        .filter(|part| !part.is_empty())
-        .collect();
-    let to: Vec<_> = split_path_root(target.as_js())
-        .1
-        .split_ascii(b'/')
-        .filter(|part| !part.is_empty())
-        .collect();
-    let shared = from
-        .iter()
-        .zip(&to)
-        .take_while(|(left, right)| paths_equal(**left, **right, !case_sensitive))
-        .count();
-    let mut parts = vec![JsStr::from(".."); from.len().saturating_sub(shared)];
-    parts.extend(to[shared..].iter().copied());
-    crate::join_js_texts(&parts, "/")
+        .filter(|part| !part.is_empty());
+    loop {
+        let (mut next_from, mut next_to) = (from.clone(), to.clone());
+        match (next_from.next(), next_to.next()) {
+            (Some(left), Some(right)) if paths_equal(left, right, !case_sensitive) => {
+                (from, to) = (next_from, next_to);
+            }
+            _ => break,
+        }
+    }
+    let mut relative = JsString::with_capacity(target_rest.as_bytes().len());
+    for part in from.map(|_| JsStr::from("..")).chain(to) {
+        if !relative.is_empty() {
+            relative.push('/');
+        }
+        relative.push_js(part);
+    }
+    relative
 }
 
 fn path_starts_with_directory<'p>(
@@ -4111,21 +4149,11 @@ fn ends_with<'p>(
     }
 }
 
-fn ancestor_directories<'p>(path: impl Into<JsStr<'p>>) -> Vec<JsString> {
-    let mut result = Vec::new();
-    let mut current = normalize_path_text(path);
-    loop {
-        result.push(current.clone());
-        let parent = directory_path(&current);
-        if parent == current || parent.is_empty() {
-            if parent.is_empty() && current != parent {
-                result.push(parent);
-            }
-            break;
-        }
-        current = parent;
-    }
-    result
+fn ancestor_directories<'p>(path: impl Into<JsStr<'p>>) -> impl Iterator<Item = JsString> {
+    std::iter::successors(Some(normalize_path_text(path)), |current| {
+        let parent = directory_path(current);
+        (parent != *current).then_some(parent)
+    })
 }
 
 fn count_directory_separators<'p>(path: impl Into<JsStr<'p>>) -> usize {
