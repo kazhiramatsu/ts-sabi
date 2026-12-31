@@ -41,6 +41,11 @@ impl ParseCache for Held {
 }
 
 fn load(domain: &IdentityDomain, held: Held, main: &str) -> PreparedProgram {
+    let options = ProgramOptions::default().with_parse_cache(ParseCacheHandle::new(Arc::new(held)));
+    load_with(domain, options, main)
+}
+
+fn load_with(domain: &IdentityDomain, options: ProgramOptions, main: &str) -> PreparedProgram {
     let host = MemoryCompilerHost::builder("/p")
         .file("/p/main.ts", main.as_bytes().to_vec())
         .file("/p/a.ts", b"import './b'; export const a = 1;".to_vec())
@@ -54,10 +59,9 @@ fn load(domain: &IdentityDomain, held: Held, main: &str) -> PreparedProgram {
             no_emit: Some(true),
             ..Default::default()
         },
-        ProgramOptions::default()
+        options
             .with_no_lib(true)
             .with_types(Vec::new())
-            .with_parse_cache(ParseCacheHandle::new(Arc::new(held)))
             .with_identity_domain(domain.clone()),
         ProgramLoadLimits::new(100, 100, 100, 1 << 20, 1 << 20)
             .with_workers(WorkerBudget::new(NonZeroUsize::new(4).unwrap())),
@@ -144,4 +148,41 @@ fn an_edited_source_takes_the_place_its_earlier_versions_left() {
         "80 versions of {nodes} nodes each: {start} -> {}",
         node_end()
     );
+}
+
+/// The binds of a load that parsed enough run beside the loader's walk: the
+/// identities are reserved when the read-ahead has ended, and what the crew
+/// has bound at the hand-off travels with its tree.
+#[test]
+fn a_load_that_shares_parses_binds_what_it_parsed() {
+    let _identities = identities();
+    let small = "import './a'; export const x = 0;".to_owned();
+    // Lines as long as ordinary ones: a denser text does not fit the room its
+    // length gives it, and its bind is left to the checker.
+    let large = (0..8_000).fold(small.clone(), |mut text, index| {
+        text.push_str(&format!(
+            "export const x{index} = 'the text of x{index}';\n"
+        ));
+        text
+    });
+    for (main, reserved) in [(&small, false), (&large, true)] {
+        let domain = IdentityDomain::new();
+        let options = ProgramOptions::default()
+            .with_parse_cache(ParseCacheHandle::new(Arc::new(Held::default())))
+            .with_source_binding();
+        let program = load_with(&domain, options, main);
+        program.finish_source_binding();
+        let mut sources = 0;
+        for source in program.source_files() {
+            let parsed = source.preparsed_syntax().take().expect("a parsed source");
+            let (reservation, data, _tree) = parsed.into_bind_parts();
+            assert_eq!(reservation.is_some(), reserved, "{:?}", source.path());
+            if let Some(data) = data {
+                assert!(reserved);
+                assert!(data.identity_owned_by(&domain));
+            }
+            sources += 1;
+        }
+        assert_eq!(sources, 3);
+    }
 }

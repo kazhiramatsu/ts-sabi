@@ -791,7 +791,8 @@ impl<'a> ProjectCollectionBuilder<'a> {
                         .with_added_root_files(project.typings_roots())
                         .with_document_script_kinds(document_script_kinds)
                         .with_parse_cache(self.host.parse_cache())
-                        .with_identity_domain(identity_domain.clone());
+                        .with_identity_domain(identity_domain.clone())
+                        .with_source_binding();
                     match typings_location {
                         Some(typings_location) => plan.with_typings_location(typings_location),
                         None => plan,
@@ -822,7 +823,8 @@ impl<'a> ProjectCollectionBuilder<'a> {
                     .clone()
                     .with_document_script_kinds(document_script_kinds)
                     .with_parse_cache(self.host.parse_cache())
-                    .with_identity_domain(identity_domain.clone());
+                    .with_identity_domain(identity_domain.clone())
+                    .with_source_binding();
                 if let Some(project) = self.content_mapper_project(&program_options) {
                     program_options = program_options.with_content_mapper_project(project);
                 }

@@ -959,7 +959,7 @@ fn load_program_worker(
     // Read/parse work has priority over binding. Only the ordered walk below
     // can overlap this owned crew; publishing the Program never joins it.
     let bind_started = std::time::Instant::now();
-    let source_binds = graph.bind_while_finishing(normalized_root_count);
+    let source_binds = graph.bind_while_finishing();
     tsc_types::trace::mark("load: source bind crew start", bind_started);
     let phase_started = std::time::Instant::now();
     let mut root_timer = tsc_types::trace::Timer::new();
@@ -3536,6 +3536,7 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
                 .cmp(&right.order)
                 .then_with(|| left.path.canonical().cmp(right.path.canonical()))
         });
+        self.reserve_read_ahead_binds(&sources);
         let read = sources.len();
         let mut follows = FollowCounts::default();
         for source in sources {

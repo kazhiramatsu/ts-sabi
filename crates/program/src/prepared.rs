@@ -424,6 +424,19 @@ impl PreparsedSyntax {
         .then(|| tsc_binder::BindReservations::counts(&parsed.source))
     }
 
+    /// The bind of a tree [`Self::unreserved_bind_counts`] has counts for,
+    /// with the reservation the checker session's bind driver would make.
+    /// None leaves both to that driver.
+    pub(crate) fn lease_bind(&self, domain: &IdentityDomain) -> Option<PendingSourceBind> {
+        self.unreserved_bind_counts(domain)?;
+        let mut slot = self.slot.lock().expect("retained parse");
+        let parsed = slot.as_mut()?;
+        let reservation = tsc_binder::BindReservations::lease(&parsed.source, domain).ok()?;
+        parsed.bind_reservations = Some(reservation);
+        drop(slot);
+        Some(self.pending_bind())
+    }
+
     pub(crate) fn reserve_bind(&self, reservation: tsc_binder::BindReservations) {
         let mut slot = self.slot.lock().expect("retained parse");
         let parsed = slot.as_mut().expect("stripe parse has not been adopted");
@@ -1891,9 +1904,9 @@ impl ProgramOptions {
         self.identity.domain.as_ref()
     }
 
-    /// The finite consumer will use bound sources. Loading/parse-only and
-    /// cache-backed consumers leave this unset; a worker budget of one keeps
-    /// binding in the checker even when the consumer requests it.
+    /// The consumer will use bound sources. Loading/parse-only consumers
+    /// leave this unset; a worker budget of one keeps binding in the checker
+    /// even when the consumer requests it.
     pub fn with_source_binding(mut self) -> Self {
         self.identity.bind_sources = true;
         self

@@ -14,6 +14,11 @@ use tsc_types::IdentityDomain;
 
 pub(crate) const MIN_ROOTS: usize = 256;
 
+/// The source text a load without root stripes (an editor's) has parsed
+/// before a crew pays: about a millisecond of binding. A Program loaded again
+/// for a changed import parses one source and starts no thread.
+pub(crate) const MIN_TEXT_BYTES: usize = 256 << 10;
+
 #[derive(Debug, Default)]
 struct Pending {
     batches: Vec<Vec<PendingSourceBind>>,
