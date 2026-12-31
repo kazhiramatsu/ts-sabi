@@ -2,7 +2,7 @@
 
 Written by the `kpi` workflow after every merge that changes the compiler; the KPIs are defined in [docs/kpi.md](../main/docs/kpi.md). Hosted Linux runners: ratios of runs on one machine, negative is faster or lighter.
 
-## Now: `51f4ac9f3`, 2026-12-31
+## Now: `ec4e90def`, 2026-12-31
 
 Wall time against tsrs Version 7.1.0-beta (tsrs 7.1.0-beta.tsrs3, microsoft/TypeScript@3e9236361fa9).
 
@@ -10,27 +10,27 @@ Wall time against tsrs Version 7.1.0-beta (tsrs 7.1.0-beta.tsrs3, microsoft/Type
 
 | Project | --noEmit, one thread | emit, one thread | --noEmit, default settings | emit, default settings | --noEmit, preset | emit, preset |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| effect | -9.07 % won | -10.18 % won | -15.52 % won | -16.93 % won | -11.74 % won | -8.20 % won |
-| hono | -3.86 % won | -6.97 % won | -11.07 % won | -12.22 % won | -5.58 % won | -9.50 % won |
-| next | -4.06 % won | -3.95 % won | -7.68 % won | -7.68 % won | -3.48 % won | -4.33 % won |
-| playwright | +1.58 % lost | -1.08 % won | -5.22 % won | -10.23 % won | -8.50 % won | -7.91 % won |
-| typescript | -6.35 % won | -11.51 % won | -6.43 % won | -14.76 % won | -8.67 % won | -19.03 % won |
-| vscode | -9.35 % won | -7.41 % won | -12.57 % won | -9.78 % won | -5.79 % won | -1.85 % won |
-| vue | -11.57 % won | -9.59 % won | -13.82 % won | -15.41 % won | -11.63 % won | -9.90 % won |
-| zod | -18.77 % won | -18.88 % won | -21.07 % won | -22.35 % won | -4.78 % won | -5.84 % won |
+| effect | -8.44 % won | -10.86 % won | -14.52 % won | -14.96 % won | -10.38 % won | -8.65 % won |
+| hono | -9.94 % won | -10.19 % won | -12.44 % won | -14.69 % won | -5.52 % won | -11.07 % won |
+| next | -6.24 % won | -5.69 % won | -9.14 % won | -9.33 % won | -4.02 % won | -4.73 % won |
+| playwright | -0.42 % tied | -3.10 % won | -7.11 % won | -10.28 % won | -9.89 % won | -8.35 % won |
+| typescript | -7.35 % won | -8.80 % won | -7.61 % won | -5.72 % won | -9.04 % won | -14.55 % won |
+| vscode | -6.30 % won | -2.98 % won | -10.87 % won | -4.99 % won | -6.67 % won | +0.54 % tied |
+| vue | -12.80 % won | -10.16 % won | -13.44 % won | -14.53 % won | -12.17 % won | -9.53 % won |
+| zod | -17.11 % won | -15.96 % won | -19.55 % won | -21.99 % won | -5.77 % won | -6.44 % won |
 
 ### Editor
 
 | Project | editor, opening | editor, typing | editor, all at once | editor, browsing |
 | --- | ---: | ---: | ---: | ---: |
-| effect | +2.79 % tied | +1.14 % tied | +5.10 % lost | -10.75 % won |
-| hono | +22.89 % lost | -18.72 % won | -7.71 % won | -11.09 % won |
-| next | +20.96 % lost | +8.51 % lost | -1.75 % tied | -11.87 % won |
-| playwright | +25.04 % lost | -9.03 % won | -7.52 % won | -13.93 % won |
-| typescript | -8.53 % won | -9.87 % won | -18.25 % won | -10.26 % won |
-| vscode | +14.50 % lost | -26.41 % won | -23.67 % won | -9.48 % won |
-| vue | +13.04 % lost | -14.40 % won | -19.38 % won | -13.85 % won |
-| zod | +0.39 % tied | -22.77 % won | -31.03 % won | -16.49 % won |
+| effect | -9.00 % won | -4.90 % won | +3.85 % lost | -13.57 % won |
+| hono | -24.45 % won | -19.55 % won | -15.73 % won | -10.73 % won |
+| next | -13.76 % won | -33.89 % won | -51.13 % won | -7.19 % won |
+| playwright | -7.46 % won | -9.40 % won | +0.50 % tied | -13.28 % won |
+| typescript | -7.42 % won | -8.23 % won | -16.90 % won | -14.05 % won |
+| vscode | -5.03 % won | -32.18 % won | -26.28 % won | -18.67 % won |
+| vue | -13.91 % won | -11.63 % won | -14.93 % won | -14.20 % won |
+| zod | -11.05 % won | -27.84 % won | -34.16 % won | -22.18 % won |
 
 ## History
 
@@ -38,10 +38,12 @@ Wall time against tsrs Version 7.1.0-beta (tsrs 7.1.0-beta.tsrs3, microsoft/Type
 
 | Commit | Date | Won, tied, lost | --noEmit, one thread | emit, one thread | --noEmit, default settings | emit, default settings | --noEmit, preset | emit, preset | Peak against tsrs | Time against the commit before |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ec4e90def` | 2026-12-31 | 46, 2, 0 | -8.69 % | -8.56 % | -11.92 % | -12.22 % | -7.97 % | -7.94 % | +49.27 % | -0.17 % |
 | `51f4ac9f3` | 2026-12-31 | 47, 0, 1 | -7.86 % | -8.84 % | -11.81 % | -13.78 % | -7.57 % | -8.45 % | +49.22 % | +0.18 % |
 
 ### Editor
 
 | Commit | Date | Won, tied, lost | editor, opening | editor, typing | editor, all at once | editor, browsing | Peak against tsrs | Time against the commit before |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ec4e90def` | 2026-12-31 | 30, 1, 1 | -11.70 % | -19.19 % | -21.28 % | -14.34 % | +41.78 % | -10.09 % |
 | `51f4ac9f3` | 2026-12-31 | 21, 4, 7 | +10.80 % | -12.12 % | -13.77 % | -12.24 % | +54.12 % | -47.25 % |
