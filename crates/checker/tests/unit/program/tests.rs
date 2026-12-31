@@ -620,7 +620,7 @@ fn registry_tells_parse_and_domain_addresses_apart() {
     assert!(registry
         .get(
             "/registry.ts".into(),
-            text,
+            document.source().snapshot(),
             &DocumentAddress::new(&based, &domain)
         )
         .is_some());
@@ -693,7 +693,7 @@ fn json_program_reuses_only_the_actual_json_grammar() {
     }
     assert!(Arc::ptr_eq(
         &registry
-            .get(path.into(), text, &ts_address)
+            .get(path.into(), typescript.source().snapshot(), &ts_address)
             .expect("TS variant"),
         &typescript,
     ));
