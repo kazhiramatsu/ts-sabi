@@ -1806,6 +1806,83 @@ fn a_program_built_again_keeps_the_documents_of_unchanged_files() {
     assert!(host.documents().is_empty());
 }
 
+/// A workspace package whose file is being edited is extracted again at every
+/// edit: only the changed file is parsed and bound again, the others keep
+/// their documents.
+#[test]
+fn an_edited_package_keeps_the_documents_of_its_other_files() {
+    let (host, fs) = session_with(vec![
+        (
+            "/ws/package.json".to_owned(),
+            Seed::file(r#"{ "dependencies": { "pkg": "*" } }"#),
+        ),
+        (
+            "/ws/tsconfig.json".to_owned(),
+            Seed::file(r#"{ "compilerOptions": { "noLib": true }, "include": ["app"] }"#),
+        ),
+        ("/ws/app/index.ts".to_owned(), Seed::file("export {};")),
+        (
+            "/ws/node_modules/pkg".to_owned(),
+            Seed::symlink("/ws/packages/pkg"),
+        ),
+        (
+            "/ws/packages/pkg/package.json".to_owned(),
+            Seed::file(r#"{ "name": "pkg", "version": "1.0.0", "types": "index.d.ts" }"#),
+        ),
+        (
+            "/ws/packages/pkg/index.d.ts".to_owned(),
+            Seed::file("export * from './other';"),
+        ),
+        (
+            "/ws/packages/pkg/other.d.ts".to_owned(),
+            Seed::file("export declare const other: number;"),
+        ),
+    ]);
+    // As the session does for a request: the changes since the last one, and
+    // the auto-imports of the file it is about.
+    let prepare = |base: &Snapshot, changed: &[&str]| {
+        host.clone_snapshot(
+            base,
+            SnapshotChange {
+                file_changes: FileChangeSummary {
+                    changed: changed.iter().map(|name| (*name).to_owned()).collect(),
+                    ..FileChangeSummary::default()
+                },
+                auto_imports: Some("/ws/app/index.ts".to_owned()),
+                ..SnapshotChange::default()
+            },
+        )
+        .expect("prepare the auto-imports")
+    };
+    let documents = |file_name: &str| {
+        host.documents()
+            .documents_of(tsc_diagnostics::JsStr::from_str(file_name))
+    };
+    let opened = update(
+        &host,
+        &host.new_root_snapshot(),
+        open_projects(&["/ws/tsconfig.json"]),
+    )
+    .expect("open the project");
+    let mut snapshot = prepare(&opened, &[]);
+    // A package nobody edits is extracted once.
+    assert!(documents("/ws/packages/pkg/other.d.ts").is_empty());
+    let mut kept = None;
+    for edit in 0..3 {
+        let text = format!("export * from './other'; export declare const edit{edit}: 1;");
+        fs.write("/ws/packages/pkg/index.d.ts", text.as_bytes())
+            .expect("write the file");
+        snapshot = prepare(&snapshot, &["/ws/packages/pkg/index.d.ts"]);
+        let edited = documents("/ws/packages/pkg/index.d.ts");
+        assert_eq!(edited.len(), 1);
+        assert_eq!(edited[0].source().text(), text);
+        let others = documents("/ws/packages/pkg/other.d.ts");
+        assert_eq!(others.len(), 1);
+        let other = Arc::as_ptr(&others[0]);
+        assert_eq!(*kept.get_or_insert(other), other);
+    }
+}
+
 #[test]
 fn a_one_file_change_reuses_the_program_in_place() {
     // project_test "Cloned on single-file change" and snapshot_test

@@ -24,7 +24,7 @@ use tsc_checker::{
     AuthoritativeResolutionMode, AuthoritativeResolvedModule, AuthoritativeSourceMetadata,
     AuthoritativeSourceToken, AuthoritativeUntypedModule, CompilerOptions, InputFile,
 };
-use tsc_compiler::DocumentRegistry;
+use tsc_compiler::{BoundDocument, DocumentRegistry};
 use tsc_diagnostics::{DocumentVersion, TextSnapshot};
 use tsc_host::CompilerHost;
 use tsc_program::{
@@ -379,6 +379,13 @@ impl AliasResolver {
             .unwrap_or_else(PoisonError::into_inner)
             .files
             .clone()
+    }
+
+    /// The parsed and bound documents of the checker's files.
+    pub(super) fn documents(&self) -> Vec<Arc<BoundDocument>> {
+        (0..self.files.len())
+            .filter_map(|index| self.checker.document(index).cloned())
+            .collect()
     }
 
     /// Run `query` over the checker.

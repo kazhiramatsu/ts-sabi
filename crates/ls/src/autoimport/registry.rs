@@ -21,7 +21,7 @@ use super::index::Index;
 use super::node_modules::{
     discover_bucket_packages, extract_package, get_package_names_in_node_modules,
     install_extractions, resolve_from, DiscoveredPackage, ExtractionInputs, FailedSource,
-    PackageExtraction,
+    PackageDocuments, PackageExtraction,
 };
 use super::package_json::{add_package_json_dependencies, PackageJsonInfo};
 use crate::lsutil::UserPreferences;
@@ -271,6 +271,11 @@ pub struct Registry {
     /// by path.
     entrypoints: BTreeMap<String, Vec<Arc<ResolvedEntrypoint>>>,
     specifier_cache: BTreeMap<String, Arc<SpecifierCache>>,
+    /// The documents of the packages extracted again last, because a file of
+    /// theirs had changed. That file is being edited: the package's next
+    /// extraction finds the documents of its other files in the session's
+    /// registry, and parses and binds the one that changed.
+    edited_packages: Vec<PackageDocuments>,
 }
 
 /// tsgo `RegistryChange`: what a snapshot's update changed, by path.
@@ -791,19 +796,20 @@ impl Registry {
         // binds a package's entrypoints on another: the packages share the
         // workers here, and one alone has them all.
         let workers = WorkerBudget::automatic();
-        let extract_all = |jobs: Vec<(String, &PackageJsonInfo, &str, bool)>| {
+        let extract_all = |jobs: Vec<(String, &PackageJsonInfo, &str, bool, bool)>| {
             let share = workers.max_workers() / jobs.len().max(1);
             let package_workers =
                 NonZeroUsize::new(share).map_or(WorkerBudget::serial(), WorkerBudget::new);
             workers.map_ordered(
                 jobs,
                 |_| 1,
-                |(realpath, package_json, package_name, enable_directory_search)| {
+                |(realpath, package_json, package_name, enable_directory_search, is_edited)| {
                     let result = extract_package(
                         &inputs,
                         package_json,
                         package_name,
                         enable_directory_search,
+                        is_edited,
                         package_workers,
                     );
                     (realpath, result)
@@ -835,6 +841,7 @@ impl Registry {
                             &*package.package_json,
                             package.package_name.as_str(),
                             enable_directory_search,
+                            task.dirty_packages.is_some(),
                         ));
                     }
                     if package.types_realpath.is_some() {
@@ -853,6 +860,7 @@ impl Registry {
                             &**types_package_json,
                             package.package_name.as_str(),
                             true,
+                            false,
                         ));
                     }
                 }
@@ -886,6 +894,7 @@ impl Registry {
                 &**types_package_json,
                 package.package_name.as_str(),
                 true,
+                false,
             ));
         }
         for (realpath, result) in extract_all(jobs) {
@@ -894,6 +903,15 @@ impl Registry {
             }
         }
         self.unique_package_count = seen.len();
+        if !tasks.is_empty() {
+            self.edited_packages = tasks
+                .iter()
+                .filter(|task| task.dirty_packages.is_some())
+                .flat_map(|task| &task.discovered)
+                .filter_map(|package| extraction_cache.get(package.realpath.as_ref()?))
+                .map(|extraction| Arc::clone(&extraction.documents))
+                .collect();
+        }
 
         // --- Phase 3: Bucket building ---
         let mut results = Vec::new();
