@@ -8,6 +8,10 @@ use std::sync::{Mutex, Once, OnceLock};
 pub const BLOCK_BYTES: usize = 16 * 1024;
 pub const RESERVE_BYTES: u64 = 32 * 1024 * 1024 * 1024;
 const FREE: u32 = u32::MAX;
+/// How many blocks become writable at a time: 2 MiB, the size of a huge
+/// page, which Linux gives only where all of it is writable.
+#[cfg(all(unix, not(feature = "arena-shuffle")))]
+const WRITABLE_STEP_BLOCKS: usize = (2 << 20) / BLOCK_BYTES;
 /// Where the reservation starts: just below the store's reservation
 /// (`tsc_store`, 64 TiB), above the highest base of Linux's bottom-up mmap
 /// layout (a third of the address space plus up to 16 TiB of randomization:
@@ -120,6 +124,33 @@ fn reserve_native() {
         }
         panic!("arena could not reserve {MAPPING_BYTES} bytes at {FIRST_REGION:#x}: {error}");
     }
+    #[cfg(target_os = "linux")]
+    ask_for_huge_pages(FIRST_REGION, RESERVE_BYTES as usize);
+}
+
+/// Ask Linux for huge pages in a mapping of the arena: one fault then backs
+/// 2 MiB instead of 4 KiB, and records are read through far fewer TLB
+/// entries. Blocks are handed out without gaps, so few of these pages stay
+/// partly unused.
+#[cfg(target_os = "linux")]
+fn ask_for_huge_pages(start: usize, bytes: usize) {
+    // SAFETY: advice about our own mapping. A kernel that gives no huge pages
+    // refuses it, and the mapping works as it is.
+    unsafe { libc::madvise(start as *mut _, bytes, libc::MADV_HUGEPAGE) };
+}
+
+/// Make blocks of the reservation writable.
+#[cfg(unix)]
+fn make_writable(run: Run) {
+    // SAFETY: the complete run is an unissued part of our reservation.
+    let result = unsafe {
+        libc::mprotect(
+            run.address() as *mut _,
+            run.bytes(),
+            libc::PROT_READ | libc::PROT_WRITE,
+        )
+    };
+    assert_eq!(result, 0, "mprotect: {}", std::io::Error::last_os_error());
 }
 
 /// The process-wide reservation, created lazily by arena construction or global().
@@ -243,6 +274,9 @@ impl Run {
 
 struct State {
     free: Vec<Run>,
+    /// The first block that is not writable yet.
+    #[cfg(all(unix, not(feature = "arena-shuffle")))]
+    unwritable: usize,
     #[cfg(all(unix, feature = "arena-shuffle"))]
     seed: u32,
 }
@@ -262,6 +296,9 @@ impl BlockAllocator {
             bump: AtomicU32::new(1),
             state: Mutex::new(State {
                 free: Vec::new(),
+                // Block zero is never issued and stays inaccessible.
+                #[cfg(all(unix, not(feature = "arena-shuffle")))]
+                unwritable: 1,
                 #[cfg(all(unix, feature = "arena-shuffle"))]
                 seed: std::env::var("TSRS_ARENA_SHUFFLE_SEED")
                     .map(|s| s.parse().expect("invalid TSRS_ARENA_SHUFFLE_SEED"))
@@ -339,17 +376,18 @@ impl BlockAllocator {
                 count,
             }
         };
-        #[cfg(unix)]
-        {
-            // SAFETY: the complete run is an unissued part of our reservation.
-            let result = unsafe {
-                libc::mprotect(
-                    run.address() as *mut _,
-                    run.bytes(),
-                    libc::PROT_READ | libc::PROT_WRITE,
-                )
-            };
-            assert_eq!(result, 0, "mprotect: {}", std::io::Error::last_os_error());
+        #[cfg(all(unix, feature = "arena-shuffle"))]
+        make_writable(run);
+        #[cfg(all(unix, not(feature = "arena-shuffle")))]
+        if run.first + run.count > state.unwritable {
+            let end = (run.first + run.count)
+                .next_multiple_of(WRITABLE_STEP_BLOCKS)
+                .min(BLOCKS);
+            make_writable(Run {
+                first: state.unwritable,
+                count: end - state.unwritable,
+            });
+            state.unwritable = end;
         }
         for index in run.first..run.first + count {
             owner_entry(index).store(owner + 1, Ordering::Release);
@@ -435,6 +473,8 @@ fn remap_run(run: Run) -> bool {
         run.address(),
         "MAP_FIXED returned a different address"
     );
+    #[cfg(target_os = "linux")]
+    ask_for_huge_pages(run.address(), run.bytes());
     true
 }
 

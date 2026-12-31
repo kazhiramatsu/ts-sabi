@@ -93,10 +93,9 @@ struct ArenaRun {
     committed_before: usize,
 }
 /// The largest run a local arena's doubling reaches: 64 blocks (1 MiB). A
-/// run is one lock of the process-wide block allocator and one `mprotect`;
-/// doubling from one block keeps a small program's arena at one block and
-/// a large one's at a few dozen runs. Pages of a run that are never written
-/// are never resident. Under `arena-shuffle` every run stays one block, so
+/// run is one lock of the process-wide block allocator; doubling from one
+/// block keeps a small program's arena at one block and a large one's at a
+/// few dozen runs. Under `arena-shuffle` every run stays one block, so
 /// each block's address is drawn on its own.
 const LOCAL_RUN_CAP_BLOCKS: usize = if cfg!(feature = "arena-shuffle") {
     1
@@ -484,9 +483,9 @@ impl LocalArena {
     pub fn committed_bytes(&self) -> usize {
         self.core.committed()
     }
-    /// The runs taken from the block allocator so far, each one lock and one
-    /// `mprotect`. A local arena's runs double from one block to 1 MiB (one
-    /// block each under `arena-shuffle`).
+    /// The runs taken from the block allocator so far, each one lock. A local
+    /// arena's runs double from one block to 1 MiB (one block each under
+    /// `arena-shuffle`).
     pub fn run_count(&self) -> usize {
         self.core.runs.borrow().len()
     }

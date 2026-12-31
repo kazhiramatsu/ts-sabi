@@ -631,7 +631,7 @@ const _: () = assert!(std::mem::align_of::<Type>() == 4);
 /// A checker's types live in the type store at leased positions (see
 /// `TypeTables::new`); an all-zero record is an empty object type.
 impl tsc_store::StoreRecord for Type {
-    const REGION: usize = 7;
+    const REGION: usize = tsc_store::TYPE_REGION;
 }
 
 impl TypeData {
