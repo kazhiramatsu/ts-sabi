@@ -96,10 +96,10 @@ pub(super) fn extract_from_resolved_files<'r, T>(
 
 /// The files an alias resolver's checkers read.
 pub(super) struct AliasFiles<'a> {
-    host: &'a dyn CompilerHost,
+    host: &'a (dyn CompilerHost + Sync),
     documents: Option<&'a DocumentRegistry>,
     workers: WorkerBudget,
-    path_of: &'a dyn Fn(&str) -> String,
+    path_of: &'a (dyn Fn(&str) -> String + Sync),
     files: Vec<Arc<AliasFile>>,
     /// Where `files` has each file asked for so far, by path: nowhere when
     /// it cannot be read.
@@ -131,10 +131,10 @@ enum ModuleAnswer {
 
 impl<'a> AliasFiles<'a> {
     pub(super) fn new(
-        host: &'a dyn CompilerHost,
+        host: &'a (dyn CompilerHost + Sync),
         documents: Option<&'a DocumentRegistry>,
         workers: WorkerBudget,
-        path_of: &'a dyn Fn(&str) -> String,
+        path_of: &'a (dyn Fn(&str) -> String + Sync),
     ) -> Self {
         Self {
             host,
@@ -146,55 +146,86 @@ impl<'a> AliasFiles<'a> {
         }
     }
 
-    /// Read the files not read before, and resolve their module requests.
+    /// Read the files not read before, and resolve their module requests: on
+    /// the workers, each with a module resolver of its own, or here with
+    /// `resolver` when there is one worker or one file.
     fn read(&mut self, resolver: &mut ModuleResolver<'_>, file_names: &[String]) {
         let indices = Arc::make_mut(&mut self.indices);
-        let mut texts = Vec::new();
+        let mut wanted = Vec::new();
         for file_name in file_names {
             let path = (self.path_of)(file_name);
-            if indices.contains_key(&path) {
-                continue;
-            }
-            let text = self
-                .host
-                .read_file_js(JsStr::from_str(file_name))
-                .ok()
-                .flatten()
-                .and_then(|bytes| tsc_program::decode_host_text(bytes).ok());
-            let index = self.files.len() + texts.len();
-            indices.insert(path.clone(), text.is_some().then_some(index));
-            if let Some(text) = text {
-                let snapshot = TextSnapshot::new(text, DocumentVersion::default());
-                texts.push((file_name.clone(), path, snapshot));
+            if !indices.contains_key(&path) {
+                indices.insert(path.clone(), None);
+                wanted.push((file_name.clone(), path));
             }
         }
         let options = alias_options();
-        let cache = self.documents.map(|documents| documents as &dyn ParseCache);
-        let parsed = self.workers.map_ordered(
-            texts,
-            |(_, _, snapshot)| snapshot.text().len(),
-            |(file_name, path, snapshot)| {
-                let (specifiers, syntax) =
-                    module_requests(&file_name, &path, &snapshot, &options, cache);
-                (file_name, path, snapshot, specifiers, syntax)
-            },
-        );
-        for (file_name, path, snapshot, specifiers, syntax) in parsed {
-            let requests = specifiers
+        let read: Vec<AliasFile> = if self.workers.max_workers() < 2 || wanted.len() < 2 {
+            wanted
                 .into_iter()
-                .map(|specifier| {
-                    let answer = self.answer(resolver, &file_name, &specifier);
-                    (specifier, answer)
-                })
+                .filter_map(|(file_name, path)| self.read_file(resolver, &options, file_name, path))
+                .collect()
+        } else {
+            let resolver_options = CompilerOptions::default();
+            let mut read: Vec<(usize, AliasFile)> = self
+                .workers
+                .map_spawning(
+                    wanted.into_iter().enumerate().collect(),
+                    || {
+                        ModuleResolver::new(self.host, &resolver_options)
+                            .expect("the caller made a resolver over this host")
+                    },
+                    |resolver, (ordinal, (file_name, path)), _| {
+                        let file = self.read_file(resolver, &options, file_name, path)?;
+                        Some((ordinal, file))
+                    },
+                    |_| (),
+                )
+                .into_iter()
+                .flat_map(|((), files)| files)
                 .collect();
-            self.files.push(Arc::new(AliasFile {
-                file_name,
-                path,
-                snapshot,
-                syntax,
-                requests,
-            }));
+            read.sort_unstable_by_key(|&(ordinal, _)| ordinal);
+            read.into_iter().map(|(_, file)| file).collect()
+        };
+        let indices = Arc::make_mut(&mut self.indices);
+        for file in read {
+            indices.insert(file.path.clone(), Some(self.files.len()));
+            self.files.push(Arc::new(file));
         }
+    }
+
+    /// One file with its parse and its module requests' answers; none when
+    /// it cannot be read.
+    fn read_file(
+        &self,
+        resolver: &mut ModuleResolver<'_>,
+        options: &CompilerOptions,
+        file_name: String,
+        path: String,
+    ) -> Option<AliasFile> {
+        let bytes = self
+            .host
+            .read_file_js(JsStr::from_str(&file_name))
+            .ok()
+            .flatten()?;
+        let text = tsc_program::decode_host_text(bytes).ok()?;
+        let snapshot = TextSnapshot::new(text, DocumentVersion::default());
+        let cache = self.documents.map(|documents| documents as &dyn ParseCache);
+        let (specifiers, syntax) = module_requests(&file_name, &path, &snapshot, options, cache);
+        let requests = specifiers
+            .into_iter()
+            .map(|specifier| {
+                let answer = self.answer(resolver, &file_name, &specifier);
+                (specifier, answer)
+            })
+            .collect();
+        Some(AliasFile {
+            file_name,
+            path,
+            snapshot,
+            syntax,
+            requests,
+        })
     }
 
     /// tsgo `aliasResolver.GetResolvedModule`'s resolution.

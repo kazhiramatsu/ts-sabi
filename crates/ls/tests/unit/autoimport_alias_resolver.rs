@@ -64,6 +64,44 @@ fn a_file_is_read_and_resolved_once_for_all_the_checkers() {
 }
 
 #[test]
+fn the_workers_read_a_package_as_one_thread_does() {
+    let host = host();
+    let options = alias_options();
+    let mut wanted = PACKAGE.map(|(name, _)| name.to_owned()).to_vec();
+    wanted.insert(2, "/repo/lib/gone.ts".to_owned());
+    let read = |workers: WorkerBudget| {
+        let mut resolver = ModuleResolver::new(&host, &options).expect("a resolver");
+        let mut files = AliasFiles::new(&host, None, workers, &path_of);
+        files.read(&mut resolver, &wanted);
+        let requests: Vec<_> = files
+            .files
+            .iter()
+            .map(|file| {
+                let mut answers: Vec<_> = file
+                    .requests
+                    .iter()
+                    .map(|(specifier, answer)| match answer {
+                        ModuleAnswer::Source { file_name, .. } => {
+                            (specifier.clone(), Some(file_name.clone()))
+                        }
+                        ModuleAnswer::Other(_) => (specifier.clone(), None),
+                    })
+                    .collect();
+                answers.sort();
+                (file.file_name.clone(), answers)
+            })
+            .collect();
+        let mut indices: Vec<_> = files.indices.iter().map(|(k, v)| (k.clone(), *v)).collect();
+        indices.sort();
+        (requests, indices)
+    };
+    let alone = read(WorkerBudget::serial());
+    assert_eq!(alone.0.len(), PACKAGE.len());
+    let four = std::num::NonZeroUsize::new(4).expect("four");
+    assert_eq!(read(WorkerBudget::new(four)), alone);
+}
+
+#[test]
 fn the_checkers_take_the_parse_the_requests_were_found_in() {
     let host = host();
     let documents = DocumentRegistry::new();
