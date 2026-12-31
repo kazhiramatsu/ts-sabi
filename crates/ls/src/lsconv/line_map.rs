@@ -12,30 +12,17 @@ impl LspLineMap {
     /// tsgo `ComputeLSPLineStarts`.
     pub fn new(text: &str) -> Self {
         let bytes = text.as_bytes();
-        let mut line_starts = Vec::with_capacity(bytecount_newlines(bytes) + 1);
-        let mut ascii_only = true;
-        let mut position = 0;
-        let mut line_start = 0;
-        while position < bytes.len() {
-            let byte = bytes[position];
-            if byte.is_ascii() {
-                position += 1;
-                if byte == b'\r' && bytes.get(position) == Some(&b'\n') {
-                    position += 1;
-                }
-                if byte == b'\r' || byte == b'\n' {
-                    line_starts.push(line_start);
-                    line_start = position;
-                }
-            } else {
-                position += utf8_sequence_length(byte);
-                ascii_only = false;
+        let mut line_starts = Vec::with_capacity(memchr::memchr_iter(b'\n', bytes).count() + 1);
+        line_starts.push(0);
+        for index in memchr::memchr2_iter(b'\n', b'\r', bytes) {
+            // The `\n` of `\r\n` ends the line.
+            if !bytes[index..].starts_with(b"\r\n") {
+                line_starts.push(index + 1);
             }
         }
-        line_starts.push(line_start);
         Self {
             line_starts,
-            ascii_only,
+            ascii_only: text.is_ascii(),
         }
     }
 
@@ -46,19 +33,5 @@ impl LspLineMap {
             Err(0) => 0,
             Err(insertion) => insertion - 1,
         }
-    }
-}
-
-fn bytecount_newlines(bytes: &[u8]) -> usize {
-    bytes.iter().filter(|&&byte| byte == b'\n').count()
-}
-
-/// The length of the UTF-8 sequence a leading byte starts (a Rust string
-/// holds only valid sequences).
-fn utf8_sequence_length(byte: u8) -> usize {
-    match byte {
-        0xF0..=0xFF => 4,
-        0xE0..=0xEF => 3,
-        _ => 2,
     }
 }

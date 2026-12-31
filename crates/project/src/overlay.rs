@@ -153,6 +153,7 @@ impl Overlay {
                 needs_reload: false,
                 realpath_path: None,
                 line_map: OnceLock::new(),
+                ecma_line_info: OnceLock::new(),
             })
         }))
     }

@@ -103,31 +103,41 @@ pub fn file_name_to_document_uri(file_name: &str) -> String {
         return dynamic_file_name_to_document_uri(file_name, false)
             .unwrap_or_else(|| panic!("invalid file name: {file_name}"));
     }
+    let mut uri = String::with_capacity("file://".len() + file_name.len() + 16);
+    uri.push_str("file://");
     // tsgo `SplitVolumePath`.
-    let (volume, path) = match file_name.as_bytes() {
-        [letter, b':', ..] if letter.is_ascii_alphabetic() => (
-            format!("/{}%3A", char::from(letter.to_ascii_lowercase())),
-            &file_name[2..],
-        ),
-        _ => (String::new(), file_name),
+    let path = match file_name.as_bytes() {
+        [letter, b':', ..] if letter.is_ascii_alphabetic() => {
+            uri.push('/');
+            uri.push(char::from(letter.to_ascii_lowercase()));
+            uri.push_str("%3A");
+            &file_name[2..]
+        }
+        _ => file_name,
     };
-    let path = path.strip_prefix("//").unwrap_or(path);
-    let parts = path.split('/').map(escape_uri_segment).collect::<Vec<_>>();
-    format!("file://{volume}{}", parts.join("/"))
+    push_escaped_uri_path(&mut uri, path.strip_prefix("//").unwrap_or(path));
+    uri
 }
 
-/// Go's `url.PathEscape` followed by tsgo's extra escapes (vscode-uri's):
-/// every byte but `A-Z a-z 0-9 - _ . ~` as `%XX`.
-fn escape_uri_segment(segment: &str) -> String {
-    let mut escaped = String::with_capacity(segment.len());
-    for &byte in segment.as_bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            escaped.push(char::from(byte));
-        } else {
-            escaped.push_str(&format!("%{byte:02X}"));
+/// Go's `url.PathEscape` of each segment followed by tsgo's extra escapes
+/// (vscode-uri's): every byte but the separators and `A-Z a-z 0-9 - _ . ~`
+/// as `%XX`.
+fn push_escaped_uri_path(uri: &mut String, path: &str) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut written = 0;
+    for (index, ch) in path.char_indices() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '/' | '-' | '_' | '.' | '~') {
+            continue;
+        }
+        uri.push_str(&path[written..index]);
+        written = index + ch.len_utf8();
+        for &byte in &path.as_bytes()[index..written] {
+            uri.push('%');
+            uri.push(char::from(HEX[usize::from(byte >> 4)]));
+            uri.push(char::from(HEX[usize::from(byte & 15)]));
         }
     }
-    escaped
+    uri.push_str(&path[written..]);
 }
 
 /// tsgo `lsproto.dynamicFileNameToDocumentUri`: the URI a dynamic file name

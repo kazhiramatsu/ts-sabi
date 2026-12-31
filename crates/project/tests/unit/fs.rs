@@ -18,8 +18,11 @@ fn snapshots_and_reload_keep_a_shared_source_view() {
         needs_reload: true,
         realpath_path: None,
         line_map: OnceLock::new(),
+        ecma_line_info: OnceLock::new(),
     };
     assert!(Arc::ptr_eq(&file.line_map(), &file.line_map()));
+    assert!(Arc::ptr_eq(&file.ecma_line_info(), &file.ecma_line_info()));
+    assert!(text.ptr_eq(&file.text()));
     let file = file.reloaded(file.content.clone());
     assert!(!file.needs_reload);
     let mut snapshot = empty(&memory(&[]));

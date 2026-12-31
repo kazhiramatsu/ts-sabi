@@ -7,7 +7,8 @@ use std::io;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
-use tsc_diagnostics::JsStr;
+use tsc_diagnostics::{JsStr, SharedText};
+use tsc_emitter::source_mapper::EcmaLineInfo;
 use tsc_host::vfs::{DirEntry, Entries, FileSystem, FileType, Metadata};
 use tsc_ls::lsconv::LspLineMap;
 
@@ -154,6 +155,9 @@ pub(crate) struct CachedFile {
     /// tsgo `fileBase.lineMap`: the protocol line starts of the decoded
     /// text, made once.
     pub(crate) line_map: OnceLock<Arc<LspLineMap>>,
+    /// tsgo `fileBase.lineInfo`: the decoded text and its ECMAScript line
+    /// starts, made once.
+    pub(crate) ecma_line_info: OnceLock<Arc<EcmaLineInfo>>,
 }
 
 impl CachedFile {
@@ -165,19 +169,34 @@ impl CachedFile {
             needs_reload: false,
             realpath_path: self.realpath_path.clone(),
             line_map: OnceLock::new(),
+            ecma_line_info: OnceLock::new(),
         }
+    }
+
+    /// The file's decoded text.
+    pub(crate) fn text(&self) -> SharedText {
+        if let FileContent::Shared(text) = &self.content {
+            return text.clone();
+        }
+        tsc_program::decode_host_text(self.content.to_vec())
+            .unwrap_or_else(|_| String::from_utf8_lossy(&self.content).into_owned())
+            .into()
     }
 
     /// tsgo `LSPLineMap`: the line starts of the file's text.
     pub(crate) fn line_map(&self) -> Arc<LspLineMap> {
-        Arc::clone(self.line_map.get_or_init(|| {
-            if let FileContent::Shared(text) = &self.content {
-                return Arc::new(LspLineMap::new(text.as_str()));
-            }
-            let text = tsc_program::decode_host_text(self.content.to_vec())
-                .unwrap_or_else(|_| String::from_utf8_lossy(&self.content).into_owned());
-            Arc::new(LspLineMap::new(&text))
-        }))
+        Arc::clone(
+            self.line_map
+                .get_or_init(|| Arc::new(LspLineMap::new(&self.text()))),
+        )
+    }
+
+    /// tsgo `ECMALineInfo`: the file's text and its ECMAScript line starts.
+    pub(crate) fn ecma_line_info(&self) -> Arc<EcmaLineInfo> {
+        Arc::clone(
+            self.ecma_line_info
+                .get_or_init(|| Arc::new(EcmaLineInfo::new(self.text()))),
+        )
     }
 }
 
@@ -221,7 +240,11 @@ impl SnapshotFs {
     /// snapshot read it, or as its file system holds it, read once per
     /// snapshot.
     pub(crate) fn file(&self, file_name: &str) -> Option<Arc<CachedFile>> {
-        let path = self.paths.to_path(file_name);
+        self.file_at(self.paths.to_path(file_name), file_name)
+    }
+
+    /// [`Self::file`] of a name whose path is known.
+    pub(crate) fn file_at(&self, path: String, file_name: &str) -> Option<Arc<CachedFile>> {
         if let Some(overlay) = self.overlays.get(&path) {
             return Some(overlay.cached_file());
         }
@@ -240,6 +263,7 @@ impl SnapshotFs {
                         needs_reload: false,
                         realpath_path: None,
                         line_map: OnceLock::new(),
+                        ecma_line_info: OnceLock::new(),
                     })
                 })
             })
@@ -488,6 +512,7 @@ impl SnapshotFsBuilder {
                         None => CachedFile {
                             realpath_path: self.realpath_alias(&read_name, &path),
                             line_map: OnceLock::new(),
+                            ecma_line_info: OnceLock::new(),
                             file_name: read_name,
                             content: content.into(),
                             needs_reload: false,
@@ -778,6 +803,7 @@ impl SnapshotFsBuilder {
                     None => CachedFile {
                         realpath_path: self.realpath_alias(file_name, path),
                         line_map: OnceLock::new(),
+                        ecma_line_info: OnceLock::new(),
                         file_name: file_name.to_owned(),
                         content: content.into(),
                         needs_reload: false,

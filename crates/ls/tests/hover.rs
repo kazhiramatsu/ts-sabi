@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use tsc_compiler::LiveProgram;
+use tsc_diagnostics::SharedText;
 use tsc_emitter::source_mapper::SourceMapperHost;
 use tsc_host::MemoryCompilerHost;
 use tsc_ls::lsconv::{Converters, LspLineMap};
@@ -72,8 +73,8 @@ impl SourceMapperHost for Files {
         true
     }
 
-    fn read_file(&self, file_name: &str) -> Option<String> {
-        self.0.get(file_name).cloned()
+    fn read_file(&self, file_name: &str) -> Option<SharedText> {
+        self.0.get(file_name).map(|text| text.as_str().into())
     }
 }
 

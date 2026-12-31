@@ -11,7 +11,7 @@ use std::sync::{Arc, OnceLock};
 use serde_json::Value;
 use tsc_checker::ImportModuleSpecifierEndingPreference;
 use tsc_compiler::LiveProgram;
-use tsc_diagnostics::{JsStr, JsString};
+use tsc_diagnostics::{JsStr, JsString, SharedText};
 use tsc_emitter::source_mapper::SourceMapperHost;
 use tsc_host::{CompilerHost, MemoryCompilerHost};
 use tsc_ls::lsconv::{Converters, LspLineMap};
@@ -78,8 +78,8 @@ impl SourceMapperHost for Files {
         true
     }
 
-    fn read_file(&self, file_name: &str) -> Option<String> {
-        self.0.get(file_name).cloned()
+    fn read_file(&self, file_name: &str) -> Option<SharedText> {
+        self.0.get(file_name).map(|text| text.as_str().into())
     }
 }
 

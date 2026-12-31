@@ -7,6 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use tsc_diagnostics::spanmap::FEATURE_DEFINITION;
+use tsc_diagnostics::{DocumentVersion, TextSnapshot};
 
 use tsc_binder::assignment::{get_assignment_declaration_kind, AssignmentDeclarationKind};
 use tsc_binder::node_util;
@@ -603,9 +604,9 @@ impl<'a> Request<'_, 'a> {
             if script_kind == ScriptKind::Unknown {
                 script_kind = ScriptKind::Ts;
             }
-            Rc::new(tsc_syntax::parse_source_file(
+            Rc::new(tsc_syntax::parse_source_file_from_snapshot(
                 file_name,
-                text,
+                TextSnapshot::from_text(text, DocumentVersion::default()),
                 ParseOptions {
                     script_kind,
                     ..ParseOptions::default()

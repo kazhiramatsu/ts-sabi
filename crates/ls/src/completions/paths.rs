@@ -1369,7 +1369,7 @@ impl Completions<'_, '_, '_> {
         let text = self.request.host.read_file(&file_name)?;
         Some(tsc_program::read_package_json_object_from_snapshot(
             JsStr::from_str(&file_name),
-            &TextSnapshot::new(text, DocumentVersion::default()),
+            &TextSnapshot::from_text(text, DocumentVersion::default()),
         ))
     }
 
