@@ -63,6 +63,9 @@ class Project:
     exclude: tuple = ()
     # package.json names another package manager than the one that installs.
     drop_package_manager: bool = False
+    # A package of the project's pnpm workspace that its program does not need,
+    # and the scope only that package installs from: left out of the install.
+    leave_out: tuple = ()
 
 
 # The eight projects of docs/performance.md, at the same revisions.
@@ -72,7 +75,9 @@ PROJECTS = {
     "zod": Project("colinhacks/zod", "2bf7b0630d5378033e90bcee82cb32b0fe04628e", pnpm("12.5.1"), 2100,
                    options={"rootDir": "."}, drop_package_manager=True),
     "effect": Project("Effect-TS/effect", "cbfc7b422046111c439a69ecbce7fc4f4899789d", pnpm("12.5.1"), 620,
-                      directory="packages/effect", options=SINGLE, drop_package_manager=True),
+                      directory="packages/effect", options=SINGLE, drop_package_manager=True,
+                      # JSR packs published versions anew, and pnpm then refuses the lockfile.
+                      leave_out=("packages/platform/deno", "@jsr/")),
     # The project's own build writes one of its sources, the diagnostic table.
     "typescript": Project("microsoft/TypeScript", "050880ce59e30b356b686bd3144efe24f875ebc8",
                           (*NPM, ("node", "scripts/processDiagnosticMessages.mjs",
@@ -123,6 +128,16 @@ def configuration(project, options):
     return config
 
 
+def leave_out(workspace, lockfile, package, scope):
+    """pnpm's workspace file and lockfile without a package and the scope it installs from."""
+    workspace, found = re.subn(r"\Apackages:\n(?:  .*\n)+", rf"\g<0>  - '!{package}'\n", workspace)
+    entries = re.split(r"(?m)^(?=  \S|\S)", lockfile)
+    kept = [entry for entry in entries if not entry.startswith((f"  {package}:", f"  '{scope}"))]
+    if not found or len(kept) == len(entries):
+        raise SystemExit(f"{package} is not in the workspace")
+    return workspace, "".join(kept)
+
+
 def prepare(project, directory):
     def run(command, cwd=directory):
         print("+ " + " ".join(command), flush=True)
@@ -137,6 +152,10 @@ def prepare(project, directory):
         package = json.loads(path.read_text())
         del package["packageManager"]
         path.write_text(json.dumps(package, indent=2) + "\n")
+    if project.leave_out:
+        paths = directory / "pnpm-workspace.yaml", directory / "pnpm-lock.yaml"
+        for path, text in zip(paths, leave_out(*(path.read_text() for path in paths), *project.leave_out)):
+            path.write_text(text)
     for command in project.install:
         run(command, cwd=ROOT if "--global" in command else directory)
     for name, options in ((NO_EMIT_CONFIG, project.no_emit), (EMIT_CONFIG, project.emit)):
