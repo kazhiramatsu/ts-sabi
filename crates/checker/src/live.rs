@@ -86,8 +86,10 @@ impl LiveOwner {
 
 /// The checkers, each with one user at a time.
 struct LiveState<'a> {
-    /// The diagnostics checker (tsgo's pool `CheckerLifetimeDiagnostics`).
-    diagnostics: Mutex<DiagnosticsChecker<'a>>,
+    /// The diagnostics checker (tsgo's pool `CheckerLifetimeDiagnostics`),
+    /// created by the first request for diagnostics: what reads only the
+    /// files, or takes another checker, does not wait for it.
+    diagnostics: Mutex<Option<DiagnosticsChecker<'a>>>,
     /// The API checker (tsgo `CheckerLifetimeAPI`, the pool's persistent
     /// checker): the queries' own checker, created by the first query, so a
     /// query never changes what the diagnostics checker reports.
@@ -106,7 +108,16 @@ struct DiagnosticsChecker<'a> {
     checked: Vec<bool>,
 }
 
-impl DiagnosticsChecker<'_> {
+impl<'a> DiagnosticsChecker<'a> {
+    fn new(owner: &'a LiveOwner) -> Self {
+        let state = new_checker_state(owner);
+        let file_count = state.binder.file_count();
+        Self {
+            session: CheckerSession::from_checked_state(state),
+            checked: vec![false; file_count],
+        }
+    }
+
     fn check_file(&mut self, file: usize) -> Result<(), AuthoritativeModuleFailure> {
         if self.checked.get(file).copied().unwrap_or(true) {
             return Ok(());
@@ -153,11 +164,12 @@ enum Live {
 }
 
 impl LiveChecker {
-    /// Parse and bind the Program's sources and initialize the checker
-    /// (globals merged, no source checked): the on-demand schedule of the
-    /// batch drivers, kept instead of handed to a callback. With `documents`
-    /// (tsgo's parse cache), a source whose text and address a Program
-    /// already holds is that document, and a new one is recorded there.
+    /// Parse and bind the Program's sources: the on-demand schedule of the
+    /// batch drivers, kept instead of handed to a callback. Each checker is
+    /// initialized by its first use (globals merged, no source checked).
+    /// With `documents` (tsgo's parse cache), a source whose text and
+    /// address a Program already holds is that document, and a new one is
+    /// recorded there.
     pub fn new(
         inputs: LiveCheckerInputs,
         provider: Box<dyn AuthoritativeModuleProvider + Send>,
@@ -310,17 +322,10 @@ impl LiveChecker {
             program_diagnostics,
             materialized_program_diagnostics: OnceLock::new(),
         };
-        let cell = LiveCell::new(owner, |owner| {
-            let state = new_checker_state(owner);
-            let file_count = state.binder.file_count();
-            LiveState {
-                diagnostics: Mutex::new(DiagnosticsChecker {
-                    session: CheckerSession::from_checked_state(state),
-                    checked: vec![false; file_count],
-                }),
-                api: Mutex::new(None),
-                query: Mutex::new(None),
-            }
+        let cell = LiveCell::new(owner, |_| LiveState {
+            diagnostics: Mutex::new(None),
+            api: Mutex::new(None),
+            query: Mutex::new(None),
         });
         Ok(Self {
             live: Live::Checked(cell),
@@ -422,7 +427,11 @@ impl LiveChecker {
         let Live::Checked(cell) = &self.live else {
             return Ok(());
         };
-        cell.with_dependent(|_, live| lock(&live.diagnostics).check_file(file))
+        cell.with_dependent(|owner, live| {
+            lock(&live.diagnostics)
+                .get_or_insert_with(|| DiagnosticsChecker::new(owner))
+                .check_file(file)
+        })
     }
 
     /// The semantic rows of `file`, checking it first. A file the options
@@ -439,6 +448,7 @@ impl LiveChecker {
         };
         cell.with_dependent(|owner, live| {
             let mut checker = lock(&live.diagnostics);
+            let checker = checker.get_or_insert_with(|| DiagnosticsChecker::new(owner));
             checker.check_file(file)?;
             let state = checker.session.state();
             if file >= checker.checked.len() || state.skip_type_checking_file(program_file_id(file))
@@ -503,8 +513,9 @@ impl LiveChecker {
         let Live::Checked(cell) = &self.live else {
             return Ok(Vec::new());
         };
-        cell.with_dependent(|_, live| {
+        cell.with_dependent(|owner, live| {
             let mut checker = lock(&live.diagnostics);
+            let checker = checker.get_or_insert_with(|| DiagnosticsChecker::new(owner));
             checker.check_file(file)?;
             let state = checker.session.state();
             if file >= checker.checked.len() || state.skip_type_checking_file(program_file_id(file))
@@ -533,8 +544,12 @@ impl LiveChecker {
     pub fn global_diagnostics(&self) -> DiagnosticList {
         match &self.live {
             Live::Empty { options, .. } => globals::missing_init_global_type_diagnostics(options),
-            Live::Checked(cell) => cell
-                .with_dependent(|_, live| lock(&live.diagnostics).session.get_global_diagnostics()),
+            Live::Checked(cell) => cell.with_dependent(|owner, live| {
+                lock(&live.diagnostics)
+                    .get_or_insert_with(|| DiagnosticsChecker::new(owner))
+                    .session
+                    .get_global_diagnostics()
+            }),
         }
     }
 
@@ -545,12 +560,11 @@ impl LiveChecker {
         match &self.live {
             Live::Empty { .. } => Vec::new(),
             Live::Checked(cell) => cell.with_dependent(|_, live| {
-                let checker = lock(&live.diagnostics);
-                if checker.checked.iter().any(|&checked| checked) {
-                    checker.session.get_global_diagnostics()
-                } else {
-                    Vec::new()
-                }
+                lock(&live.diagnostics)
+                    .as_ref()
+                    .filter(|checker| checker.checked.iter().any(|&checked| checked))
+                    .map(|checker| checker.session.get_global_diagnostics())
+                    .unwrap_or_default()
             }),
         }
     }
@@ -640,7 +654,7 @@ pub enum CheckerLifetime {
 
 impl<'a> LiveState<'a> {
     /// Run `operation` over the Program's checker of `lifetime` as an emit
-    /// session, the query checker created by its first use.
+    /// session, created by its first use.
     fn with_session<T>(
         &self,
         owner: &'a LiveOwner,
@@ -648,7 +662,11 @@ impl<'a> LiveState<'a> {
         operation: impl FnOnce(&CheckerSession<'a>) -> T,
     ) -> T {
         match lifetime {
-            CheckerLifetime::Diagnostics => operation(&lock(&self.diagnostics).session),
+            CheckerLifetime::Diagnostics => operation(
+                &lock(&self.diagnostics)
+                    .get_or_insert_with(|| DiagnosticsChecker::new(owner))
+                    .session,
+            ),
             CheckerLifetime::Temporary => operation(lock(&self.query).get_or_insert_with(|| {
                 CheckerSession::from_checked_state(new_checker_state(owner))
             })),
@@ -671,3 +689,7 @@ fn new_checker_state(owner: &LiveOwner) -> CheckerState<'_> {
     reserve_type_tables(&mut state, snapshot_node_count(&owner.snapshot));
     state
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/live/tests.rs"]
+mod tests;

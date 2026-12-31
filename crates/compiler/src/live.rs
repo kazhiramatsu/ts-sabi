@@ -76,8 +76,9 @@ impl EmitResult {
 }
 
 impl LiveProgram {
-    /// Parse and bind the Program's sources and initialize its checker; no
-    /// source is checked until its diagnostics or a query asks for it.
+    /// Parse and bind the Program's sources; a checker is initialized by its
+    /// first use, and no source is checked until its diagnostics or a query
+    /// asks for it.
     pub fn new(prepared: PreparedProgram) -> Result<Self, DriverError> {
         Self::build(prepared, None)
     }
