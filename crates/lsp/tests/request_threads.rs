@@ -1,6 +1,7 @@
 //! The threads the requests' work runs on: work after work reuses a thread,
 //! and work at the same time never waits for other work.
 
+use std::collections::HashSet;
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Barrier};
 use std::thread;
@@ -19,10 +20,11 @@ fn work_after_work_runs_on_the_same_thread() {
             .unwrap();
         receiver.recv().unwrap()
     };
-    let first = run();
-    // The thread waits for work a moment after it sent its answer.
+    // A thread waits for work a moment after it sent its answer, so the next
+    // work may start another one; from then on the last to finish is taken.
+    let mut used = HashSet::new();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while run() != first {
+    while used.insert(run()) {
         assert!(Instant::now() < deadline, "no thread was used again");
         thread::sleep(Duration::from_millis(10));
     }
