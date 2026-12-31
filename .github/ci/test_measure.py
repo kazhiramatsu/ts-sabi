@@ -63,11 +63,11 @@ class Project(unittest.TestCase):
     def setUp(self):
         self.commands = []
 
-    def measure(self, part, amount, sample=None):
+    def measure(self, part, amount, sample=None, built=measure.BUILT, **more):
         """Measure hono with stand-ins for the compilers."""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            for side in measure.BUILT:
+            for side in built:
                 (root / f"compiler-{side}").mkdir()
                 (root / f"compiler-{side}/compiler").write_bytes(side.encode())
                 (root / f"compiler-{side}/revision").write_text(f"{side}-revision\n")
@@ -76,7 +76,7 @@ class Project(unittest.TestCase):
                  patch.object(measure.pgo_measure, "sample", side_effect=sample or self.sample), \
                  patch.object(measure.subprocess, "check_output", return_value="Version 7\n"), \
                  contextlib.redirect_stdout(io.StringIO()):
-                measure.measure_project(part, "hono", root, root, root / "out", amount)
+                measure.measure_project(part, "hono", root, root, root / "out", amount, **more)
             return json.loads((root / "out/measurement.json").read_text())
 
     def sample(self, command, prefix, directory, env, count=False, timeout=0):
@@ -98,6 +98,30 @@ class Project(unittest.TestCase):
                     self.assertEqual(sorted(order[place::sides]),
                                      sorted([*measure.SIDES, *measure.others_with(setting)] * (20 // sides)))
         self.assertEqual({row["number"] for row in found["rows"]}, set(range(1, 21)))
+
+    def test_only_the_cells_asked_for(self):
+        found = self.measure("time", 2, cells=["emit, preset", "--noEmit, one thread"])
+        self.assertEqual({(row["mode"], row["setting"]) for row in found["rows"]},
+                         {("emit", measure.PRESET), ("--noEmit", measure.ONE_THREAD)})
+        self.assertEqual(len(found["rows"]), 2 * 2 * 4)
+
+    def test_a_compiler_that_is_not_there_is_not_measured(self):
+        found = self.measure("time", 1, built=("base", "head", "tsrs"))
+        self.assertEqual({row["side"] for row in found["rows"]}, {*measure.SIDES, "tsrs"})
+        self.assertIn("| Project | tsrs | tsc-rs |", measure.report([found]))
+        found = self.measure("time", 1, built=("base", "head"))
+        self.assertEqual({row["side"] for row in found["rows"]}, {*measure.SIDES})
+        self.assertNotIn("tsrs", measure.report([found]))
+
+    def test_no_round_begins_after_the_time_is_over(self):
+        def rounds_in(minutes):
+            # Every look at the clock is a minute later.
+            clock = iter(range(0, 60 * 1000, 60))
+            with patch.object(measure.time, "monotonic", side_effect=lambda: next(clock)):
+                return len({row["number"] for row in self.measure("time", 20, minutes=minutes)["rows"]})
+        self.assertEqual(rounds_in(1), measure.FEWEST)
+        self.assertEqual(rounds_in(3), measure.FEWEST + 3)
+        self.assertEqual(rounds_in(1000), 20)
 
     def test_each_compiler_gets_the_setting_in_its_own_way(self):
         self.measure("time", 1)

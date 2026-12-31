@@ -16,6 +16,8 @@ preserved at tag `v1-final`.
   mappers, the language server, the API server and the Rust API.
 - [compatibility.md](compatibility.md): how tsc-rs is checked against `tsgo`
   (conformance, real projects, the language server), and its limitations.
+- [kpi.md](kpi.md): the numbers every change to the compiler is measured and
+  judged by on GitHub Actions: time and peak memory against its base and tsrs.
 - [performance.md](performance.md): the measured compile times, memory use
   and output comparisons on real projects against `tsgo` (TypeScript 7.1);
   [performance-6.0.3.md](performance-6.0.3.md): the earlier measurement of

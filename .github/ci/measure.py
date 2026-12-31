@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Measure a change against its base and the other compilers, for measure.yml.
+"""Measure a change against its base and the other compilers, for kpi.yml.
 
-usage: measure.py time PROJECT DIRECTORY COMPILERS OUT ROUNDS
+usage: measure.py time PROJECT DIRECTORY COMPILERS OUT ROUNDS MINUTES [CELL ...]
        measure.py count PROJECT DIRECTORY COMPILERS OUT TIMES
        measure.py report DIRECTORY
 
 Both measurements take a project that `compare.py prepare` fetched and the
-compilers COMPILERS/compiler-<side>/compiler: the base, the change (head),
-tsrs and tsgo. They run on one machine, with and without emit.
+compilers COMPILERS/compiler-<side>/compiler: the base, the change (head) and,
+where they are there, tsrs and tsgo. They run on one machine, with and without
+emit. A CELL is a mode and a setting, as in "--noEmit, one thread"; without
+one all of them are measured. kpi.py judges the measurements.
 
 `time` measures on one thread, at the default settings and under the fast
 preset. A round runs each of these with every compiler that has the setting,
 and with the base a second time, one process at a time and in an order that
-rotates from round to round. One more round before them is not recorded.
+rotates from round to round. One more round before them is not recorded. After
+MINUTES no further round begins, but there are always FEWEST of them.
 
 `count` counts the instructions of the base, the change and tsrs on one thread
 with Cachegrind, TIMES times each.
@@ -33,6 +36,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import time
 
 import compare
 import pgo_measure
@@ -48,6 +52,7 @@ SIDES = ("base", "head", "again")
 OTHERS = {"tsgo": {DEFAULT: ()}, "tsrs": {ONE_THREAD: ("--singleThreaded",), DEFAULT: (), PRESET: ("--fast",)}}
 BUILT = ("base", "head", *OTHERS)
 COUNTED = ("base", "head", "tsrs")
+FEWEST = 8
 TIME_LIMIT = 600
 COUNT_LIMIT = 5400
 # A change is called resolved when chance alone gives it less often than this.
@@ -60,17 +65,26 @@ def processor():
     return f"{models[0]}, {len(models)} threads"
 
 
-def others_with(setting):
-    return [name for name, settings in OTHERS.items() if setting in settings]
+def others_with(setting, built=BUILT):
+    return [name for name, settings in OTHERS.items() if setting in settings and name in built]
 
 
-def measure_project(part, name, directory, compilers, out, amount):
+def cell_name(mode, setting):
+    return f"{mode}, {setting}"
+
+
+CELLS = {cell_name(mode, setting): (mode, setting) for setting in SETTINGS for mode in MODES}
+
+
+def measure_project(part, name, directory, compilers, out, amount, minutes=None, cells=()):
+    cells = {CELLS[cell] for cell in cells or CELLS}
     project = compare.PROJECTS[name]
     directory = directory / project.directory
-    binaries = {side: compilers / f"compiler-{side}" / "compiler" for side in BUILT}
+    built = [side for side in BUILT if side in ("base", "head") or (compilers / f"compiler-{side}").is_dir()]
+    binaries = {side: compilers / f"compiler-{side}" / "compiler" for side in built}
     binaries["again"] = binaries["base"]
     environment = {key: value for key, value in os.environ.items() if not key.startswith("TSRS_")}
-    for side in BUILT:
+    for side in built:
         files = compare.counters(compare.compile_project(
             binaries[side], directory, compare.NO_EMIT_CONFIG, {}, arguments=("--extendedDiagnostics",))).get("Files", 0)
         if files < project.files:
@@ -79,10 +93,10 @@ def measure_project(part, name, directory, compilers, out, amount):
     measurement = {
         "project": name, "part": part, "amount": amount, "processor": processor(),
         "image": os.environ.get("ImageVersion"),
-        "revisions": {side: (binaries[side].parent / "revision").read_text().strip() for side in BUILT},
+        "revisions": {side: (binaries[side].parent / "revision").read_text().strip() for side in built},
         "versions": {side: subprocess.check_output([str(binaries[side]), "--version"], text=True).strip()
-                     for side in BUILT},
-        "sha256": {side: hashlib.sha256(binaries[side].read_bytes()).hexdigest() for side in BUILT},
+                     for side in built},
+        "sha256": {side: hashlib.sha256(binaries[side].read_bytes()).hexdigest() for side in built},
         "rows": [],
     }
     answers = {}
@@ -114,19 +128,23 @@ def measure_project(part, name, directory, compilers, out, amount):
             return {"side": side, "mode": mode, "setting": setting, "number": number, **row}
 
         if part == "time":
+            started = time.monotonic()
             for number in range(amount + 1):
+                if minutes and number > FEWEST and time.monotonic() - started > minutes * 60:
+                    break
                 rows = []
                 for setting in SETTINGS:
-                    sides = [*SIDES, *others_with(setting)]
+                    sides = [*SIDES, *others_with(setting, built)]
                     first = number % len(sides)
                     for mode in MODES:
-                        rows += [run(side, mode, setting, number) for side in sides[first:] + sides[:first]]
+                        if (mode, setting) in cells:
+                            rows += [run(side, mode, setting, number) for side in sides[first:] + sides[:first]]
                 save(rows if number > 0 else [])
                 print(f"round {number} of {amount}" if number else "warm-up", flush=True)
         else:
             # Other processes do not change a count, so these run side by side.
             tasks = [(side, mode, ONE_THREAD, number)
-                     for number in range(1, amount + 1) for mode in MODES for side in COUNTED]
+                     for number in range(1, amount + 1) for mode in MODES for side in COUNTED if side in built]
             with ThreadPoolExecutor(os.cpu_count()) as pool:
                 for row in pool.map(lambda task: run(*task), tasks):
                     save([row])
@@ -143,8 +161,12 @@ class Difference:
     rounds: int
 
     @property
+    def chance(self):
+        return chance(self.lower, self.rounds)
+
+    @property
     def resolved(self):
-        return chance(self.lower, self.rounds) < RESOLVED
+        return self.chance < RESOLVED
 
 
 def chance(lower, rounds):
@@ -209,7 +231,9 @@ def change_table(measurements, mode, setting):
 
 def compiler_table(measurements, mode, setting):
     """The compilers side by side, as in the README, and the change against tsrs."""
-    others = others_with(setting)
+    others = others_with(setting, {row["side"] for measurement in measurements for row in rows_of(measurement, mode, setting)})
+    if "tsrs" not in others:
+        return []
     names = [" ".join((name, *OTHERS[name][setting])) for name in others]
     lines = [f"| Project | {' | '.join(names)} | tsc-rs | Wall against tsrs | CPU time against tsrs | Peak against tsrs |",
              "| --- |" + " ---: |" * (len(others) + 4)]
@@ -265,7 +289,7 @@ def report(parts):
 
     revisions, versions = parts[0]["revisions"], parts[0]["versions"]
     lines = [f"Base `{revisions['base']}`, change `{revisions['head']}`. The other compilers: "
-             + ", ".join(f"{name} `{versions[name]}` (`{revisions[name][:9]}`)" for name in OTHERS)
+             + ", ".join(f"{name} `{versions[name]}` (`{revisions[name][:9]}`)" for name in OTHERS if name in revisions)
              + ". The Rust compilers are plain release builds without PGO.", ""]
     if timed:
         lines += ["In the first table of each kind a cell is the change against the base, then in parentheses the base "
@@ -276,8 +300,10 @@ def report(parts):
                   "which it was lower. Negative is faster or lighter.", ""]
         for setting in (DEFAULT, PRESET, ONE_THREAD):
             for mode in MODES:
-                lines += [f"### {mode}, {setting}", "", *change_table(timed, mode, setting),
-                          *compiler_table(timed, mode, setting)]
+                there = [measurement for measurement in timed if rows_of(measurement, mode, setting)]
+                if there:
+                    lines += [f"### {cell_name(mode, setting)}", "", *change_table(there, mode, setting),
+                              *compiler_table(there, mode, setting)]
     if counted:
         lines += ["### Instructions, one thread", "", *count_table(counted),
                   "The smallest count of each compiler under Cachegrind. Bold: larger than the spread between the "
@@ -292,11 +318,13 @@ def report(parts):
 
 
 def main(arguments):
-    if len(arguments) == 6 and arguments[0] in ("time", "count"):
-        part, name, *paths, amount = arguments
+    if len(arguments) >= 6 and arguments[0] in ("time", "count"):
+        part, name, *paths = arguments[:5]
+        amount, *more = arguments[5:]
         if int(amount) < 1:
             raise SystemExit("at least one run is needed")
-        measure_project(part, name, *(Path(path).resolve() for path in paths), int(amount))
+        measure_project(part, name, *(Path(path).resolve() for path in paths), int(amount),
+                        float(more[0]) if more else None, more[1:])
     elif len(arguments) == 2 and arguments[0] == "report":
         parts = [json.loads(path.read_text()) for path in sorted(Path(arguments[1]).rglob("measurement.json"))]
         parts = [part for part in parts if part["rows"]]
