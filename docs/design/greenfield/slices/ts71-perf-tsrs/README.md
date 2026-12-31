@@ -2615,6 +2615,9 @@ main の code は結果 83 を含む（`crates/` の tree `46d367417`）。
 | [#1068](https://github.com/kazhiramatsu/tsc-rs/pull/1068) | 元の source の名前を識別子の一覧から読む | `1ed813fef` | 52960356083 / 52960356086 |
 | [#1069](https://github.com/kazhiramatsu/tsc-rs/pull/1069) | `compare`：preset に共通の答えが出るまで最大 20 回ずつ実行する（CI だけの変更） | `6eef5075a` | 52964267816 / 52964267744 |
 | [#1067](https://github.com/kazhiramatsu/tsc-rs/pull/1067) | 印字の待ち行列、印字した worker による書き出し、残りの変換が最も少ない checker への割り当て | `5210d1da3` | 52965323222 / 52965323179 |
+| [#1066](https://github.com/kazhiramatsu/tsc-rs/pull/1066) | module specifier の host と symlink の一覧を program で 1 つにし、正規化済みの path を作り直さない | `afcd2adde` | 52959472450 / 52959472506 |
+| [#1070](https://github.com/kazhiramatsu/tsc-rs/pull/1070) | 印字で node から node へ渡す値を減らす | `d296c80a4` | 52970210077 / 52970209981 |
+| [#1065](https://github.com/kazhiramatsu/tsc-rs/pull/1065) | symbol を export する外部 module の索引（tsgo の `externalModuleContainerIndex`） | `1b8095446` | 52973561108 / 52973561248 |
 
 - **emit の wall。** #1068 は自分の base に対して 1 thread 平均 −0.74 %、preset 平均 −0.63 %
   （8 案件、run [52965725970](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52965725970)）。
@@ -2626,9 +2629,20 @@ main の code は結果 83 を含む（`crates/` の tree `46d367417`）。
   （run [52962369328](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52962369328)）。遅く見えた条件は 41 組（VS Code は 21 組）で測り直した
   （run [52968218274](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52968218274)）。#1068 の Next.js 通常設定は −0.52 ± 0.41 %、
   #1067 の最終 head は 7 条件で −0.46〜+0.07 % となり、遅くなった条件はない。
-- 残り：[#1063](https://github.com/kazhiramatsu/tsc-rs/pull/1063)・[#1065](https://github.com/kazhiramatsu/tsc-rs/pull/1065)・[#1066](https://github.com/kazhiramatsu/tsc-rs/pull/1066)・[#1070](https://github.com/kazhiramatsu/tsc-rs/pull/1070) は計測または検査の途中。
+- **#1070（印字）。** 1 thread の印字を両 port の全 sample で内訳にすると、VS Code で tsrs の 1.63 倍、差の大半は node ごとの共通処理と
+  comment だった。未着地の変更をすべて重ねた版に対して、emit は 1 thread 平均 −3.57 %（8 案件）、通常設定 −4.08 %（3 案件）、
+  preset −3.38 %（8 案件）、全 19 条件で速く、peak は変わらない
+  （run [52969362181](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52969362181)）。tsrs は同じ base に対して +3.80 / +5.61 / +2.56 %。
+  tsrs より遅いのは Next.js の preset だけで、差は 0.4 point（この run だけでは決められない）。`--noEmit` は 1 thread の命令数が ±0.01 %。
+  観測できる違いが 1 つある：印字の失敗後に残った comment の範囲を、tsgo と同じ byte 位置で比べる（以前は UTF-16）。
+- **#1065・#1066。** emit は 1 thread の命令数で #1065 が Next.js −2.04 %、#1066 が Next.js −1.05 %。#1065 は VS Code で −0.83 ± 0.19 %
+  （1 thread）、−0.67 ± 0.17 %（preset）（run [52968701760](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52968701760)）。
+  #1066 の wall の得は揺れに埋もれる。`--noEmit` は 8 案件の平均で #1065 が −0.08 / −0.24 / −0.18 %、#1066 が +0.24 / −0.18 / +0.09 %。
+  遅く見えた条件は組にして測り直し、残ったものはない。
+- 残り：[#1063](https://github.com/kazhiramatsu/tsc-rs/pull/1063)（memory の使い回し）は macOS の emit を測っている。
+  上の tsrs との比較は #1063 を含む。
 
-main の code は #1067 までを含む（`crates/` の tree `a7d401eab`）。
+main の code は #1065 までを含む（`crates/` の tree `dc564329b`）。
 
 ## 構造変更の試作と評価（2026-11-07、採用なし）
 
