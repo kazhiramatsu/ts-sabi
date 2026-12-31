@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: 646322e2986a1e2812d7c1ef74c2b7b02cfce00e
+          ref: 7212efa04912f9f4c8cf2463be022bdc4f07251b
           persist-credentials: false
       - name: Build with symbols and frame pointers
         env:
@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [hono, next, vscode, playwright]
+        project: [next, effect, hono, vue]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
