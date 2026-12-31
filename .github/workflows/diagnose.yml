@@ -24,5 +24,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: "d4fe04577a9452683bb45d95ebedd4be6374d9fe"
+          ref: "68354aa2d4a62d4d6906c2255070c14c840a9682"
       - run: ${{ matrix.run }}
