@@ -30,12 +30,14 @@ def sample(command, prefix, directory, env, count=False, timeout=180):
                    f'--cachegrind-out-file={prefix}.cg', f'--log-file={prefix}.valgrind',
                    *command]
     else:
-        command = ['/usr/bin/time', '-v', '-o', f'{prefix}.time', *command]
+        # With a timeout of its own, subprocess looks for the end of the run only
+        # every 50 ms and the wall time comes out rounded up to that.
+        command = ['/usr/bin/time', '-v', '-o', f'{prefix}.time', 'timeout', str(timeout), *command]
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     started = time.perf_counter()
     with Path(f'{prefix}.stdout').open('wb') as stdout, Path(f'{prefix}.stderr').open('wb') as stderr:
         result = subprocess.run(command, cwd=directory, env=env, stdout=stdout,
-                                stderr=stderr, timeout=timeout)
+                                stderr=stderr, timeout=timeout if count else None)
     elapsed = time.perf_counter() - started
     after = resource.getrusage(resource.RUSAGE_CHILDREN)
     name = Path(prefix).name

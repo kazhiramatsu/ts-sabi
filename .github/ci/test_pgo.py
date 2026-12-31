@@ -231,6 +231,7 @@ class MeasurementTests(unittest.TestCase):
                     Path(next(c.split('=', 1)[1] for c in command if c.startswith('--cachegrind-out-file='))).write_text(f'events: Ir\nsummary: {count}\n')
                     Path(next(c.split('=', 1)[1] for c in command if c.startswith('--log-file='))).write_text(f'I refs: {count:,}\n')
                 else:
+                    self.assertIsNone(kwargs['timeout'])  # It would round the wall time.
                     Path(command[3]).write_text('Maximum resident set size (kbytes): 1024\n')
                 return subprocess.CompletedProcess(command, 2)
             with patch.object(measurement.subprocess, 'run', side_effect=fake), \
