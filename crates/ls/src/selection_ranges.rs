@@ -90,26 +90,26 @@ impl LanguageService<'_> {
     ) -> Result<SelectionRangeResponse, LsError> {
         let file = self.file(&params.text_document.uri);
         let converters = self.converters;
-        let results = self.with_program_request(false, |request| {
+        let results = self.with_files(|files| {
             let mut results = Vec::new();
             for position in &params.positions {
                 let projections =
-                    request.position_projections(file, position, FEATURE_SELECTION_RANGES);
+                    files.position_projections(file, position, FEATURE_SELECTION_RANGES);
                 let [projection] = projections.as_slice() else {
-                    return Ok(None);
+                    return None;
                 };
                 if !projection.fidelity.is_single_segment() {
-                    return Ok(None);
+                    return None;
                 }
-                let source = request.state.binder.source(projection.file);
+                let source = files.binder.source(projection.file);
                 if let Some(range) =
                     SmartSelection::new(source, converters, projection.position as usize).range()
                 {
                     results.push(range);
                 }
             }
-            Ok(Some(results))
-        })?;
+            Some(results)
+        });
         Ok(match results.flatten() {
             Some(results) => SelectionRangesOrNull::SelectionRanges(results),
             None => SelectionRangesOrNull::Null,

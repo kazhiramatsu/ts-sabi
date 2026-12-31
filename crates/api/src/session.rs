@@ -467,12 +467,13 @@ impl Session {
             "getSourceFileNames" => {
                 let params = parse::<ProjectParams>("GetSourceFileNamesParams", params)?;
                 let (_, program) = self.program(params.snapshot, &params.project)?;
-                Ok(json(&program.with_live(|live| {
-                    (0..live.file_count())
+                let live = program.live();
+                Ok(json(
+                    &(0..live.file_count())
                         .filter_map(|index| live.file_name(index))
                         .map(|name| name.to_string_lossy().into_owned())
-                        .collect::<Vec<_>>()
-                })))
+                        .collect::<Vec<_>>(),
+                ))
             }
             "getSourceFileMetadata" => {
                 let params = parse::<GetSourceFileParams>("GetSourceFileParams", params)?;
@@ -609,12 +610,11 @@ impl Session {
                 let file = self.required_source_file(&program, &params.source_file)?;
                 let mode = match params.resolution_mode {
                     0 => program
-                        .with_live(|live| {
-                            live.with_checker(|checker| {
-                                checker.api_default_resolution_mode_for_file(
-                                    file.document.source().root,
-                                )
-                            })
+                        .live()
+                        .with_checker(|checker| {
+                            checker.api_default_resolution_mode_for_file(
+                                file.document.source().root,
+                            )
                         })
                         .unwrap_or(0),
                     mode => mode,
@@ -1007,12 +1007,11 @@ impl Session {
         // output is never found again.
         snapshots.iter().find_map(|snapshot| {
             snapshot.projects().find_map(|project| {
-                project.program()?.with_live(|live| {
-                    (0..live.file_count()).find_map(|index| {
-                        let document = live.document(index)?;
-                        (live.content_mapped(index).is_none() && accept(document))
-                            .then(|| Arc::clone(document))
-                    })
+                let live = project.program()?.live();
+                (0..live.file_count()).find_map(|index| {
+                    let document = live.document(index)?;
+                    (live.content_mapped(index).is_none() && accept(document))
+                        .then(|| Arc::clone(document))
                 })
             })
         })
@@ -1217,19 +1216,18 @@ impl Session {
             .as_js()
             .to_string_lossy();
         let path = own_path.as_ref();
-        program.with_live(|live| {
-            (0..live.file_count()).find_map(|index| {
-                let file_name = live.file_name(index)?.to_string_lossy().into_owned();
-                if self.host.to_path(&file_name) != path {
-                    return None;
-                }
-                Some(ProgramFile {
-                    document: Arc::clone(live.document(index)?),
-                    index,
-                    path: path.to_owned(),
-                    file_name,
-                    content_mapped: live.content_mapped(index).cloned(),
-                })
+        let live = program.live();
+        (0..live.file_count()).find_map(|index| {
+            let file_name = live.file_name(index)?.to_string_lossy().into_owned();
+            if self.host.to_path(&file_name) != path {
+                return None;
+            }
+            Some(ProgramFile {
+                document: Arc::clone(live.document(index)?),
+                index,
+                path: path.to_owned(),
+                file_name,
+                content_mapped: live.content_mapped(index).cloned(),
             })
         })
     }
@@ -1244,14 +1242,13 @@ impl Session {
         diagnostics: &[Diagnostic],
     ) -> Result<Vec<DiagnosticResponse>, String> {
         let snapshot = self.snapshot(snapshot)?;
-        let documents = program.with_live(|live| {
-            (0..live.file_count())
-                .filter_map(|index| {
-                    let file_name = live.file_name(index)?.to_string_lossy().into_owned();
-                    Some((file_name, Arc::clone(live.document(index)?)))
-                })
-                .collect::<BTreeMap<_, _>>()
-        });
+        let live = program.live();
+        let documents = (0..live.file_count())
+            .filter_map(|index| {
+                let file_name = live.file_name(index)?.to_string_lossy().into_owned();
+                Some((file_name, Arc::clone(live.document(index)?)))
+            })
+            .collect::<BTreeMap<_, _>>();
         let text_of = |file_name: &str| match documents.get(file_name) {
             Some(document) => Some(document.source().text().to_owned()),
             None => snapshot
@@ -1732,11 +1729,10 @@ impl Session {
             .iter()
             .flat_map(|snapshot| snapshot.projects().filter_map(|project| project.program()))
         {
-            program.with_live(|program| {
-                live.extend((0..program.file_count()).filter_map(|index| {
-                    program.document(index).map(|document| document.parsed.id())
-                }));
-            });
+            let program = program.live();
+            live.extend((0..program.file_count()).filter_map(|index| {
+                program.document(index).map(|document| document.parsed.id())
+            }));
         }
         self.descriptors
             .lock()
@@ -2377,15 +2373,14 @@ impl Session {
     /// tsgo `FilesByPath`: each file of the program, libraries included,
     /// with its parse.
     fn program_documents(&self, program: &ProjectProgram) -> BTreeMap<String, Arc<BoundDocument>> {
-        program.with_live(|live| {
-            (0..live.file_count())
-                .filter_map(|index| {
-                    let file_name = live.file_name(index)?.to_string_lossy().into_owned();
-                    let document = Arc::clone(live.document(index)?);
-                    Some((self.host.to_path(&file_name), document))
-                })
-                .collect()
-        })
+        let live = program.live();
+        (0..live.file_count())
+            .filter_map(|index| {
+                let file_name = live.file_name(index)?.to_string_lossy().into_owned();
+                let document = Arc::clone(live.document(index)?);
+                Some((self.host.to_path(&file_name), document))
+            })
+            .collect()
     }
 
     fn lock_snapshots(&self) -> MutexGuard<'_, BTreeMap<SnapshotId, SnapshotData>> {
@@ -2556,13 +2551,12 @@ pub(crate) fn go_parse_uint32(text: &str) -> Result<u32, String> {
 
 fn is_string_literal_like(program: &ProjectProgram, node: NodeId) -> bool {
     program
-        .with_live(|live| {
-            live.with_checker(|checker| {
-                matches!(
-                    checker.binder.source_of_node(node).arena.node(node).kind,
-                    SyntaxKind::StringLiteral | SyntaxKind::NoSubstitutionTemplateLiteral
-                )
-            })
+        .live()
+        .with_checker(|checker| {
+            matches!(
+                checker.binder.source_of_node(node).arena.node(node).kind,
+                SyntaxKind::StringLiteral | SyntaxKind::NoSubstitutionTemplateLiteral
+            )
         })
         .unwrap_or(false)
 }
@@ -2594,7 +2588,8 @@ fn literal_text(source: &tsc_syntax::SourceFile, node: NodeId) -> Option<String>
 /// tsgo `Program.GetModeForUsageLocation`.
 fn mode_for_usage_location(program: &ProjectProgram, usage: NodeId) -> u32 {
     program
-        .with_live(|live| live.with_checker(|checker| checker.api_mode_for_usage_location(usage)))
+        .live()
+        .with_checker(|checker| checker.api_mode_for_usage_location(usage))
         .unwrap_or(0)
 }
 

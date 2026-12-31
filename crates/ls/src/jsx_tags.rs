@@ -2,7 +2,7 @@
 //! edited together (`textDocument/linkedEditingRange`) and the closing tag
 //! inserted after a `>` (`textDocument/_vs_onAutoInsert`).
 
-use crate::request::{FileProjection, Request};
+use crate::request::{FileProjection, Files};
 use tsc_diagnostics::spanmap::{FEATURE_AUTO_INSERT, FEATURE_LINKED_EDITING};
 use tsc_lsproto::{
     InsertTextFormat, LinkedEditingRangeParams, LinkedEditingRangeResponse, LinkedEditingRanges,
@@ -32,18 +32,13 @@ impl LanguageService<'_> {
         let file = self.file(&params.text_document.uri);
         let converters = self.converters;
         let ranges = self
-            .with_program_request(false, |request| {
-                let Some(projection) =
-                    exact_projection(request, file, &params.position, FEATURE_LINKED_EDITING)
-                else {
-                    return Ok(None);
-                };
-                let source = request.state.binder.source(projection.file);
+            .with_files(|files| {
+                let projection =
+                    exact_projection(files, file, &params.position, FEATURE_LINKED_EDITING)?;
+                let source = files.binder.source(projection.file);
                 let script = script_of(source);
-                let jsx = JsxTags::new(source);
-                let Some(linked) = jsx.linked_editing_ranges(projection.position as usize) else {
-                    return Ok(None);
-                };
+                let linked = JsxTags::new(source)
+                    .linked_editing_ranges(projection.position as usize)?;
                 let [open, close] = match linked {
                     // Only the start of a fragment's tags.
                     Linked::Fragment(open, close) => [open, close].map(|position| {
@@ -68,11 +63,8 @@ impl LanguageService<'_> {
                         )
                     }),
                 };
-                if !open.1.is_exact() || !close.1.is_exact() {
-                    return Ok(None);
-                }
-                Ok(Some([open.0, close.0]))
-            })?
+                (open.1.is_exact() && close.1.is_exact()).then_some([open.0, close.0])
+            })
             .flatten();
         Ok(match ranges {
             Some([open, close]) => {
@@ -96,15 +88,12 @@ impl LanguageService<'_> {
         }
         let file = self.file(&params._vs_text_document.uri);
         let closing_text = self
-            .with_program_request(false, |request| {
-                let Some(projection) =
-                    exact_projection(request, file, &params._vs_position, FEATURE_AUTO_INSERT)
-                else {
-                    return Ok(None);
-                };
-                let source = request.state.binder.source(projection.file);
-                Ok(JsxTags::new(source).closing_text(projection.position as usize))
-            })?
+            .with_files(|files| {
+                let projection =
+                    exact_projection(files, file, &params._vs_position, FEATURE_AUTO_INSERT)?;
+                JsxTags::new(files.binder.source(projection.file))
+                    .closing_text(projection.position as usize)
+            })
             .flatten();
         let Some(closing_text) = closing_text else {
             return Ok(VSOnAutoInsertResponseItemOrNull::Null);
@@ -141,12 +130,12 @@ enum Linked {
 /// The only projection of a document position, where it maps exactly
 /// (tsgo's linked editing and auto insert take nothing else).
 fn exact_projection(
-    request: &Request<'_, '_>,
+    files: &Files<'_, '_>,
     file: usize,
     position: &tsc_lsproto::Position,
     feature: tsc_diagnostics::spanmap::Features,
 ) -> Option<FileProjection> {
-    let projections = request.position_projections(file, position, feature);
+    let projections = files.position_projections(file, position, feature);
     match projections.as_slice() {
         [projection] if projection.fidelity.is_exact() => Some(*projection),
         _ => None,

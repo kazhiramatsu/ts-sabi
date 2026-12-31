@@ -507,10 +507,9 @@ fn an_unchanged_mapped_file_is_reused_across_a_full_rebuild() {
     let before = program(&session, &base["snapshot"], "/home/project/tsconfig.json");
     let box_file = source(&before, "/home/project/app.box").unwrap();
     assert!(box_file.text().contains("export const version = 7;"));
-    let document = before.with_live(|live| {
-        let index = live.file_index("/home/project/app.box").unwrap();
-        Arc::clone(live.document(index).unwrap())
-    });
+    let live = before.live();
+    let index = live.file_index("/home/project/app.box").unwrap();
+    let document = Arc::clone(live.document(index).unwrap());
     fs.write(
         "/home/project/tsconfig.json",
         TARGET_CONFIG
@@ -537,10 +536,9 @@ fn an_unchanged_mapped_file_is_reused_across_a_full_rebuild() {
         rebuilt.content_mapped().unwrap()
     ));
     assert!(Arc::ptr_eq(box_file.snapshot(), rebuilt.snapshot()));
-    after.with_live(|live| {
-        let index = live.file_index("/home/project/app.box").unwrap();
-        assert!(Arc::ptr_eq(&document, live.document(index).unwrap()));
-    });
+    let live = after.live();
+    let index = live.file_index("/home/project/app.box").unwrap();
+    assert!(Arc::ptr_eq(&document, live.document(index).unwrap()));
 }
 
 #[test]
@@ -1063,10 +1061,9 @@ fn a_failure_stub_is_kept_by_a_cloned_program_and_remade_by_a_new_one() {
         let program = program(&session, snapshot, "/home/project/tsconfig.json");
         let stub = source(&program, "/home/project/app.box").unwrap();
         assert!(stub.content_mapped().unwrap().is_failure_stub());
-        program.with_live(|live| {
-            let index = live.file_index("/home/project/app.box").unwrap();
-            Arc::clone(live.document(index).unwrap())
-        })
+        let live = program.live();
+        let index = live.file_index("/home/project/app.box").unwrap();
+        Arc::clone(live.document(index).unwrap())
     };
     let first = stub_document(&base["snapshot"]);
     fs.write("/home/project/main.ts", b"export const main = 2;\n")

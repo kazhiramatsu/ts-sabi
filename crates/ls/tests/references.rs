@@ -164,7 +164,7 @@ fn with_service_capabilities<T>(
         ProgramLoadLimits::new(256, 2048, 64, 16 * 1024 * 1024, 128 * 1024 * 1024),
     )
     .expect("load the program");
-    let mut live = LiveProgram::new(prepared).expect("the live program");
+    let live = LiveProgram::new(prepared).expect("the live program");
 
     let texts: BTreeMap<String, String> = files
         .iter()
@@ -178,7 +178,7 @@ fn with_service_capabilities<T>(
     });
     let files = Files(texts);
     let mut service = LanguageService::new(
-        &mut live,
+        &live,
         &files,
         &converters,
         &preferences,

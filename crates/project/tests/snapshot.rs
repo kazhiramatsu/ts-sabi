@@ -1254,10 +1254,9 @@ fn a_directory_index_subpath_through_a_symlink_reaches_the_source() {
         let (_, _, opened) = open_one(files, &a_index);
         assert!(has_file(&opened, &b_file), "scope {scope:?}");
         let program = opened.projects().next().unwrap().program().unwrap();
-        let diagnostics = program.with_live(|live| {
-            let file = live.file_index(a_index.as_str()).expect("the file");
-            live.semantic_diagnostics(file).expect("check the file")
-        });
+        let live = program.live();
+        let file = live.file_index(a_index.as_str()).expect("the file");
+        let diagnostics = live.semantic_diagnostics(file).expect("check the file");
         assert_eq!(diagnostics, [], "scope {scope:?}");
     }
 }
@@ -1727,17 +1726,16 @@ fn a_synthetic_program_reads_the_sources_of_its_references() {
         .map(|source| source.path().display().to_string_lossy().into_owned())
         .collect::<Vec<_>>();
     assert_eq!(files, ["/lib/index.ts", "/src/index.ts"]);
-    let diagnostics = program.with_live(|live| {
-        files
-            .iter()
-            .map(|file_name| {
-                let file = live.file_index(file_name.as_str()).expect("the file");
-                live.semantic_diagnostics(file)
-                    .expect("check the file")
-                    .len()
-            })
-            .collect::<Vec<_>>()
-    });
+    let live = program.live();
+    let diagnostics = files
+        .iter()
+        .map(|file_name| {
+            let file = live.file_index(file_name.as_str()).expect("the file");
+            live.semantic_diagnostics(file)
+                .expect("check the file")
+                .len()
+        })
+        .collect::<Vec<_>>();
     assert_eq!(diagnostics, [0, 0]);
     assert!(created.config("/lib/tsconfig.json").is_some());
 
@@ -1784,13 +1782,10 @@ fn a_program_built_again_keeps_the_documents_of_unchanged_files() {
     let marked = changed(&host, &opened, &["/src/b.ts"]);
     let ensured = update(&host, &marked, ensure(&[&id])).expect("ensure the project");
     let document = |snapshot: &Snapshot, file_name: &str| {
-        let program = snapshot.project(&id).unwrap().program().unwrap();
-        program
-            .with_live(|live| {
-                live.file_index(file_name)
-                    .and_then(|index| live.document(index))
-                    .cloned()
-            })
+        let live = snapshot.project(&id).unwrap().program().unwrap().live();
+        live.file_index(file_name)
+            .and_then(|index| live.document(index))
+            .cloned()
             .expect("the file's document")
     };
     assert!(!Arc::ptr_eq(
@@ -1865,16 +1860,10 @@ fn a_one_file_change_reuses_the_program_in_place() {
         Some("console.log('Hello, world!')\n;".to_owned())
     );
     let document = |snapshot: &Snapshot, file_name: &str| {
-        snapshot
-            .project(&id)
-            .unwrap()
-            .program()
-            .unwrap()
-            .with_live(|live| {
-                live.file_index(file_name)
-                    .and_then(|index| live.document(index))
-                    .cloned()
-            })
+        let live = snapshot.project(&id).unwrap().program().unwrap().live();
+        live.file_index(file_name)
+            .and_then(|index| live.document(index))
+            .cloned()
             .expect("the file's document")
     };
     assert!(Arc::ptr_eq(

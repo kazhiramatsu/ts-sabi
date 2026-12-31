@@ -370,11 +370,10 @@ fn a_windows_root_keeps_its_drive_letter_case() {
         .unwrap();
     let id = ProjectId::new(response["projects"][0]["id"].as_str().unwrap());
     let program = snapshot.project(&id).unwrap().program().unwrap();
-    let names = program.with_live(|live| {
-        (0..live.file_count())
-            .filter_map(|index| Some(live.file_name(index)?.to_string_lossy().into_owned()))
-            .collect::<Vec<_>>()
-    });
+    let live = program.live();
+    let names = (0..live.file_count())
+        .filter_map(|index| Some(live.file_name(index)?.to_string_lossy().into_owned()))
+        .collect::<Vec<_>>();
     assert!(names.iter().any(|name| name == file), "{names:?}");
 }
 

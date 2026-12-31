@@ -20,7 +20,7 @@ use tsc_syntax::{DeclarationMap, NodeData, NodeId, SourceFile, SyntaxKind};
 use tsc_types::ModifierFlags;
 
 use crate::language_service::{LanguageService, LsError};
-use crate::request::Request;
+use crate::request::{Files, Request};
 use crate::utilities::{path_key, script_of, token_start};
 
 /// tsgo's `maxLength` of a document symbol's name.
@@ -44,14 +44,15 @@ impl LanguageService<'_> {
     ) -> Result<DocumentSymbolResponse, LsError> {
         let file = self.file(uri);
         let symbols = self
-            .with_program_request(false, |request| {
-                let mut symbols = Vec::new();
-                for projection in request.source_projections(file) {
-                    let root = request.state.binder.source(projection).root;
-                    symbols.extend(request.document_symbols_for_children(root));
-                }
-                Ok(symbols)
-            })?
+            .with_files(|files| {
+                files
+                    .source_projections(file)
+                    .into_iter()
+                    .flat_map(|projection| {
+                        files.document_symbols_for_children(files.binder.source(projection).root)
+                    })
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
         let mut seen = std::collections::HashSet::new();
         let symbols: Vec<DocumentSymbol> = symbols
@@ -116,15 +117,15 @@ fn flatten_document_symbols(
     }
 }
 
-impl Request<'_, '_> {
+impl Files<'_, '_> {
     /// A node's children as tsgo's navigation bar walks them (`children`).
     fn navigation_children(&self, node: NodeId) -> Vec<NodeId> {
-        children(self.state.binder.source_of_node(node), node)
+        children(self.binder.source_of_node(node), node)
     }
 
     /// tsgo `getDocumentSymbolsForChildren`: the symbols of a node's
     /// children, expandos merged into their targets.
-    fn document_symbols_for_children(&mut self, node: NodeId) -> Vec<DocumentSymbol> {
+    fn document_symbols_for_children(&self, node: NodeId) -> Vec<DocumentSymbol> {
         let mut state = DocumentSymbols::default();
         for child in self.navigation_children(node) {
             self.visit_document_symbol(&mut state, child);
@@ -135,7 +136,7 @@ impl Request<'_, '_> {
     /// tsgo's `getSymbolsForChildren`: the symbols of a node's children,
     /// with expando targets of their own.
     fn document_symbols_of_children(
-        &mut self,
+        &self,
         state: &mut DocumentSymbols,
         node: Option<NodeId>,
     ) -> Vec<DocumentSymbol> {
@@ -153,7 +154,7 @@ impl Request<'_, '_> {
 
     /// tsgo's `getSymbolsForNode`: the symbols of a node itself.
     fn document_symbols_of_node(
-        &mut self,
+        &self,
         state: &mut DocumentSymbols,
         node: Option<NodeId>,
     ) -> Vec<DocumentSymbol> {
@@ -182,8 +183,7 @@ impl Request<'_, '_> {
     /// statement list — where tsgo's parser keeps the declarations its
     /// reparser makes of JSDoc tags (parseListIndex).
     fn is_statement_list_element(&self, node: NodeId) -> bool {
-        self.state
-            .binder
+        self.binder
             .node_record(node)
             .parent
             .is_some_and(|parent| {
@@ -199,7 +199,7 @@ impl Request<'_, '_> {
     /// the order tsgo's parser propagates their reparsed declarations out
     /// to the statement's list.
     fn hoisted_jsdoc_hosts(&self, node: NodeId, hosts: &mut Vec<NodeId>) {
-        let source = self.state.binder.source_of_node(node);
+        let source = self.binder.source_of_node(node);
         let mut children = Vec::new();
         tsc_syntax::for_each_child(&source.arena, source.arena.node(node), |child| {
             children.push(child);
@@ -212,7 +212,7 @@ impl Request<'_, '_> {
             ) {
                 self.hoisted_jsdoc_hosts(child, hosts);
             }
-            if self.state.binder.node_record(child).js_doc().is_some() {
+            if self.binder.node_record(child).js_doc().is_some() {
                 hosts.push(child);
             }
         }
@@ -220,15 +220,15 @@ impl Request<'_, '_> {
 
     /// The symbols of what tsgo's reparser makes of a comment's typedef,
     /// callback and import tags, in tag order.
-    fn visit_reparsed_jsdoc_children(&mut self, state: &mut DocumentSymbols, comment: NodeId) {
-        let Some(data) = self.state.binder.node_record(comment).as_js_doc() else {
+    fn visit_reparsed_jsdoc_children(&self, state: &mut DocumentSymbols, comment: NodeId) {
+        let Some(data) = self.binder.node_record(comment).as_js_doc() else {
             return;
         };
         for tag in self.node_list(data.tags) {
-            let reparsed = match self.state.binder.node_record(tag).data() {
+            let reparsed = match self.binder.node_record(tag).data() {
                 NodeData::JSDocTypedefTag(typedef) => {
                     typedef.type_expression.and_then(|expression| {
-                        match self.state.binder.node_record(expression).data() {
+                        match self.binder.node_record(expression).data() {
                             NodeData::JSDocTypeExpression(expression) => expression.r#type,
                             _ => None,
                         }
@@ -248,9 +248,9 @@ impl Request<'_, '_> {
     /// declaration (with its body's or initializer's as its children), of a
     /// JSDoc typedef or callback, or of an expando assignment to a function
     /// or class; top-level imports have none.
-    fn visit_document_symbol(&mut self, state: &mut DocumentSymbols, node: NodeId) {
-        let source = self.state.binder.source_of_node(node);
-        let record = self.state.binder.node_record(node);
+    fn visit_document_symbol(&self, state: &mut DocumentSymbols, node: NodeId) {
+        let source = self.binder.source_of_node(node);
+        let record = self.binder.node_record(node);
         // tsgo's reparser makes statements of a comment's typedef, callback
         // and import tags (reparseUnhosted), and its parser propagates them
         // out of any list but a source file's or a block's statements
@@ -275,10 +275,10 @@ impl Request<'_, '_> {
             hosts.push(node);
             let mut seen = std::collections::HashSet::new();
             for host in hosts {
-                let Some(js_doc) = self.state.binder.node_record(host).js_doc() else {
+                let Some(js_doc) = self.binder.node_record(host).js_doc() else {
                     continue;
                 };
-                for comment in self.state.binder.node_array(js_doc).nodes.to_vec() {
+                for comment in self.binder.node_array(js_doc).nodes.to_vec() {
                     if seen.insert(comment) {
                         self.visit_reparsed_jsdoc_children(state, comment);
                     }
@@ -286,9 +286,9 @@ impl Request<'_, '_> {
             }
         }
         if let Some(js_doc) = record.js_doc() {
-            let comments = self.state.binder.node_array(js_doc).nodes.to_vec();
+            let comments = self.binder.node_array(js_doc).nodes.to_vec();
             for &comment in &comments {
-                let Some(data) = self.state.binder.node_record(comment).as_js_doc() else {
+                let Some(data) = self.binder.node_record(comment).as_js_doc() else {
                     continue;
                 };
                 for tag in self.node_list(data.tags) {
@@ -410,7 +410,7 @@ impl Request<'_, '_> {
                 // Named bindings, `import * as NS from "mod"` or
                 // `import { a, b as B } from "mod"`.
                 if let Some(bindings) = data.named_bindings {
-                    match self.state.binder.node_record(bindings).data() {
+                    match self.binder.node_record(bindings).data() {
                         NodeData::NamespaceImport(_) => {
                             self.add_document_symbol(state, bindings, None, Vec::new());
                         }
@@ -468,16 +468,16 @@ impl Request<'_, '_> {
     /// or `Object.defineProperty(A, "b", …)` of a function or class `A` the
     /// scope declared is a symbol named `A` holding `b`'s (merged into `A`
     /// later); another target's assignment is just visited.
-    fn visit_expando_assignment(&mut self, state: &mut DocumentSymbols, node: NodeId) {
-        let source = self.state.binder.source_of_node(node);
+    fn visit_expando_assignment(&self, state: &mut DocumentSymbols, node: NodeId) {
+        let source = self.binder.source_of_node(node);
         let (target, mut target_function, definition, property_name) =
-            match self.state.binder.node_record(node).data() {
+            match self.binder.node_record(node).data() {
                 NodeData::BinaryExpression(data) => {
                     let Some(target) = data.left else {
                         return;
                     };
                     let (target_function, property_name) =
-                        match self.state.binder.node_record(target).data() {
+                        match self.binder.node_record(target).data() {
                             NodeData::PropertyAccessExpression(access) => {
                                 (access.expression, access.name)
                             }
@@ -542,9 +542,9 @@ impl Request<'_, '_> {
         name: Option<NodeId>,
         children: Vec<DocumentSymbol>,
     ) -> Option<DocumentSymbol> {
-        let source = self.state.binder.source_of_node(node);
+        let source = self.binder.source_of_node(node);
         let text_of = source.text();
-        let record = self.state.binder.node_record(node);
+        let record = self.binder.node_record(node);
         let node_start = tsc_syntax::skip_trivia(text_of, record.pos as usize);
         let name = name.or_else(|| node_util::get_name_of_declaration(source, node));
         let (mut text, name_start, name_end);
@@ -621,7 +621,7 @@ impl Request<'_, '_> {
     /// callback's `f("literal") callback`, `<function>`, `<class>`,
     /// `constructor`, `()`, `new()` or `[]`; empty for anything else.
     fn unnamed_node_label(&self, node: NodeId) -> String {
-        let source = self.state.binder.source_of_node(node);
+        let source = self.binder.source_of_node(node);
         let mut parent = self.parent_of(node);
         while let Some(current) =
             parent.filter(|&current| self.node_kind(current) == SyntaxKind::ParenthesizedExpression)
@@ -629,7 +629,7 @@ impl Request<'_, '_> {
             parent = self.parent_of(current);
         }
         if let Some(parent) = parent {
-            if let Some(data) = self.state.binder.node_record(parent).as_export_assignment() {
+            if let Some(data) = self.binder.node_record(parent).as_export_assignment() {
                 return if data.is_export_equals == Some(true) {
                     "export="
                 } else {
@@ -684,7 +684,7 @@ impl Request<'_, '_> {
     /// tsgo `getCallExpressionLiteralArgs`: the call's string literal and
     /// template arguments' text, joined.
     fn call_expression_literal_arguments(&self, call: NodeId) -> String {
-        let source = self.state.binder.source_of_node(call);
+        let source = self.binder.source_of_node(call);
         let Some(data) = source.arena.node(call).as_call_expression() else {
             return String::new();
         };

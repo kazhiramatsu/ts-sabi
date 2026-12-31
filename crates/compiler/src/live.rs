@@ -4,9 +4,10 @@
 //! that checks each file when its diagnostics are first asked for.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use tsc_checker::live::{CheckerLifetime, LiveChecker, LiveCheckerInputs};
+use tsc_checker::program::ProgramBinder;
 use tsc_checker::state::CheckerState;
 use tsc_checker::{
     check_directive, AuthoritativeSourceToken, BoundDocument, CheckResult, DocumentRegistry,
@@ -35,13 +36,14 @@ use crate::{
 };
 
 /// One Program and its checkers, kept for queries (tsgo `compiler.Program`
-/// with its project's checker pool).
+/// with its project's checker pool). Requests share it: each waits only for
+/// the checker it takes.
 pub struct LiveProgram {
     prepared: Arc<PreparedProgram>,
     checker: LiveChecker,
     /// tsgo `Program.declarationDiagnosticCache`: each file's declaration
     /// diagnostics (by checker index), whichever checker computed them.
-    declaration_diagnostics: BTreeMap<usize, DiagnosticList>,
+    declaration_diagnostics: Mutex<BTreeMap<usize, DiagnosticList>>,
 }
 
 /// tsgo `compiler.EmitOnly` of an emit request.
@@ -183,7 +185,7 @@ impl LiveProgram {
         Ok(Self {
             prepared,
             checker,
-            declaration_diagnostics: BTreeMap::new(),
+            declaration_diagnostics: Mutex::default(),
         })
     }
 
@@ -282,7 +284,7 @@ impl LiveProgram {
     }
 
     /// tsgo `GetSemanticDiagnostics(file)`, checking the file first.
-    pub fn semantic_diagnostics(&mut self, file: usize) -> Result<DiagnosticList, DriverError> {
+    pub fn semantic_diagnostics(&self, file: usize) -> Result<DiagnosticList, DriverError> {
         let mut diagnostics = self
             .checker
             .semantic_diagnostics(file)
@@ -292,7 +294,7 @@ impl LiveProgram {
     }
 
     /// tsgo `GetSuggestionDiagnostics(file)`, checking the file first.
-    pub fn suggestion_diagnostics(&mut self, file: usize) -> Result<DiagnosticList, DriverError> {
+    pub fn suggestion_diagnostics(&self, file: usize) -> Result<DiagnosticList, DriverError> {
         let mut diagnostics = self
             .checker
             .suggestion_diagnostics(file)
@@ -323,7 +325,7 @@ impl LiveProgram {
     /// diagnostics checker, each sorted and deduplicated
     /// (`filterAndSortDiagnostics`).
     pub fn declaration_diagnostics(
-        &mut self,
+        &self,
         files: &[usize],
     ) -> Result<Vec<DiagnosticList>, DriverError> {
         let mut lists = self.declaration_diagnostics_on(files, CheckerLifetime::Diagnostics)?;
@@ -338,16 +340,24 @@ impl LiveProgram {
     /// transform's rows, computed once for the Program. The diagnostics
     /// checker checks the file as its semantic diagnostics would.
     fn declaration_diagnostics_on(
-        &mut self,
+        &self,
         files: &[usize],
         lifetime: CheckerLifetime,
     ) -> Result<Vec<DiagnosticList>, DriverError> {
-        let pending = files
-            .iter()
-            .copied()
-            .filter(|file| !self.declaration_diagnostics.contains_key(file))
-            .filter_map(|file| Some((file, self.source_id(file)?)))
-            .collect::<BTreeMap<_, _>>();
+        let known = || {
+            self.declaration_diagnostics
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        let pending = {
+            let known = known();
+            files
+                .iter()
+                .copied()
+                .filter(|file| !known.contains_key(file))
+                .filter_map(|file| Some((file, self.source_id(file)?)))
+                .collect::<BTreeMap<_, _>>()
+        };
         if !pending.is_empty() {
             if lifetime == CheckerLifetime::Diagnostics {
                 for &file in pending.keys() {
@@ -389,16 +399,12 @@ impl LiveProgram {
                 })
                 .transpose()?
                 .unwrap_or_default();
-            self.declaration_diagnostics.extend(computed);
+            known().extend(computed);
         }
+        let known = known();
         Ok(files
             .iter()
-            .map(|file| {
-                self.declaration_diagnostics
-                    .get(file)
-                    .cloned()
-                    .unwrap_or_default()
-            })
+            .map(|file| known.get(file).cloned().unwrap_or_default())
             .collect())
     }
 
@@ -407,7 +413,7 @@ impl LiveProgram {
     /// project's checker pool), then each emitted file's `emitOnly` outputs
     /// through `sink`, on the query checker.
     pub fn emit(
-        &mut self,
+        &self,
         emit_only: EmitOnly,
         sink: &mut dyn OutputSink,
     ) -> Result<EmitResult, DriverError> {
@@ -480,7 +486,7 @@ impl LiveProgram {
     /// outputs whatever `noEmit`, `emitDeclarationOnly`, `declaration` and
     /// `noEmitOnError` say, on the query checker.
     pub fn emit_forced(
-        &mut self,
+        &self,
         files: &[usize],
         javascript: bool,
         sink: &mut dyn OutputSink,
@@ -542,7 +548,7 @@ impl LiveProgram {
     /// the query checker (the checker's global rows are not among them, and
     /// the Program's are its pool's, none here) and, with declarations, the
     /// declaration rows.
-    fn diagnostics_of_any_program(&mut self) -> Result<DiagnosticList, DriverError> {
+    fn diagnostics_of_any_program(&self) -> Result<DiagnosticList, DriverError> {
         let mut diagnostics = self.config_file_parsing_diagnostics().to_vec();
         let config_rows = diagnostics.len();
         let files = (0..self.file_count()).collect::<Vec<_>>();
@@ -590,7 +596,7 @@ impl LiveProgram {
     /// checker for the API's queries), kept apart from the checker the
     /// diagnostics come from; none for a Program without files, which has no
     /// checker.
-    pub fn with_checker<T>(&mut self, query: impl FnOnce(&mut CheckerState<'_>) -> T) -> Option<T> {
+    pub fn with_checker<T>(&self, query: impl FnOnce(&mut CheckerState<'_>) -> T) -> Option<T> {
         self.checker.with_checker(query)
     }
 
@@ -598,10 +604,16 @@ impl LiveProgram {
     /// `CheckerLifetimeTemporary`, the language service's requests); none
     /// for a Program without files.
     pub fn with_query_checker<T>(
-        &mut self,
+        &self,
         query: impl FnOnce(&mut CheckerState<'_>) -> T,
     ) -> Option<T> {
         self.checker.with_query_checker(query)
+    }
+
+    /// Run `query` over the Program's parsed and bound files, without a
+    /// checker; none for a Program without files.
+    pub fn with_files<T>(&self, query: impl FnOnce(&ProgramBinder<'_>) -> T) -> Option<T> {
+        self.checker.with_files(query)
     }
 }
 

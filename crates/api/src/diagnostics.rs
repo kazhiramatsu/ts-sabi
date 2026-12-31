@@ -64,16 +64,14 @@ impl Session {
                 let mut diagnostics = Vec::new();
                 for file in files {
                     let file = self.required_source_file(&program, file)?;
-                    diagnostics
-                        .extend(program.with_live(|live| of_files(live, kind, &[file.index]))?);
+                    diagnostics.extend(of_files(program.live(), kind, &[file.index])?);
                 }
                 diagnostics
             }
             None => {
-                let mut diagnostics = program.with_live(|live| {
-                    let files = (0..live.file_count()).collect::<Vec<_>>();
-                    of_files(live, kind, &files)
-                })?;
+                let live = program.live();
+                let files = (0..live.file_count()).collect::<Vec<_>>();
+                let mut diagnostics = of_files(live, kind, &files)?;
                 sort_and_dedupe_diagnostics(&mut diagnostics);
                 diagnostics
             }
@@ -91,26 +89,23 @@ impl Session {
     /// diagnostics checker: its config, program and checker rows).
     fn project_diagnostics(&self, method: &str, params: &ProjectParams) -> Result<Payload, String> {
         let (_, program) = self.program(params.snapshot, &params.project)?;
-        let diagnostics = program.with_live(|live| -> Result<DiagnosticList, String> {
-            Ok(match method {
-                "getConfigFileParsingDiagnostics" => {
-                    live.config_file_parsing_diagnostics().to_vec()
+        let live = program.live();
+        let diagnostics = match method {
+            "getConfigFileParsingDiagnostics" => live.config_file_parsing_diagnostics().to_vec(),
+            "getProgramDiagnostics" => live.program_diagnostics(),
+            _ => {
+                for file in 0..live.file_count() {
+                    live.semantic_diagnostics(file)
+                        .map_err(|error| error.to_string())?;
                 }
-                "getProgramDiagnostics" => live.program_diagnostics(),
-                _ => {
-                    for file in 0..live.file_count() {
-                        live.semantic_diagnostics(file)
-                            .map_err(|error| error.to_string())?;
-                    }
-                    let mut diagnostics = live.config_file_parsing_diagnostics().to_vec();
-                    diagnostics.extend(live.program_diagnostics());
-                    diagnostics.extend(live.global_diagnostics());
-                    sort_and_dedupe_diagnostics(&mut diagnostics);
-                    diagnostics.retain(|diagnostic| diagnostic.file_name.is_none());
-                    diagnostics
-                }
-            })
-        })?;
+                let mut diagnostics = live.config_file_parsing_diagnostics().to_vec();
+                diagnostics.extend(live.program_diagnostics());
+                diagnostics.extend(live.global_diagnostics());
+                sort_and_dedupe_diagnostics(&mut diagnostics);
+                diagnostics.retain(|diagnostic| diagnostic.file_name.is_none());
+                diagnostics
+            }
+        };
         Ok(json(&self.diagnostic_responses(
             params.snapshot,
             &program,
@@ -122,7 +117,7 @@ impl Session {
 /// The diagnostics of `kind` of the program's `files` (checker indices),
 /// each file's sorted, in turn.
 fn of_files(
-    live: &mut LiveProgram,
+    live: &LiveProgram,
     kind: FileDiagnostics,
     files: &[usize],
 ) -> Result<DiagnosticList, String> {

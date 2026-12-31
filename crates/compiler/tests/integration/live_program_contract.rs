@@ -110,10 +110,10 @@ struct LiveDiagnostics {
 }
 
 fn live_diagnostics(prepared: PreparedProgram) -> LiveDiagnostics {
-    diagnostics_of(&mut LiveProgram::new(prepared).expect("create the live program"))
+    diagnostics_of(&LiveProgram::new(prepared).expect("create the live program"))
 }
 
-fn diagnostics_of(live: &mut LiveProgram) -> LiveDiagnostics {
+fn diagnostics_of(live: &LiveProgram) -> LiveDiagnostics {
     let mut syntactic = Vec::new();
     let mut semantic = Vec::new();
     for file in 0..live.file_count() {
@@ -290,7 +290,7 @@ fn live_queries_equal_the_batch_walk() {
     assert_eq!(batch_lines.len(), 2);
 
     // Unchecked: the queries resolve what they need.
-    let mut live = LiveProgram::new(prepared.clone()).expect("create the live program");
+    let live = LiveProgram::new(prepared.clone()).expect("create the live program");
     let mut live_lines = Vec::new();
     for file in 0..live.file_count() {
         if !live
@@ -312,7 +312,7 @@ fn live_queries_equal_the_batch_walk() {
     assert_eq!(live_lines, batch_lines, "queries before any check");
 
     // Checked first, as the batch walk is.
-    let mut live = LiveProgram::new(prepared).expect("create the live program");
+    let live = LiveProgram::new(prepared).expect("create the live program");
     for file in 0..live.file_count() {
         live.semantic_diagnostics(file).expect("check the file");
     }
@@ -405,7 +405,7 @@ fn a_printed_type_names_a_module_through_the_programs_symlinks() {
         )
         .expect("run the batch session");
 
-    let mut live = LiveProgram::new(prepared).expect("create the live program");
+    let live = LiveProgram::new(prepared).expect("create the live program");
     let file = live.file_index(unit).expect("the unit is in the Program");
     let live_lines = live
         .with_checker(|state| type_writer::write_types(state, file))
@@ -505,7 +505,7 @@ fn a_printed_type_considers_only_the_first_import_of_the_module() {
 /// The `.types` lines of `unit` over a live Program no file of which has
 /// been checked.
 fn printed_types(prepared: PreparedProgram, unit: &str) -> Vec<String> {
-    let mut live = LiveProgram::new(prepared).expect("create the live program");
+    let live = LiveProgram::new(prepared).expect("create the live program");
     let file = live.file_index(unit).expect("the unit is in the Program");
     live.with_checker(|state| type_writer::write_types(state, file))
         .expect("the Program has files")
@@ -536,7 +536,7 @@ fn merged_index_signatures_are_checked_on_the_first_source_query() {
         .expect("run the batch session");
     assert_eq!(codes(batch.native_harness_diagnostics()), [2374, 2374]);
 
-    let mut live = LiveProgram::new(prepared).expect("create the live program");
+    let live = LiveProgram::new(prepared).expect("create the live program");
     let script = live.file_index("/work/a.ts").expect("the script");
     let library = live
         .file_index("/typescript/lib/lib.es5.d.ts")
@@ -557,7 +557,7 @@ fn a_query_runs_on_its_own_checker() {
     // and diagnostics of its diagnostics checker. Check the API state stays
     // untouched by a semantic getter even when both checkers report the same
     // merged-interface index diagnostic (project/checkerpool.go:34,123).
-    let mut live = LiveProgram::new(prepared(
+    let live = LiveProgram::new(prepared(
         &[(
             "/work/a.ts",
             "interface Array<T> {\n    [x: number]: T;\n}\n",
@@ -605,7 +605,7 @@ fn a_query_runs_on_its_own_checker() {
 /// query.
 #[test]
 fn a_query_that_panicked_leaves_the_checker_to_the_next_query() {
-    let mut live = LiveProgram::new(prepared(
+    let live = LiveProgram::new(prepared(
         &[("/work/a.ts", "const a: number = 1;\n")],
         CompilerOptions::default(),
     ))
@@ -639,7 +639,7 @@ fn a_program_without_files_has_no_checker() {
             capture_suggestions: false,
         })
         .expect("run the batch session");
-    let mut live = LiveProgram::new(prepared).expect("create the live program");
+    let live = LiveProgram::new(prepared).expect("create the live program");
     assert_eq!(live.file_count(), 0);
     assert!(live.with_checker(|_| ()).is_none());
     let mut union = live.config_file_parsing_diagnostics().to_vec();
@@ -648,15 +648,44 @@ fn a_program_without_files_has_no_checker() {
     assert_eq!(sorted(union), batch.native_harness_diagnostics());
 }
 
+/// tsgo's pool hands each request a checker of its own: a language service
+/// request waits neither for the diagnostics nor for the API's queries, and
+/// one that only reads the files waits for no checker.
 #[test]
-fn a_live_program_moves_between_threads() {
-    fn assert_send<T: Send>() {}
-    assert_send::<LiveProgram>();
+fn a_request_waits_only_for_its_own_checker() {
+    let live = LiveProgram::new(prepared(
+        &[("/work/a.ts", "const n: number = 's';\nexport {};\n")],
+        CompilerOptions::default(),
+    ))
+    .expect("create the live program");
+    let file = live.file_index("/work/a.ts").expect("the file");
+    let codes = live
+        .with_query_checker(|_| {
+            live.with_checker(|_| {
+                let name = live
+                    .with_files(|files| files.source(file).file_name.to_string_lossy().into_owned())
+                    .expect("the files");
+                assert_eq!(name, "/work/a.ts");
+                live.semantic_diagnostics(file).expect("check the file")
+            })
+            .expect("the API checker")
+        })
+        .expect("the query checker")
+        .iter()
+        .map(Diagnostic::code)
+        .collect::<Vec<_>>();
+    assert_eq!(codes, [2322]);
+}
+
+#[test]
+fn a_live_program_is_shared_between_threads() {
+    fn assert_shared<T: Send + Sync>() {}
+    assert_shared::<LiveProgram>();
     let prepared = prepared(
         &[("/work/a.ts", "const n: number = 's';\nexport {};\n")],
         CompilerOptions::default(),
     );
-    let mut live = LiveProgram::new(prepared).expect("create the live program");
+    let live = LiveProgram::new(prepared).expect("create the live program");
     let file = live
         .file_index("/work/a.ts")
         .expect("the file is in the Program");

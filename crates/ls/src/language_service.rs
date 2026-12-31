@@ -80,7 +80,7 @@ pub trait Host: SourceMapperHost {
 
 /// tsgo `LanguageService`.
 pub struct LanguageService<'a> {
-    pub(crate) program: &'a mut LiveProgram,
+    pub(crate) program: &'a LiveProgram,
     pub(crate) host: &'a dyn Host,
     pub(crate) converters: &'a Converters,
     preferences: &'a UserPreferences,
@@ -98,7 +98,7 @@ pub struct LanguageService<'a> {
 impl<'a> LanguageService<'a> {
     /// tsgo `NewLanguageService`.
     pub fn new(
-        program: &'a mut LiveProgram,
+        program: &'a LiveProgram,
         host: &'a dyn Host,
         converters: &'a Converters,
         preferences: &'a UserPreferences,
@@ -118,7 +118,7 @@ impl<'a> LanguageService<'a> {
     }
 
     /// tsgo `GetProgram`.
-    pub fn program(&mut self) -> &mut LiveProgram {
+    pub fn program(&self) -> &LiveProgram {
         self.program
     }
 

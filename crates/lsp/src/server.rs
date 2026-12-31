@@ -858,18 +858,16 @@ impl Server {
         let converters = snapshot.converters(self.position_encoding());
         let preferences = snapshot.user_preferences().clone();
         let capabilities = self.client_capabilities();
-        program.with_live(|live| {
-            let mut service = LanguageService::new(
-                live,
-                snapshot.as_ref(),
-                &converters,
-                &preferences,
-                &capabilities,
-                context.locale.messages(),
-            )
-            .with_project_id(project.id().as_str());
-            handle(&mut service)
-        })
+        let mut service = LanguageService::new(
+            program.live(),
+            snapshot.as_ref(),
+            &converters,
+            &preferences,
+            &capabilities,
+            context.locale.messages(),
+        )
+        .with_project_id(project.id().as_str());
+        handle(&mut service)
     }
 
     fn initialized_session(&self) -> &Session {

@@ -121,7 +121,7 @@ fn format(files: &[(&str, &str)], format_settings: &str, method: &str, params: &
         ProgramLoadLimits::new(256, 2048, 64, 16 * 1024 * 1024, 128 * 1024 * 1024),
     )
     .expect("load the program");
-    let mut live = LiveProgram::new(prepared).expect("the live program");
+    let live = LiveProgram::new(prepared).expect("the live program");
     let texts: BTreeMap<String, String> = files
         .iter()
         .map(|(name, text)| ((*name).to_owned(), (*text).to_owned()))
@@ -153,7 +153,7 @@ fn format(files: &[(&str, &str)], format_settings: &str, method: &str, params: &
     let preferences = parse_user_preferences(&sections);
     let capabilities = ResolvedClientCapabilities::default();
     let service = LanguageService::new(
-        &mut live,
+        &live,
         &files,
         &converters,
         &preferences,

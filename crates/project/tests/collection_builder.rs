@@ -681,16 +681,16 @@ fn a_package_json_change_updates_the_project() {
     let index = "file:///home/projects/myproject/src/index.ts";
     open(&session, index, files[2].1);
     let semantic_diagnostics = |session: &Session| {
-        program(session, index).with_live(|live| {
-            let mut count = 0;
-            for file in 0..live.file_count() {
-                count += live
-                    .semantic_diagnostics(file)
-                    .expect("check the file")
-                    .len();
-            }
-            count
-        })
+        let program = program(session, index);
+        let live = program.live();
+        let mut count = 0;
+        for file in 0..live.file_count() {
+            count += live
+                .semantic_diagnostics(file)
+                .expect("check the file")
+                .len();
+        }
+        count
     };
     assert_eq!(semantic_diagnostics(&session), 0);
 

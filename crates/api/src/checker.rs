@@ -1231,31 +1231,30 @@ impl CheckerSetup {
     ) -> Result<T, String> {
         let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
         let program = Arc::as_ptr(&self.program) as usize;
-        self.program.with_live(|live| {
-            // Each file's parse identity, for its symbols' owner descriptors.
-            let documents = (0..live.file_count())
-                .map(|index| {
-                    live.document(index)
-                        .map_or(0, |document| document.parsed.id())
-                })
-                .collect::<Vec<_>>();
-            let content_mapped = (0..live.file_count())
-                .map(|index| live.content_mapped(index).is_some())
-                .collect::<Vec<_>>();
-            live.with_checker(|state| {
-                query(&mut Query {
-                    state,
-                    registry: &mut registry,
-                    snapshot: self.snapshot,
-                    project: &self.project,
-                    program,
-                    documents: &documents,
-                    content_mapped: &content_mapped,
-                    session,
-                })
+        let live = self.program.live();
+        // Each file's parse identity, for its symbols' owner descriptors.
+        let documents = (0..live.file_count())
+            .map(|index| {
+                live.document(index)
+                    .map_or(0, |document| document.parsed.id())
             })
-            .unwrap_or_else(|| Err(client_error("project has no checker")))
+            .collect::<Vec<_>>();
+        let content_mapped = (0..live.file_count())
+            .map(|index| live.content_mapped(index).is_some())
+            .collect::<Vec<_>>();
+        live.with_checker(|state| {
+            query(&mut Query {
+                state,
+                registry: &mut registry,
+                snapshot: self.snapshot,
+                project: &self.project,
+                program,
+                documents: &documents,
+                content_mapped: &content_mapped,
+                session,
+            })
         })
+        .unwrap_or_else(|| Err(client_error("project has no checker")))
     }
 }
 

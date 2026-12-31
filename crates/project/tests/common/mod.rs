@@ -514,12 +514,10 @@ pub fn source_text(program: &ProjectProgram, file_name: &str) -> Option<String> 
 
 /// tsgo `GetSourceFile`: the program's parsed file, compared by identity.
 pub fn document(program: &ProjectProgram, file_name: &str) -> Arc<BoundDocument> {
-    program
-        .with_live(|live| {
-            live.file_index(file_name)
-                .and_then(|index| live.document(index))
-                .cloned()
-        })
+    let live = program.live();
+    live.file_index(file_name)
+        .and_then(|index| live.document(index))
+        .cloned()
         .expect("the file's document")
 }
 
@@ -561,10 +559,10 @@ pub fn watches_file(client: &ClientMock, file_name: &str) -> bool {
 
 /// The semantic diagnostics of `file_name` in the document's program.
 pub fn semantic_diagnostic_count(session: &Session, document: &str, file_name: &str) -> usize {
-    program(session, document).with_live(|live| {
-        let file = live.file_index(file_name).expect("the file");
-        live.semantic_diagnostics(file)
-            .expect("check the file")
-            .len()
-    })
+    let program = program(session, document);
+    let live = program.live();
+    let file = live.file_index(file_name).expect("the file");
+    live.semantic_diagnostics(file)
+        .expect("check the file")
+        .len()
 }

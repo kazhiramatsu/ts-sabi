@@ -141,21 +141,19 @@ impl Session {
         let converters = snapshot.converters(PositionEncodingKind::UTF8);
         let preferences = snapshot.user_preferences().clone();
         let capabilities = ResolvedClientCapabilities::default();
-        Ok(program.with_live(|live| {
-            let mut service = LanguageService::new(
-                live,
-                snapshot.as_ref(),
-                &converters,
-                &preferences,
-                &capabilities,
-                self.catalog(),
-            )
-            .with_project_id(project);
-            if api_checker {
-                service = service.with_api_checker();
-            }
-            run(&mut service)
-        }))
+        let mut service = LanguageService::new(
+            program.live(),
+            snapshot.as_ref(),
+            &converters,
+            &preferences,
+            &capabilities,
+            self.catalog(),
+        )
+        .with_project_id(project);
+        if api_checker {
+            service = service.with_api_checker();
+        }
+        Ok(run(&mut service))
     }
 
     /// tsgo `handleGetCompletionsAtPosition`: the completions at a UTF-16

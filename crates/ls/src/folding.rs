@@ -36,11 +36,11 @@ impl LanguageService<'_> {
         let line_folding_only = capabilities.line_folding_only;
         let converters = self.converters;
         let mut ranges = self
-            .with_program_request(false, |request| {
+            .with_files(|files| {
                 // The file's and its content mapper's supplemental outputs'.
                 let mut ranges = Vec::new();
-                for projection in request.source_projections(file) {
-                    let source = request.state.binder.source(projection);
+                for projection in files.source_projections(file) {
+                    let source = files.binder.source(projection);
                     let outlining = Outlining::new(source, converters, collapsed_text);
                     let mut projection_ranges = outlining.node_outlining_spans();
                     projection_ranges.extend(outlining.region_outlining_spans());
@@ -49,8 +49,8 @@ impl LanguageService<'_> {
                     }
                     ranges.extend(projection_ranges);
                 }
-                Ok(ranges)
-            })?
+                ranges
+            })
             .unwrap_or_default();
         ranges.sort_by_key(|range| {
             (

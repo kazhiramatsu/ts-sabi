@@ -9,9 +9,11 @@
 //! the checker borrows the Program snapshot, the options and the module
 //! provider. [`LiveChecker`] owns those values and the checker that borrows
 //! them together, so a project system can keep a Program between requests.
-//! It uses no thread of its own.
+//! It uses no thread of its own: requests on several threads share it, and
+//! each waits only for the checker it takes (tsgo's pool hands a checker to
+//! one request at a time).
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use self_cell::self_cell;
 use tsc_diagnostics::{Diagnostic, DiagnosticCategory, DiagnosticList};
@@ -19,8 +21,8 @@ use tsc_types::{IdentityDomain, JsStr, JsString};
 
 use crate::emit::CheckerSession;
 use crate::program::{
-    BoundDocument, DocumentAddress, DocumentRegistry, EphemeralDocumentStore, ProgramFileFacts,
-    ProgramFileId, ProgramSnapshot,
+    BoundDocument, DocumentAddress, DocumentRegistry, EphemeralDocumentStore, ProgramBinder,
+    ProgramFileFacts, ProgramFileId, ProgramSnapshot,
 };
 use crate::state::CheckerState;
 use crate::{
@@ -82,22 +84,49 @@ impl LiveOwner {
     }
 }
 
-/// The checkers and the bookkeeping of the files the diagnostics checker
-/// has checked.
+/// The checkers, each with one user at a time.
 struct LiveState<'a> {
-    /// The diagnostics checker (tsgo's pool `CheckerLifetimeDiagnostics`), a
-    /// session so that it lends the declaration diagnostics its emit
-    /// resolver.
-    diagnostics: CheckerSession<'a>,
+    /// The diagnostics checker (tsgo's pool `CheckerLifetimeDiagnostics`).
+    diagnostics: Mutex<DiagnosticsChecker<'a>>,
     /// The API checker (tsgo `CheckerLifetimeAPI`, the pool's persistent
     /// checker): the queries' own checker, created by the first query, so a
     /// query never changes what the diagnostics checker reports.
-    api: Option<CheckerState<'a>>,
+    api: Mutex<Option<CheckerState<'a>>>,
     /// The query checker (tsgo `CheckerLifetimeTemporary`, which the emit
     /// takes): created by the first emit, so the emit's checks never change
     /// what the diagnostics checker reports.
-    query: Option<CheckerSession<'a>>,
+    query: Mutex<Option<CheckerSession<'a>>>,
+}
+
+/// The diagnostics checker and the files it has checked.
+struct DiagnosticsChecker<'a> {
+    /// A session so that it lends the declaration diagnostics its emit
+    /// resolver.
+    session: CheckerSession<'a>,
     checked: Vec<bool>,
+}
+
+impl DiagnosticsChecker<'_> {
+    fn check_file(&mut self, file: usize) -> Result<(), AuthoritativeModuleFailure> {
+        if self.checked.get(file).copied().unwrap_or(true) {
+            return Ok(());
+        }
+        self.checked[file] = true;
+        let mut state = self.session.state();
+        if !state.skip_type_checking_file(program_file_id(file)) {
+            state.check_source_file(file);
+        }
+        match state.take_authoritative_module_failure() {
+            Some(failure) => Err(failure),
+            None => Ok(()),
+        }
+    }
+}
+
+/// A checker, for one request. A request that panicked while holding it
+/// leaves it to the next one, as `CheckerSession::state` does.
+fn lock<T>(checker: &Mutex<T>) -> MutexGuard<'_, T> {
+    checker.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 self_cell!(
@@ -285,10 +314,12 @@ impl LiveChecker {
             let state = new_checker_state(owner);
             let file_count = state.binder.file_count();
             LiveState {
-                diagnostics: CheckerSession::from_checked_state(state),
-                api: None,
-                query: None,
-                checked: vec![false; file_count],
+                diagnostics: Mutex::new(DiagnosticsChecker {
+                    session: CheckerSession::from_checked_state(state),
+                    checked: vec![false; file_count],
+                }),
+                api: Mutex::new(None),
+                query: Mutex::new(None),
             }
         });
         Ok(Self {
@@ -387,24 +418,11 @@ impl LiveChecker {
     /// Check `file` on the diagnostics checker unless it has been checked
     /// (tsgo's `getSemanticDiagnosticsForFile`). An index past the Program's
     /// files checks nothing.
-    pub fn check_file(&mut self, file: usize) -> Result<(), AuthoritativeModuleFailure> {
-        let Live::Checked(cell) = &mut self.live else {
+    pub fn check_file(&self, file: usize) -> Result<(), AuthoritativeModuleFailure> {
+        let Live::Checked(cell) = &self.live else {
             return Ok(());
         };
-        cell.with_dependent_mut(|_, live| {
-            if live.checked.get(file).copied().unwrap_or(true) {
-                return Ok(());
-            }
-            live.checked[file] = true;
-            let mut state = live.diagnostics.state();
-            if !state.skip_type_checking_file(program_file_id(file)) {
-                state.check_source_file(file);
-            }
-            match state.take_authoritative_module_failure() {
-                Some(failure) => Err(failure),
-                None => Ok(()),
-            }
-        })
+        cell.with_dependent(|_, live| lock(&live.diagnostics).check_file(file))
     }
 
     /// The semantic rows of `file`, checking it first. A file the options
@@ -413,33 +431,36 @@ impl LiveChecker {
     /// `getBindAndCheckDiagnosticsWithChecker` without the deferred
     /// globals; [`Self::global_diagnostics`] has them).
     pub fn semantic_diagnostics(
-        &mut self,
+        &self,
         file: usize,
     ) -> Result<DiagnosticList, AuthoritativeModuleFailure> {
-        self.check_file(file)?;
         let Live::Checked(cell) = &self.live else {
             return Ok(Vec::new());
         };
-        Ok(cell.with_dependent(|owner, live| {
-            let state = live.diagnostics.state();
-            if file >= live.checked.len() || state.skip_type_checking_file(program_file_id(file)) {
-                return Vec::new();
+        cell.with_dependent(|owner, live| {
+            let mut checker = lock(&live.diagnostics);
+            checker.check_file(file)?;
+            let state = checker.session.state();
+            if file >= checker.checked.len()
+                || state.skip_type_checking_file(program_file_id(file))
+            {
+                return Ok(Vec::new());
             }
-            semantic_diagnostics_for_program_file(
+            Ok(semantic_diagnostics_for_program_file(
                 &state,
                 file,
                 &[],
                 owner.program_diagnostics(),
                 &owner.options,
-            )
-        }))
+            ))
+        })
     }
 
     /// tsgo `GetSemanticDiagnostics(nil)` on the checker of `lifetime`:
     /// each file checked and its rows taken in turn, sorted and
     /// deduplicated.
     pub fn program_semantic_diagnostics(
-        &mut self,
+        &self,
         lifetime: CheckerLifetime,
     ) -> Result<DiagnosticList, AuthoritativeModuleFailure> {
         let mut diagnostics = Vec::new();
@@ -447,26 +468,28 @@ impl LiveChecker {
             for file in 0..self.file_count() {
                 diagnostics.extend(self.semantic_diagnostics(file)?);
             }
-        } else if let Live::Checked(cell) = &mut self.live {
-            cell.with_dependent_mut(|owner, live| {
-                let mut state = live.session(owner, lifetime).state();
-                for file in 0..state.binder.file_count() {
-                    if state.skip_type_checking_file(program_file_id(file)) {
-                        continue;
+        } else if let Live::Checked(cell) = &self.live {
+            cell.with_dependent(|owner, live| {
+                live.with_session(owner, lifetime, |session| {
+                    let mut state = session.state();
+                    for file in 0..state.binder.file_count() {
+                        if state.skip_type_checking_file(program_file_id(file)) {
+                            continue;
+                        }
+                        state.check_source_file(file);
+                        if let Some(failure) = state.take_authoritative_module_failure() {
+                            return Err(failure);
+                        }
+                        diagnostics.extend(semantic_diagnostics_for_program_file(
+                            &state,
+                            file,
+                            &[],
+                            owner.program_diagnostics(),
+                            &owner.options,
+                        ));
                     }
-                    state.check_source_file(file);
-                    if let Some(failure) = state.take_authoritative_module_failure() {
-                        return Err(failure);
-                    }
-                    diagnostics.extend(semantic_diagnostics_for_program_file(
-                        &state,
-                        file,
-                        &[],
-                        owner.program_diagnostics(),
-                        &owner.options,
-                    ));
-                }
-                Ok(())
+                    Ok(())
+                })
             })?;
         }
         tsc_diagnostics::sort_and_dedupe_diagnostics(&mut diagnostics);
@@ -475,17 +498,20 @@ impl LiveChecker {
 
     /// The suggestion rows of `file`, checking it first.
     pub fn suggestion_diagnostics(
-        &mut self,
+        &self,
         file: usize,
     ) -> Result<DiagnosticList, AuthoritativeModuleFailure> {
-        self.check_file(file)?;
         let Live::Checked(cell) = &self.live else {
             return Ok(Vec::new());
         };
-        Ok(cell.with_dependent(|_, live| {
-            let state = live.diagnostics.state();
-            if file >= live.checked.len() || state.skip_type_checking_file(program_file_id(file)) {
-                return Vec::new();
+        cell.with_dependent(|_, live| {
+            let mut checker = lock(&live.diagnostics);
+            checker.check_file(file)?;
+            let state = checker.session.state();
+            if file >= checker.checked.len()
+                || state.skip_type_checking_file(program_file_id(file))
+            {
+                return Ok(Vec::new());
             }
             let source = state.binder.source(file);
             let mut suggestions = state
@@ -499,8 +525,8 @@ impl LiveChecker {
                 .collect();
             // tsgo `filterAndSortDiagnostics`.
             crate::drop_unnecessary_in_synthesized_code(source, &mut suggestions);
-            suggestions
-        }))
+            Ok(suggestions)
+        })
     }
 
     /// The global rows the checker has published so far, sorted and
@@ -509,9 +535,9 @@ impl LiveChecker {
     pub fn global_diagnostics(&self) -> DiagnosticList {
         match &self.live {
             Live::Empty { options, .. } => globals::missing_init_global_type_diagnostics(options),
-            Live::Checked(cell) => {
-                cell.with_dependent(|_, live| live.diagnostics.get_global_diagnostics())
-            }
+            Live::Checked(cell) => cell.with_dependent(|_, live| {
+                lock(&live.diagnostics).session.get_global_diagnostics()
+            }),
         }
     }
 
@@ -522,8 +548,9 @@ impl LiveChecker {
         match &self.live {
             Live::Empty { .. } => Vec::new(),
             Live::Checked(cell) => cell.with_dependent(|_, live| {
-                if live.checked.iter().any(|&checked| checked) {
-                    live.diagnostics.get_global_diagnostics()
+                let checker = lock(&live.diagnostics);
+                if checker.checked.iter().any(|&checked| checked) {
+                    checker.session.get_global_diagnostics()
                 } else {
                     Vec::new()
                 }
@@ -535,12 +562,23 @@ impl LiveChecker {
     /// API's types, symbols, signatures and node builder), created by the
     /// first query and kept apart from the diagnostics checker; none for a
     /// Program without files.
-    pub fn with_checker<T>(&mut self, query: impl FnOnce(&mut CheckerState<'_>) -> T) -> Option<T> {
-        match &mut self.live {
+    pub fn with_checker<T>(&self, query: impl FnOnce(&mut CheckerState<'_>) -> T) -> Option<T> {
+        match &self.live {
             Live::Empty { .. } => None,
-            Live::Checked(cell) => Some(cell.with_dependent_mut(|owner, live| {
-                query(live.api.get_or_insert_with(|| new_checker_state(owner)))
+            Live::Checked(cell) => Some(cell.with_dependent(|owner, live| {
+                query(lock(&live.api).get_or_insert_with(|| new_checker_state(owner)))
             })),
+        }
+    }
+
+    /// Run `query` over the Program's parsed and bound files, which no
+    /// checker is needed (or waited) for; none for a Program without files.
+    pub fn with_files<T>(&self, query: impl FnOnce(&ProgramBinder<'_>) -> T) -> Option<T> {
+        match &self.live {
+            Live::Empty { .. } => None,
+            Live::Checked(cell) => Some(query(&ProgramBinder::from_snapshot(
+                &cell.borrow_owner().snapshot,
+            ))),
         }
     }
 
@@ -549,47 +587,40 @@ impl LiveChecker {
     /// over the auto-import registry's alias resolver); none for a Program
     /// without files.
     pub fn with_diagnostics_checker<T>(
-        &mut self,
+        &self,
         query: impl FnOnce(&mut CheckerState<'_>) -> T,
     ) -> Option<T> {
-        match &mut self.live {
-            Live::Empty { .. } => None,
-            Live::Checked(cell) => Some(cell.with_dependent_mut(|_, live| {
-                let mut state = live.diagnostics.state();
-                query(&mut state)
-            })),
-        }
+        self.with_session(CheckerLifetime::Diagnostics, |_, session| {
+            query(&mut session.state())
+        })
     }
 
     /// Run `query` over the query checker (tsgo's pool
     /// `CheckerLifetimeTemporary`, the language service's requests), created
     /// by its first use; none for a Program without files.
     pub fn with_query_checker<T>(
-        &mut self,
+        &self,
         query: impl FnOnce(&mut CheckerState<'_>) -> T,
     ) -> Option<T> {
-        match &mut self.live {
-            Live::Empty { .. } => None,
-            Live::Checked(cell) => Some(cell.with_dependent_mut(|owner, live| {
-                let session = live.session(owner, CheckerLifetime::Temporary);
-                let mut state = session.state();
-                query(&mut state)
-            })),
-        }
+        self.with_session(CheckerLifetime::Temporary, |_, session| {
+            query(&mut session.state())
+        })
     }
 
     /// Run `operation` over the Program's snapshot and its checker of
     /// `lifetime` as an emit session (the query checker is created by its
     /// first use); none for a Program without files, which has no checker.
     pub fn with_session<T>(
-        &mut self,
+        &self,
         lifetime: CheckerLifetime,
         operation: impl FnOnce(&ProgramSnapshot, &CheckerSession<'_>) -> T,
     ) -> Option<T> {
-        match &mut self.live {
+        match &self.live {
             Live::Empty { .. } => None,
-            Live::Checked(cell) => Some(cell.with_dependent_mut(|owner, live| {
-                operation(&owner.snapshot, live.session(owner, lifetime))
+            Live::Checked(cell) => Some(cell.with_dependent(|owner, live| {
+                live.with_session(owner, lifetime, |session| {
+                    operation(&owner.snapshot, session)
+                })
             })),
         }
     }
@@ -611,14 +642,21 @@ pub enum CheckerLifetime {
 }
 
 impl<'a> LiveState<'a> {
-    /// The Program's checker of `lifetime` as an emit session, the query
-    /// checker created by its first use.
-    fn session(&mut self, owner: &'a LiveOwner, lifetime: CheckerLifetime) -> &CheckerSession<'a> {
+    /// Run `operation` over the Program's checker of `lifetime` as an emit
+    /// session, the query checker created by its first use.
+    fn with_session<T>(
+        &self,
+        owner: &'a LiveOwner,
+        lifetime: CheckerLifetime,
+        operation: impl FnOnce(&CheckerSession<'a>) -> T,
+    ) -> T {
         match lifetime {
-            CheckerLifetime::Diagnostics => &self.diagnostics,
-            CheckerLifetime::Temporary => self.query.get_or_insert_with(|| {
-                CheckerSession::from_checked_state(new_checker_state(owner))
-            }),
+            CheckerLifetime::Diagnostics => operation(&lock(&self.diagnostics).session),
+            CheckerLifetime::Temporary => {
+                operation(lock(&self.query).get_or_insert_with(|| {
+                    CheckerSession::from_checked_state(new_checker_state(owner))
+                }))
+            }
         }
     }
 }

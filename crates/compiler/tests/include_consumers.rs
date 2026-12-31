@@ -60,7 +60,7 @@ fn processing_details_follow_the_first_api_or_lsp_consumer() {
                     .push_str("\nconst broken = ;\n");
             }
             let program = corpus::load(&fixture, workers, false);
-            let mut live = LiveProgram::new(program).unwrap();
+            let live = LiveProgram::new(program).unwrap();
             let main = (0..live.file_count())
                 .find(|&file| {
                     live.file_name(file)

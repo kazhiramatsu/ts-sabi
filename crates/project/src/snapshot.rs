@@ -457,25 +457,22 @@ impl RegistryCloneHost for AutoImportHost<'_> {
     ) -> Option<(BTreeSet<String>, tsc_ls::autoimport::Index)> {
         let program = self.project(project)?.program.as_ref()?;
         program
-            .with_live(|live| {
-                live.with_query_checker(|state| {
-                    tsc_ls::autoimport::build_project_bucket(
-                        state,
-                        program.prepared(),
-                        preferences,
-                        &self.fs,
-                    )
-                })
+            .live()
+            .with_query_checker(|state| {
+                tsc_ls::autoimport::build_project_bucket(
+                    state,
+                    program.prepared(),
+                    preferences,
+                    &self.fs,
+                )
             })?
             .ok()
     }
 
     fn program_package_facts(&self, project: &str) -> Option<ProgramPackageFacts> {
         let program = self.project(project)?.program.as_ref()?;
-        program.with_live(|live| {
-            live.with_query_checker(|state| {
-                tsc_ls::autoimport::program_package_facts(state, program.prepared())
-            })
+        program.live().with_query_checker(|state| {
+            tsc_ls::autoimport::program_package_facts(state, program.prepared())
         })
     }
 
@@ -499,10 +496,9 @@ impl RegistryCloneHost for AutoImportHost<'_> {
             return Vec::new();
         };
         program
-            .with_live(|live| {
-                live.with_query_checker(|state| {
-                    tsc_ls::autoimport::indexed_file_paths(state, program.prepared())
-                })
+            .live()
+            .with_query_checker(|state| {
+                tsc_ls::autoimport::indexed_file_paths(state, program.prepared())
             })
             .unwrap_or_default()
     }
