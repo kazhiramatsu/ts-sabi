@@ -2572,8 +2572,32 @@ PR [#1058](https://github.com/kazhiramatsu/tsc-rs/pull/1058)、head `5e64fb312`�
 - `compare`（run 52758292801、main `7061e9636` 対 この変更）：8 案件の診断・終了コード・全出力 file が 1/1・4/4・既定で一致。
   preset は 5 回ずつ実行し、出力 file は全回で同一、診断は zod だけが両側とも 1〜2 通りで共通の答えを持つ。
   counter と fingerprint（案件と vendored case の 25,902 行）も一致。4 checker は 15,335 構成が一致し、差は既知の 4 構成。
-- **時間と peak は未計測。** `emit-2026-12-13.md` の数値は結果 82 より前の base（`23c2310e1`）に対するもので、
-  結果 82 と組み合わせた main の値ではない。共有 runner では判定できないので、測るには owner の計測の枠が要る。
+- 着地の時点では時間と peak を測っていなかった。`emit-2026-12-13.md` の数値は結果 82 より前の base（`23c2310e1`）に対するもので、
+  結果 82 と組み合わせた main の値ではない。
+
+**着地後の計測（2026-12-31、hosted run [52943614247](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52943614247)、base `4ad02371e` 対 `97672d6b4`）。**
+workflow `measure`（PR [#1060](https://github.com/kazhiramatsu/tsc-rs/pull/1060)・[#1061](https://github.com/kazhiramatsu/tsc-rs/pull/1061)、
+tsrs と tsgo との比較は PR [#1062](https://github.com/kazhiramatsu/tsc-rs/pull/1062)）の最初の結果。Linux x86-64 の共有 runner、4 threads、
+各版 15 回を交互に実行し、base を 2 回測って揺れを見る。emit の wall（括弧内は base 同士の差）：
+
+| project | 通常設定 | preset | 1 thread |
+| --- | ---: | ---: | ---: |
+| hono | −2.00 %（−1.46） | −2.32 %（+0.83） | −1.68 %（−1.43） |
+| Zod | −0.72 %（−0.40） | −0.73 %（−0.25） | −0.95 %（−0.12） |
+| Effect | −1.38 %（+0.30） | −2.02 %（+0.36） | −2.41 %（+0.59） |
+| TypeScript | −3.95 %（−0.08） | −4.17 %（−1.06） | −4.28 %（+0.03） |
+| Next.js | −1.04 %（+0.27） | −1.51 %（−0.03） | −2.22 %（−0.44） |
+| VS Code | −1.85 %（+0.48） | −1.06 %（+0.47） | −3.47 %（+1.20） |
+| Playwright | −1.87 %（−0.40） | −1.50 %（+0.22） | −2.26 %（−0.02） |
+| Vue | −1.51 %（−1.86） | −2.62 %（+1.26） | −1.67 %（−2.06） |
+| 平均 | **−1.80 %**（−0.40） | **−2.00 %**（+0.22） | **−2.37 %**（−0.29） |
+
+- `--noEmit` は平均 −0.31 / +0.03 / −0.57 %（通常・preset・1 thread）で、案件ごとの差は揺れの範囲。peak は全設定で変わらない。
+- 1 thread の emit の命令数は VS Code を除く 7 案件で −1.95〜−5.53 %、`--noEmit` は ±0.02 % 以内。
+- **同じ runner での tsrs（7.1.0-beta.tsrs3、PGO なし）との差**（8 案件の平均、負が tsc-rs の勝ち）：`--noEmit` は −7.98 / −1.15 / −5.15 %、
+  emit は −2.82 / **+4.55** / **+0.98** %。emit で負けるのは preset の hono・Zod・Effect・Next.js（+16.4 %）・VS Code（+9.1 %）・Playwright、
+  1 thread の Next.js・VS Code（+7.9 %）・Playwright・TypeScript、通常設定の Next.js（+3.9 %）と TypeScript。peak は平均 +20〜+65 % 高い。
+  macOS での勝ち負けは Linux に当てはまらない。原因と対応は PR [#1063](https://github.com/kazhiramatsu/tsc-rs/pull/1063) 以降で扱う。
 
 main の code は結果 83 を含む（`crates/` の tree `46d367417`）。
 
