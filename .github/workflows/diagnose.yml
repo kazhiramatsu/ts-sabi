@@ -19,11 +19,11 @@ jobs:
         include:
           - {part: fmt, run: "cargo fmt --all --check"}
           - {part: clippy, run: "cargo clippy --locked -p tsc-rs-store -p tsc-rs-arena -p tsc-rs-binder -p tsc-rs-types -p tsc-rs-syntax -p tsc-rs-program -p tsc-rs-compiler --all-targets -- -D warnings"}
-          - {part: test, run: "cargo test --locked -p tsc-rs-store -p tsc-rs-arena -p tsc-rs-binder -p tsc-rs-types -p tsc-rs-syntax -p tsc-rs-program --no-fail-fast"}
+          - {part: test, run: "cargo test --locked -p tsc-rs-store -p tsc-rs-arena -p tsc-rs-binder -p tsc-rs-types -p tsc-rs-syntax -p tsc-rs-program -p tsc-rs-compiler --no-fail-fast"}
           - {part: shuffle, run: "cargo test --locked -p tsc-rs-arena --features arena-shuffle --no-fail-fast"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: "ba35bf62c23e80ed92d8c79692cc9eebfe36226a"
+          ref: "4c13eca71e4bcad27aceb45b16c5bafdffb4f052"
       - run: ${{ matrix.run }}
