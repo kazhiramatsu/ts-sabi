@@ -1170,6 +1170,16 @@ impl SnapshotHost {
                 changed: file_changes.changed.iter().map(to_path).collect(),
                 created: file_changes.created.iter().map(to_path).collect(),
                 deleted: file_changes.deleted.iter().map(to_path).collect(),
+                same_files: self.options.watch_enabled
+                    && !file_changes.invalidate_all
+                    && file_changes.opened.is_none()
+                    && file_changes.closed.is_empty()
+                    && file_changes.created.is_empty()
+                    && file_changes.deleted.is_empty()
+                    && !file_changes
+                        .changed
+                        .iter()
+                        .any(|file_name| file_name.ends_with("/package.json")),
                 rebuilt_programs: all_projects()
                     .filter(|project| built(project))
                     .map(|project| {

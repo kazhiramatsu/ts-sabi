@@ -48,6 +48,7 @@ pub(super) struct AliasResolver {
     pub(super) checker: LiveChecker,
     /// The checker's files, the program's files first: name and path.
     pub(super) files: Vec<(String, String)>,
+    sources: Vec<Arc<AliasFile>>,
     /// How many of `files` are the program's.
     pub(super) program_file_count: usize,
     pub(super) failed: Arc<Mutex<FailedLookups>>,
@@ -100,14 +101,21 @@ pub(super) struct AliasFiles<'a> {
     documents: Option<&'a DocumentRegistry>,
     workers: WorkerBudget,
     path_of: &'a (dyn Fn(&str) -> String + Sync),
+    /// The files of the package's last extraction, if their module requests'
+    /// answers stand.
+    kept: Option<&'a KeptFiles>,
     files: Vec<Arc<AliasFile>>,
     /// Where `files` has each file asked for so far, by path: nowhere when
     /// it cannot be read.
     indices: Arc<HashMap<String, Option<usize>>>,
 }
 
+/// The files an extraction read, by path.
+pub(super) type KeptFiles = HashMap<String, Arc<AliasFile>>;
+
 /// One file the checker reads.
-struct AliasFile {
+#[derive(Debug)]
+pub(super) struct AliasFile {
     file_name: String,
     path: String,
     snapshot: Arc<TextSnapshot>,
@@ -119,6 +127,7 @@ struct AliasFile {
 }
 
 /// What a module request resolves to.
+#[derive(Debug)]
 enum ModuleAnswer {
     /// A file the checker reads when it asks for the module.
     Source {
@@ -135,12 +144,14 @@ impl<'a> AliasFiles<'a> {
         documents: Option<&'a DocumentRegistry>,
         workers: WorkerBudget,
         path_of: &'a (dyn Fn(&str) -> String + Sync),
+        kept: Option<&'a KeptFiles>,
     ) -> Self {
         Self {
             host,
             documents,
             workers,
             path_of,
+            kept,
             files: Vec::new(),
             indices: Arc::default(),
         }
@@ -160,14 +171,14 @@ impl<'a> AliasFiles<'a> {
             }
         }
         let options = alias_options();
-        let read: Vec<AliasFile> = if self.workers.max_workers() < 2 || wanted.len() < 2 {
+        let read: Vec<Arc<AliasFile>> = if self.workers.max_workers() < 2 || wanted.len() < 2 {
             wanted
                 .into_iter()
                 .filter_map(|(file_name, path)| self.read_file(resolver, &options, file_name, path))
                 .collect()
         } else {
             let resolver_options = CompilerOptions::default();
-            let mut read: Vec<(usize, AliasFile)> = self
+            let mut read: Vec<(usize, Arc<AliasFile>)> = self
                 .workers
                 .map_spawning(
                     wanted.into_iter().enumerate().collect(),
@@ -190,19 +201,20 @@ impl<'a> AliasFiles<'a> {
         let indices = Arc::make_mut(&mut self.indices);
         for file in read {
             indices.insert(file.path.clone(), Some(self.files.len()));
-            self.files.push(Arc::new(file));
+            self.files.push(file);
         }
     }
 
-    /// One file with its parse and its module requests' answers; none when
-    /// it cannot be read.
+    /// One file with its parse and its module requests' answers, those of the
+    /// last extraction when its text did not change; none when it cannot be
+    /// read.
     fn read_file(
         &self,
         resolver: &mut ModuleResolver<'_>,
         options: &CompilerOptions,
         file_name: String,
         path: String,
-    ) -> Option<AliasFile> {
+    ) -> Option<Arc<AliasFile>> {
         let bytes = self
             .host
             .read_file_js(JsStr::from_str(&file_name))
@@ -210,6 +222,11 @@ impl<'a> AliasFiles<'a> {
             .flatten()?;
         let text = tsc_program::decode_host_text(bytes).ok()?;
         let snapshot = TextSnapshot::new(text, DocumentVersion::default());
+        if let Some(kept) = self.kept.and_then(|kept| kept.get(&path)) {
+            if kept.file_name == file_name && kept.snapshot.has_text_of(&snapshot) {
+                return Some(Arc::clone(kept));
+            }
+        }
         let cache = self.documents.map(|documents| documents as &dyn ParseCache);
         let (specifiers, syntax) = module_requests(&file_name, &path, &snapshot, options, cache);
         let requests = specifiers
@@ -219,13 +236,13 @@ impl<'a> AliasFiles<'a> {
                 (specifier, answer)
             })
             .collect();
-        Some(AliasFile {
+        Some(Arc::new(AliasFile {
             file_name,
             path,
             snapshot,
             syntax,
             requests,
-        })
+        }))
     }
 
     /// tsgo `aliasResolver.GetResolvedModule`'s resolution.
@@ -366,10 +383,19 @@ impl AliasResolver {
                 .iter()
                 .map(|file| (file.file_name.clone(), file.path.clone()))
                 .collect(),
+            sources: files.files.clone(),
             program_file_count,
             failed,
             wanted,
         })
+    }
+
+    /// The checker's files, for the package's next extraction.
+    pub(super) fn kept_files(&self) -> KeptFiles {
+        self.sources
+            .iter()
+            .map(|file| (file.path.clone(), Arc::clone(file)))
+            .collect()
     }
 
     /// The files the checker resolved a module to but has not read.

@@ -1664,6 +1664,118 @@ fn auto_imports_resolve_a_package_s_aliases_as_esm() {
     session.close();
 }
 
+/// A linked workspace package is extracted again when a file of it changes.
+/// What the last extraction read of it stands while the edits change nothing
+/// but texts; a file created since is found.
+#[test]
+fn auto_imports_follow_the_edits_of_a_linked_package() {
+    const A: &str = "late\n";
+    let index = |names: &[&str]| {
+        let exports = names
+            .iter()
+            .map(|name| format!("export declare const {name}: 1;\n"));
+        std::iter::once("export * from \"./later\";\n".to_owned())
+            .chain(exports)
+            .collect::<String>()
+    };
+    let first = index(&["lateFirst"]);
+    let fs = Arc::new(
+        MemFs::from_entries(
+            [
+                (
+                    "/ws/package.json",
+                    Seed::file(r#"{"dependencies": {"@scope/b": "*"}}"#),
+                ),
+                (
+                    "/ws/tsconfig.json",
+                    Seed::file(r#"{"compilerOptions": {"noLib": true}, "include": ["app"]}"#),
+                ),
+                ("/ws/app/index.ts", Seed::file(A)),
+                ("/ws/node_modules/@scope/b", Seed::symlink("/ws/packages/b")),
+                (
+                    "/ws/packages/b/package.json",
+                    Seed::file(
+                        r#"{"name": "@scope/b", "version": "1.0.0", "types": "index.d.ts"}"#,
+                    ),
+                ),
+                ("/ws/packages/b/index.d.ts", Seed::file(&first)),
+            ],
+            false,
+            Arc::new(SystemClock),
+        )
+        .unwrap(),
+    );
+    let mut session = Session::start_with(Arc::clone(&fs));
+    let mut client = RegistrationClient::default();
+    client.initialize(
+        &mut session,
+        serde_json::json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}),
+    );
+    let (a, b) = (
+        "file:///ws/app/index.ts",
+        "file:///ws/packages/b/index.d.ts",
+    );
+    for (uri, text) in [(a, A), (b, first.as_str())] {
+        client.notify(
+            &mut session,
+            "textDocument/didOpen",
+            serde_json::json!({"textDocument": {"uri": uri, "languageId": "typescript", "version": 1, "text": text}}),
+        );
+    }
+    let mut version = 1;
+    let mut names_after = |client: &mut RegistrationClient, session: &mut Session, text: &str| {
+        version += 1;
+        client.notify(
+            session,
+            "textDocument/didChange",
+            serde_json::json!({"textDocument": {"uri": b, "version": version}, "contentChanges": [{"text": text}]}),
+        );
+        let response = client.request(
+            session,
+            version,
+            "textDocument/completion",
+            serde_json::json!({"textDocument": {"uri": a}, "position": {"line": 0, "character": 4}}),
+        );
+        let mut names = response["result"]["items"]
+            .as_array()
+            .expect("the items")
+            .iter()
+            .filter(|item| item["data"].get("autoImport").is_some())
+            .map(|item| item["label"].as_str().expect("a label").to_owned())
+            .collect::<Vec<_>>();
+        names.sort();
+        names
+    };
+    let second = index(&["lateFirst", "lateSecond"]);
+    assert_eq!(
+        names_after(&mut client, &mut session, &first),
+        ["lateFirst"]
+    );
+    assert_eq!(
+        names_after(&mut client, &mut session, &second),
+        ["lateFirst", "lateSecond"]
+    );
+    assert_eq!(
+        names_after(&mut client, &mut session, &first),
+        ["lateFirst"]
+    );
+    fs.write(
+        "/ws/packages/b/later.d.ts",
+        b"export declare const lateFile: 1;\n",
+    )
+    .unwrap();
+    client.notify(
+        &mut session,
+        "workspace/didChangeWatchedFiles",
+        serde_json::json!({"changes": [{"uri": "file:///ws/packages/b/later.d.ts", "type": 1}]}),
+    );
+    assert_eq!(
+        names_after(&mut client, &mut session, &second),
+        ["lateFile", "lateFirst", "lateSecond"]
+    );
+    session.close();
+}
+
 /// tsgo's program symlink cache also looks up the runtime dependencies of
 /// each emitted file's package scope as package directories
 /// (`GetSymlinkCache` → `ResolvePackageDirectory`: the nearest

@@ -19,7 +19,11 @@ const PACKAGE: [(&str, &str); 5] = [
 ];
 
 fn host() -> MemoryCompilerHost {
-    PACKAGE
+    host_of(&PACKAGE)
+}
+
+fn host_of(files: &[(&str, &str)]) -> MemoryCompilerHost {
+    files
         .iter()
         .fold(
             MemoryCompilerHost::builder("/repo"),
@@ -46,7 +50,7 @@ fn a_file_is_read_and_resolved_once_for_all_the_checkers() {
     let host = host();
     let options = alias_options();
     let mut resolver = ModuleResolver::new(&host, &options).expect("a resolver");
-    let mut files = AliasFiles::new(&host, None, WorkerBudget::serial(), &path_of);
+    let mut files = AliasFiles::new(&host, None, WorkerBudget::serial(), &path_of, None);
     let index = "/repo/lib/index.ts".to_owned();
     files.read(&mut resolver, std::slice::from_ref(&index));
     let first = Arc::clone(&files.files[0]);
@@ -71,7 +75,7 @@ fn the_workers_read_a_package_as_one_thread_does() {
     wanted.insert(2, "/repo/lib/gone.ts".to_owned());
     let read = |workers: WorkerBudget| {
         let mut resolver = ModuleResolver::new(&host, &options).expect("a resolver");
-        let mut files = AliasFiles::new(&host, None, workers, &path_of);
+        let mut files = AliasFiles::new(&host, None, workers, &path_of, None);
         files.read(&mut resolver, &wanted);
         let requests: Vec<_> = files
             .files
@@ -107,17 +111,55 @@ fn the_checkers_take_the_parse_the_requests_were_found_in() {
     let documents = DocumentRegistry::new();
     let options = alias_options();
     let mut resolver = ModuleResolver::new(&host, &options).expect("a resolver");
-    let mut files = AliasFiles::new(&host, Some(&documents), WorkerBudget::serial(), &path_of);
+    let mut files = AliasFiles::new(
+        &host,
+        Some(&documents),
+        WorkerBudget::serial(),
+        &path_of,
+        None,
+    );
     files.read(&mut resolver, &PACKAGE.map(|(name, _)| name.to_owned()));
     assert!(files.files.iter().all(|file| file.syntax.is_available()));
     let alias = AliasResolver::new(&files, files.files.len() - 1, true).expect("a checker");
     assert!(files.files.iter().all(|file| !file.syntax.is_available()));
     // Its documents are found under the options the requests are planned with,
     // whatever the file's extension.
-    let mut again = AliasFiles::new(&host, Some(&documents), WorkerBudget::serial(), &path_of);
+    let mut again = AliasFiles::new(
+        &host,
+        Some(&documents),
+        WorkerBudget::serial(),
+        &path_of,
+        None,
+    );
     again.read(&mut resolver, &PACKAGE.map(|(name, _)| name.to_owned()));
     assert!(again.files.iter().all(|file| !file.syntax.is_available()));
     drop(alias);
+}
+
+#[test]
+fn a_kept_file_is_taken_while_its_text_stands() {
+    let wanted = PACKAGE.map(|(name, _)| name.to_owned());
+    let options = alias_options();
+    let read = |host: &MemoryCompilerHost, kept: Option<&KeptFiles>| {
+        let mut resolver = ModuleResolver::new(host, &options).expect("a resolver");
+        let mut files = AliasFiles::new(host, None, WorkerBudget::serial(), &path_of, kept);
+        files.read(&mut resolver, &wanted);
+        files.files
+    };
+    let kept: KeptFiles = read(&host(), None)
+        .into_iter()
+        .map(|file| (file.path.clone(), file))
+        .collect();
+    let mut edited = PACKAGE;
+    edited[0].1 = "export * from \"./b\";\n";
+    for file in read(&host_of(&edited), Some(&kept)) {
+        let same = Arc::ptr_eq(&file, &kept[&file.path]);
+        assert_eq!(same, file.path != "/repo/lib/index.ts", "{}", file.path);
+        assert_eq!(
+            file.requests.contains_key("./b"),
+            !same || file.path == "/repo/lib/a.js"
+        );
+    }
 }
 
 #[test]
@@ -126,7 +168,7 @@ fn only_syntax_makes_a_file_a_module() {
     let options = alias_options();
     let mut resolver = ModuleResolver::new(&host, &options).expect("a resolver");
     let (mut alias, modules) = extract_from_resolved_files(
-        AliasFiles::new(&host, None, WorkerBudget::serial(), &path_of),
+        AliasFiles::new(&host, None, WorkerBudget::serial(), &path_of, None),
         &mut resolver,
         &[
             "/repo/lib/index.ts".to_owned(),
