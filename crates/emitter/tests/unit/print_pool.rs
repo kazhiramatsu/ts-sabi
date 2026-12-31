@@ -17,9 +17,9 @@ fn an_unused_pool_starts_no_workers_and_serial_work_has_no_pool() {
 fn input_bytes_retire_before_the_unit_result_is_delivered() {
     with_print_pool(4, 1, 64, |pool| {
         let pool = pool.unwrap();
-        let first = pool.acquire();
+        let first = pool.acquire().unwrap();
         let first_charge = first.try_charge(40).unwrap();
-        let second = pool.acquire();
+        let second = pool.acquire().unwrap();
         assert!(second.try_charge(25).is_none());
         let second_charge = second.try_charge(24).unwrap();
         assert_eq!(pool.credits.usage.lock().unwrap().charged_bytes, 64);
@@ -48,7 +48,7 @@ fn owned_jobs_execute_on_spare_workers_and_deliver_in_owner_order() {
         let mut pending = Vec::new();
         for index in 0..3 {
             let barrier = Arc::clone(&barrier);
-            let credit = pool.acquire();
+            let credit = pool.acquire().unwrap();
             let charge = credit.try_charge(16).unwrap();
             pending.push(pool.submit(credit, move |_| {
                 let _charge = charge;
@@ -78,17 +78,20 @@ fn owned_jobs_execute_on_spare_workers_and_deliver_in_owner_order() {
 }
 
 #[test]
-fn a_pool_without_a_spare_worker_prints_on_the_owner_until_an_owner_releases_one() {
+fn without_a_spare_worker_prints_wait_for_an_owner_to_run_them_or_to_release_its_worker() {
     let owner = std::thread::current().id();
     with_print_pool(2, 2, 64, |pool| {
         let pool = pool.unwrap();
-        let first = pool.submit(pool.acquire(), |_| std::thread::current().id());
+        let mut first = pool.submit(pool.acquire().unwrap(), |_| std::thread::current().id());
+        assert!(!first.is_ready(), "no spare worker: the print waits");
+        assert!(pool.run_waiting(&mut None));
         let (ran_on, credit) = first.finish();
         drop(credit);
-        assert_eq!(ran_on, owner, "no spare worker: the owner prints");
+        assert_eq!(ran_on, owner, "the owner prints");
+        assert_eq!(pool.peak().workers, 0);
+        let second = pool.submit(pool.acquire().unwrap(), |_| std::thread::current().id());
         assert_eq!(pool.peak().workers, 0);
         pool.release_owner();
-        let second = pool.submit(pool.acquire(), |_| std::thread::current().id());
         let (ran_on, credit) = second.finish();
         drop(credit);
         assert_ne!(ran_on, owner, "a released worker prints");
@@ -97,27 +100,69 @@ fn a_pool_without_a_spare_worker_prints_on_the_owner_until_an_owner_releases_one
 }
 
 #[test]
-fn a_pool_has_room_only_while_fewer_jobs_are_in_flight_than_it_may_run_workers() {
+fn half_of_the_byte_limit_is_for_the_owner_with_the_most_left_to_transform() {
     with_print_pool(2, 2, 64, |pool| {
         let pool = pool.unwrap();
-        assert!(!pool.has_room(), "no spare worker yet");
-        pool.release_owner();
-        assert!(pool.has_room());
+        let long = pool.enter(100);
+        let short = pool.enter(40);
+        let first = pool.acquire().unwrap().try_charge(31).unwrap();
+        assert!(pool.has_room(&long) && pool.has_room(&short));
+        let second = pool.acquire().unwrap().try_charge(1).unwrap();
+        assert!(pool.has_room(&long) && !pool.has_room(&short));
+        long.transformed(70);
+        assert!(
+            !pool.has_room(&long) && pool.has_room(&short),
+            "the other owner has more left now"
+        );
+        drop(short);
+        assert!(
+            pool.has_room(&long),
+            "an owner that is done has nothing left"
+        );
+        let third = pool.acquire().unwrap().try_charge(32).unwrap();
+        assert!(!pool.has_room(&long), "the byte limit is for every owner");
+        drop((first, second, third));
+        assert!(pool.has_room(&long));
+    });
+}
+
+#[test]
+fn an_owner_runs_the_jobs_that_wait_while_the_worker_is_busy() {
+    let owner = std::thread::current().id();
+    with_print_pool(2, 1, 64, |pool| {
+        let pool = pool.unwrap();
         let started = Arc::new(Barrier::new(2));
         let release = Arc::new(Barrier::new(2));
         let busy = {
             let (started, release) = (Arc::clone(&started), Arc::clone(&release));
-            pool.submit(pool.acquire(), move |_| {
+            pool.submit(pool.acquire().unwrap(), move |_| {
                 started.wait();
                 release.wait();
             })
         };
         started.wait();
-        assert!(!pool.has_room(), "the one worker is busy");
+        let mut waiting = pool.submit(pool.acquire().unwrap(), |_| std::thread::current().id());
+        assert!(!waiting.is_ready());
+        let mut printer = None;
+        assert!(pool.run_waiting(&mut printer), "one job waits");
+        assert!(waiting.is_ready());
+        assert_eq!(waiting.finish().0, owner);
+        assert!(!pool.run_waiting(&mut printer), "no job waits");
         release.wait();
-        let ((), credit) = busy.finish();
-        drop(credit);
-        assert!(pool.has_room(), "the worker is free again");
+        drop(busy.finish());
+    });
+}
+
+#[test]
+fn a_unit_without_a_credit_does_not_wait_for_one() {
+    with_print_pool(2, 1, 64, |pool| {
+        let pool = pool.unwrap();
+        let credits = (0..PENDING_UNITS_PER_OWNER)
+            .map(|_| pool.acquire().unwrap())
+            .collect::<Vec<_>>();
+        assert!(pool.acquire().is_none());
+        drop(credits);
+        assert!(pool.acquire().is_some());
     });
 }
 
@@ -125,13 +170,13 @@ fn a_pool_has_room_only_while_fewer_jobs_are_in_flight_than_it_may_run_workers()
 fn a_worker_panic_reaches_its_owner_without_stranding_later_jobs() {
     with_print_pool(2, 1, 64, |pool| {
         let pool = pool.unwrap();
-        let failure: PendingPrint<()> = pool.submit(pool.acquire(), |cached| {
+        let failure: PendingPrint<()> = pool.submit(pool.acquire().unwrap(), |cached| {
             *cached = Some(crate::create_printer(crate::PrinterOptions::new(
                 crate::NewLineKind::LineFeed,
             )));
             panic!("print fixture panic")
         });
-        let success = pool.submit(pool.acquire(), |cached| {
+        let success = pool.submit(pool.acquire().unwrap(), |cached| {
             assert!(cached.is_none(), "a failed worker printer is discarded");
             7
         });
@@ -146,7 +191,7 @@ fn a_worker_panic_reaches_its_owner_without_stranding_later_jobs() {
 fn canceled_results_release_their_owned_work_before_shutdown_returns() {
     let credits = with_print_pool(4, 1, 64, |pool| {
         let pool = pool.unwrap();
-        let pending = pool.submit(pool.acquire(), |_| 7);
+        let pending = pool.submit(pool.acquire().unwrap(), |_| 7);
         drop(pending);
         Arc::clone(&pool.credits)
     });
@@ -160,15 +205,17 @@ fn source_preparers_reserve_workers_until_their_work_is_finished() {
         let pool = pool.unwrap();
         pool.set_reserved_workers(2);
         let owner = std::thread::current().id();
-        let inline = pool.submit(pool.acquire(), move |_| {
+        let mut waiting = pool.submit(pool.acquire().unwrap(), move |_| {
             std::thread::current().id() == owner
         });
-        let (inline, credit) = inline.finish();
+        assert!(!waiting.is_ready());
+        assert!(pool.run_waiting(&mut None));
+        let (on_the_owner, credit) = waiting.finish();
         drop(credit);
-        assert!(inline);
+        assert!(on_the_owner);
         assert_eq!(pool.peak().workers, 0);
         pool.set_reserved_workers(0);
-        let worker = pool.submit(pool.acquire(), move |_| {
+        let worker = pool.submit(pool.acquire().unwrap(), move |_| {
             std::thread::current().id() != owner
         });
         let (worker, credit) = worker.finish();
@@ -198,7 +245,7 @@ fn retiring_a_result_wakes_its_idle_worker_without_another_job() {
     with_print_pool(2, 1, 64, |pool| {
         let pool = pool.unwrap();
         let signal = Arc::clone(&retired);
-        let pending = pool.submit(pool.acquire(), move |_| {
+        let pending = pool.submit(pool.acquire().unwrap(), move |_| {
             IDLE_OBSERVER.with(|observer| *observer.borrow_mut() = Some((signal, sender)));
             7
         });
@@ -221,7 +268,7 @@ fn readiness_keeps_the_owned_result_and_credit_until_consumption() {
     with_print_pool(2, 1, 64, |pool| {
         let pool = pool.unwrap();
         let (release, wait) = mpsc::channel();
-        let mut pending = pool.submit(pool.acquire(), move |_| {
+        let mut pending = pool.submit(pool.acquire().unwrap(), move |_| {
             wait.recv().unwrap();
             Box::new(37)
         });
@@ -249,7 +296,7 @@ fn three_print_workers_cover_a_larger_spare_budget() {
         let jobs = (0..6)
             .map(|index| {
                 let barrier = Arc::clone(&barrier);
-                pool.submit(pool.acquire(), move |_| {
+                pool.submit(pool.acquire().unwrap(), move |_| {
                     if index < 3 {
                         barrier.wait();
                     }
@@ -269,26 +316,28 @@ fn three_print_workers_cover_a_larger_spare_budget() {
 
 #[test]
 fn a_small_plan_limits_printer_heaps_before_jobs_start() {
-    let mut pool = EmitPrintPool::for_budget(10, 4, 64).unwrap();
-    pool.set_planned_units(187);
-    let barrier = Arc::new(Barrier::new(3));
-    let jobs = (0..5)
-        .map(|index| {
-            let barrier = Arc::clone(&barrier);
-            pool.submit(pool.acquire(), move |_| {
-                if index < 2 {
-                    barrier.wait();
-                }
-                index
+    std::thread::scope(|scope| {
+        let mut pool = EmitPrintPool::for_budget(scope, 10, 4, 64, None).unwrap();
+        pool.set_planned_units(187);
+        let barrier = Arc::new(Barrier::new(3));
+        let jobs = (0..5)
+            .map(|index| {
+                let barrier = Arc::clone(&barrier);
+                pool.submit(pool.acquire().unwrap(), move |_| {
+                    if index < 2 {
+                        barrier.wait();
+                    }
+                    index
+                })
             })
-        })
-        .collect::<Vec<_>>();
-    barrier.wait();
-    assert_eq!(
-        jobs.into_iter()
-            .map(|job| job.finish().0)
-            .collect::<Vec<_>>(),
-        [0, 1, 2, 3, 4]
-    );
-    assert_eq!(pool.peak().workers, 2);
+            .collect::<Vec<_>>();
+        barrier.wait();
+        assert_eq!(
+            jobs.into_iter()
+                .map(|job| job.finish().0)
+                .collect::<Vec<_>>(),
+            [0, 1, 2, 3, 4]
+        );
+        assert_eq!(pool.peak().workers, 2);
+    });
 }

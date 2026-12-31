@@ -767,6 +767,15 @@ impl UnitEmission {
     pub fn unit(&self) -> usize {
         self.unit
     }
+
+    /// List the files a print wrote itself and report its failed writes.
+    fn record_writes(&mut self, writes: Vec<ArtifactWrite>) {
+        self.written_paths.extend(
+            writes
+                .into_iter()
+                .filter_map(|write| written_path(write, &mut self.diagnostics)),
+        );
+    }
 }
 
 /// A failure while transforming or printing one planned unit, with the
@@ -952,16 +961,17 @@ pub fn emit_planned_units_with_kinds(
     PlannedUnitEmitter::new(resolver, host, preflight).emit(requests, sink)
 }
 
-struct PendingUnitEmission {
+struct PendingUnitEmission<'scope> {
     emission: UnitEmission,
     javascript: Option<JavaScriptWork>,
     declaration: Option<crate::declarations::DeclarationWork>,
+    writes: Option<std::sync::Arc<UnitWrites<'scope>>>,
     _credit: Option<crate::print_pool::PrintCredit>,
     trace: Option<(std::time::Instant, f64, String)>,
     _span: Option<tsc_types::tracing::Span>,
 }
 
-impl PendingUnitEmission {
+impl PendingUnitEmission<'_> {
     fn is_ready(&mut self) -> bool {
         self.javascript
             .as_mut()
@@ -990,14 +1000,13 @@ impl PendingUnitEmission {
         sink: &mut Option<&mut dyn OutputSink>,
         eager_source_roots: bool,
     ) -> Result<UnitEmission, UnitEmitError> {
-        let attach = |failure| UnitEmitError {
-            unit: self.emission.unit,
-            failure,
-        };
+        let unit = self.emission.unit;
+        let attach = |failure| UnitEmitError { unit, failure };
         if let Some(work) = self.javascript.take() {
             let (products, credit) = work.finish();
             self._credit = credit;
             let mut products = products.map_err(attach)?;
+            self.emission.record_writes(products.writes);
             // The owner may have prepared declarations while the JavaScript
             // printed. Publish neither until the unit's JS result is known.
             if eager_source_roots {
@@ -1030,6 +1039,16 @@ impl PendingUnitEmission {
             }
             if let Some(artifact) = declaration.artifact {
                 self.emission.artifacts.push(artifact);
+            }
+            if let Some(writes) = &self.writes {
+                let writes = writes.take_declaration();
+                if let Some(map) = writes
+                    .iter()
+                    .find(|write| write.kind == crate::EmitArtifactKind::DeclarationMap)
+                {
+                    self.emission.declaration_map_path = Some(map.path.clone());
+                }
+                self.emission.record_writes(writes);
             }
         }
         if eager_source_roots {
@@ -1066,14 +1085,14 @@ struct UnitEmitSettings {
 /// only where eligible prepared JavaScript finishes; absent spare workers,
 /// every stage completes in place.
 #[doc(hidden)]
-pub struct PlannedUnitEmitter<'a> {
+pub struct PlannedUnitEmitter<'a, 'scope, 'env> {
     resolver: &'a dyn EmitResolver,
     host: &'a dyn EmitHost,
     preflight: &'a EmitPreflight,
-    print_pool: Option<&'a crate::print_pool::EmitPrintPool>,
+    print_pool: Option<&'a crate::print_pool::EmitPrintPool<'scope, 'env>>,
 }
 
-impl<'a> PlannedUnitEmitter<'a> {
+impl<'a, 'scope, 'env> PlannedUnitEmitter<'a, 'scope, 'env> {
     pub fn new(
         resolver: &'a dyn EmitResolver,
         host: &'a dyn EmitHost,
@@ -1087,7 +1106,10 @@ impl<'a> PlannedUnitEmitter<'a> {
         }
     }
 
-    pub fn with_print_pool(mut self, pool: Option<&'a crate::print_pool::EmitPrintPool>) -> Self {
+    pub fn with_print_pool(
+        mut self,
+        pool: Option<&'a crate::print_pool::EmitPrintPool<'scope, 'env>>,
+    ) -> Self {
         self.print_pool = pool;
         self
     }
@@ -1120,9 +1142,22 @@ impl<'a> PlannedUnitEmitter<'a> {
                 .with_target(options.emit_script_target())
                 .with_source_file_text_mode(SourceFileTextMode::Canonical),
         );
+        // The printer of the waiting prints this owner runs for the pool.
+        let mut others = None;
         let mut emissions = Vec::with_capacity(requests.len());
-        let mut pending = std::collections::VecDeque::<PendingUnitEmission>::new();
+        let mut pending = std::collections::VecDeque::<PendingUnitEmission<'scope>>::new();
         let mut failure = None;
+        // An owner's transforms are measured by the text they start from.
+        let text_len = |request: &UnitEmitRequest| {
+            let EmitRoot::SourceFile(source) = *self.preflight.plan().units()[request.unit].root();
+            self.host
+                .source_file(source)
+                .and_then(|source| source.syntax())
+                .map_or(0, |source| source.text().len())
+        };
+        let work = self
+            .print_pool
+            .map(|pool| pool.enter(requests.iter().map(text_len).sum()));
         for request in requests {
             // Retire completed products before mounting another tree. Their
             // owner frees text allocated by the print worker; the credit's
@@ -1138,23 +1173,27 @@ impl<'a> PlannedUnitEmitter<'a> {
                         .finish(&mut sink, settings.eager_source_roots)?,
                 );
             }
-            // Each owner retains at most two unit results, including its next
-            // preparation. This also bounds output text awaiting publication.
-            if pending.len() == 2 {
-                emissions.push(
-                    pending
-                        .pop_front()
-                        .expect("oldest pending unit")
-                        .finish(&mut sink, settings.eager_source_roots)?,
-                );
+            // An owner retains a bounded number of unit results, its next
+            // preparation included.
+            if pending.len() == crate::print_pool::PENDING_UNITS_PER_OWNER {
+                let oldest = pending.pop_front().expect("oldest pending unit");
+                emissions.push(self.finish_unit(oldest, &mut others, &mut sink, settings)?);
             }
-            match self.prepare_unit(
+            // Make room for this unit's prints by running others that wait.
+            if let (Some(pool), Some(work)) = (self.print_pool, &work) {
+                while !pool.has_room(work) && pool.run_waiting(&mut others) {}
+            }
+            let prepared = self.prepare_unit(
                 *request,
                 &mut printer,
                 &mut sink,
                 settings,
                 !pending.is_empty(),
-            ) {
+            );
+            if let Some(work) = &work {
+                work.transformed(text_len(request));
+            }
+            match prepared {
                 Ok(unit) => {
                     if self.print_pool.is_none()
                         || (pending.is_empty() && !unit.has_pending_print())
@@ -1177,12 +1216,32 @@ impl<'a> PlannedUnitEmitter<'a> {
         // Drain in owner/plan order before reporting a later preparation
         // failure. Every earlier successful eager prefix remains published.
         while let Some(unit) = pending.pop_front() {
-            emissions.push(unit.finish(&mut sink, settings.eager_source_roots)?);
+            emissions.push(self.finish_unit(unit, &mut others, &mut sink, settings)?);
+        }
+        // Then print what the owners that still transform leave waiting.
+        if let Some(pool) = self.print_pool {
+            while pool.run_waiting(&mut others) {}
         }
         match failure {
             Some(error) => Err(error),
             None => Ok(emissions),
         }
+    }
+
+    /// Finish a unit of this owner. While its prints are not finished, the
+    /// owner runs the prints that wait in the pool, whoever submitted them,
+    /// and sleeps only when none waits.
+    fn finish_unit(
+        &self,
+        mut unit: PendingUnitEmission<'scope>,
+        others: &mut Option<crate::Printer>,
+        sink: &mut Option<&mut dyn OutputSink>,
+        settings: UnitEmitSettings,
+    ) -> Result<UnitEmission, UnitEmitError> {
+        if let Some(pool) = self.print_pool {
+            while !unit.is_ready() && pool.run_waiting(others) {}
+        }
+        unit.finish(sink, settings.eager_source_roots)
     }
 
     fn prepare_unit(
@@ -1192,7 +1251,7 @@ impl<'a> PlannedUnitEmitter<'a> {
         sink: &mut Option<&mut dyn OutputSink>,
         settings: UnitEmitSettings,
         has_prior_pending: bool,
-    ) -> Result<PendingUnitEmission, UnitEmitError> {
+    ) -> Result<PendingUnitEmission<'scope>, UnitEmitError> {
         let resolver = self.resolver;
         let host = self.host;
         let preflight = self.preflight;
@@ -1272,13 +1331,18 @@ impl<'a> PlannedUnitEmitter<'a> {
             .map(JsStr::to_owned);
 
         let mut legacy_parameter_map_names = Vec::new();
-        // A unit takes a credit (and may print on a worker) only when a
-        // print worker is free; otherwise its owner prints it, as without a
-        // pool, instead of preparing an owned print to queue behind others.
+        // A unit without a credit is printed by its owner, as without a pool;
+        // so is one whose input exceeds what is left of the byte limit.
         let unit_credit = self
             .print_pool
-            .filter(|pool| pool.has_room())
-            .map(crate::print_pool::EmitPrintPool::acquire);
+            .and_then(crate::print_pool::EmitPrintPool::acquire);
+        // Such a unit's prints write its files themselves when the sink takes
+        // writes from several threads.
+        let writes = self
+            .print_pool
+            .filter(|_| eager_source_roots && unit_credit.is_some())
+            .and_then(crate::print_pool::EmitPrintPool::sink)
+            .map(|sink| std::sync::Arc::new(UnitWrites::new(sink)));
         if let Some(javascript_path) = javascript_path.as_ref().map(JsString::as_js) {
             if preflight.is_emit_blocked(host, javascript_path) {
                 emission.emit_skipped = true;
@@ -1306,16 +1370,21 @@ impl<'a> PlannedUnitEmitter<'a> {
                     javascript_map_path.as_ref(),
                     self.print_pool,
                     unit_credit.clone(),
+                    writes.clone(),
                     _span,
                     &mut legacy_parameter_map_names,
                 )
                 .map_err(attach)?;
                 if work.is_complete() {
                     let (products, credit) = work.finish();
-                    let products = products.map_err(attach)?;
+                    let mut products = products.map_err(attach)?;
+                    if let Some(writes) = &writes {
+                        products.write_to(writes);
+                    }
                     if has_prior_pending {
                         javascript_work = Some(JavaScriptWork::Complete(Ok(products), credit));
                     } else {
+                        emission.record_writes(products.writes);
                         emission.artifacts = products.artifacts;
                         emission.map_observations = products.map_observations;
                         javascript_credit = credit;
@@ -1325,6 +1394,9 @@ impl<'a> PlannedUnitEmitter<'a> {
                 }
                 javascript_printed = true;
             }
+        }
+        if let Some(writes) = writes.as_ref().filter(|_| !javascript_printed) {
+            writes.open_declaration();
         }
 
         // Source outputs retain the whole-Program failure boundary: a later
@@ -1361,6 +1433,7 @@ impl<'a> PlannedUnitEmitter<'a> {
                 false,
                 self.print_pool,
                 unit_credit.clone(),
+                writes.clone(),
                 _span,
                 &legacy_parameter_map_names,
             );
@@ -1384,6 +1457,7 @@ impl<'a> PlannedUnitEmitter<'a> {
             emission,
             javascript: javascript_work,
             declaration: declaration_work,
+            writes,
             _credit: unit_credit.or(javascript_credit),
             trace,
             _span: if self.print_pool.is_none() {
@@ -1496,13 +1570,22 @@ impl JavaScriptPrintInputs<'_> {
 
 struct JavaScriptProducts {
     artifacts: Vec<EmitArtifact>,
+    /// The writes of the artifacts the print wrote itself.
+    writes: Vec<ArtifactWrite>,
     map_observations: Vec<SourceMapObservation>,
+}
+
+impl JavaScriptProducts {
+    fn write_to(&mut self, writes: &UnitWrites<'_>) {
+        self.writes = writes.write_javascript(std::mem::take(&mut self.artifacts));
+    }
 }
 
 impl Default for JavaScriptProducts {
     fn default() -> Self {
         Self {
             artifacts: Vec::with_capacity(2),
+            writes: Vec::new(),
             map_observations: Vec::new(),
         }
     }
@@ -1559,7 +1642,7 @@ struct RetiredJavaScriptArena {
 /// / source-map branches that follow): the script transform, print and
 /// artifact construction of one unit.
 #[allow(clippy::too_many_arguments)]
-fn emit_javascript_unit(
+fn emit_javascript_unit<'scope>(
     resolver: &dyn EmitResolver,
     host: &dyn EmitHost,
     preflight: &EmitPreflight,
@@ -1572,8 +1655,9 @@ fn emit_javascript_unit(
     source_path: Option<JsStr<'_>>,
     javascript_path: JsStr<'_>,
     javascript_map_path: Option<&JsString>,
-    pool: Option<&crate::print_pool::EmitPrintPool>,
+    pool: Option<&crate::print_pool::EmitPrintPool<'scope, '_>>,
     credit: Option<crate::print_pool::PrintCredit>,
+    writes: Option<std::sync::Arc<UnitWrites<'scope>>>,
     span: Option<tsc_types::tracing::Span>,
     legacy_parameter_map_names: &mut Vec<EmitResolverNode>,
 ) -> Result<JavaScriptWork, EmitFailure> {
@@ -1702,17 +1786,22 @@ fn emit_javascript_unit(
                     let _input_charge = input_charge;
                     let printer = cached.get_or_insert_with(|| create_printer(options));
                     debug_assert_eq!(printer.options(), options);
-                    let outcome = print_prepared_javascript(
+                    let mut outcome = print_prepared_javascript(
                         owned.into_result(),
                         printer,
                         prepared,
                         inputs,
                         JavaScriptRetirement::Worker,
                     );
-                    if outcome.is_err() {
+                    match &mut outcome {
+                        Ok(products) => {
+                            if let Some(writes) = &writes {
+                                products.write_to(writes);
+                            }
+                        }
                         // A failed logical printer is never reused by an
                         // unrelated unit assigned to the same worker.
-                        *cached = None;
+                        Err(_) => *cached = None,
                     }
                     outcome
                 })));
@@ -1922,9 +2011,88 @@ fn write_artifacts(
         .collect()
 }
 
+/// The files of a unit whose prints write them, through a sink several
+/// threads may use. The declaration follows the JavaScript: it is written
+/// when the JavaScript has been, and never when printing that failed, so the
+/// print that ends last writes it.
+pub(crate) struct UnitWrites<'sink> {
+    sink: &'sink dyn crate::SharedOutputSink,
+    declaration: std::sync::Mutex<DeclarationWrites>,
+}
+
+enum DeclarationWrites {
+    /// Before the JavaScript is written: the files of a declaration that was
+    /// printed first.
+    Waiting(Vec<EmitArtifact>),
+    /// After it: the declaration's writes.
+    Open(Vec<ArtifactWrite>),
+}
+
+impl<'sink> UnitWrites<'sink> {
+    fn new(sink: &'sink dyn crate::SharedOutputSink) -> Self {
+        Self {
+            sink,
+            declaration: std::sync::Mutex::new(DeclarationWrites::Waiting(Vec::new())),
+        }
+    }
+
+    fn write(&self, artifacts: Vec<EmitArtifact>) -> Vec<ArtifactWrite> {
+        write_artifact_results(artifacts, &mut crate::EagerUnitSink(self.sink))
+    }
+
+    fn replace_declaration(&self, next: DeclarationWrites) -> DeclarationWrites {
+        let mut declaration = self.declaration.lock().expect("a unit's declaration");
+        std::mem::replace(&mut *declaration, next)
+    }
+
+    /// Write the JavaScript's files, and a declaration that waited for them.
+    fn write_javascript(&self, artifacts: Vec<EmitArtifact>) -> Vec<ArtifactWrite> {
+        let writes = self.write(artifacts);
+        self.open_declaration();
+        writes
+    }
+
+    /// The JavaScript is written, or the unit has none: write a declaration
+    /// that waited; one printed later writes itself.
+    fn open_declaration(&self) {
+        let before = self.replace_declaration(DeclarationWrites::Open(Vec::new()));
+        if let DeclarationWrites::Waiting(artifacts) = before {
+            if !artifacts.is_empty() {
+                let writes = self.write(artifacts);
+                self.replace_declaration(DeclarationWrites::Open(writes));
+            }
+        }
+    }
+
+    /// Write a declaration's files, or leave them to the JavaScript's print
+    /// when that has not ended.
+    pub(crate) fn write_declaration(&self, artifacts: Vec<EmitArtifact>) {
+        {
+            let mut declaration = self.declaration.lock().expect("a unit's declaration");
+            if let DeclarationWrites::Waiting(waiting) = &mut *declaration {
+                *waiting = artifacts;
+                return;
+            }
+        }
+        let writes = self.write(artifacts);
+        self.replace_declaration(DeclarationWrites::Open(writes));
+    }
+
+    /// The declaration's writes, once both prints have ended.
+    fn take_declaration(&self) -> Vec<ArtifactWrite> {
+        match self.replace_declaration(DeclarationWrites::Open(Vec::new())) {
+            DeclarationWrites::Open(writes) => writes,
+            DeclarationWrites::Waiting(_) => {
+                unreachable!("a unit is finished after its JavaScript was written")
+            }
+        }
+    }
+}
+
 /// One artifact's write: its path, the file a failure is reported for and
 /// the result.
 struct ArtifactWrite {
+    kind: crate::EmitArtifactKind,
     path: JsString,
     reported_path: JsString,
     result: Result<EmitWriteDisposition, crate::EmitIoError>,
@@ -1953,13 +2121,18 @@ fn write_artifact_results(
                 .get(index + 1)
                 .filter(|text| text_kind == Some(text.kind()))
                 .unwrap_or(artifact);
-            (artifact.path().to_owned(), reported.path().to_owned())
+            (
+                artifact.kind(),
+                artifact.path().to_owned(),
+                reported.path().to_owned(),
+            )
         })
         .collect::<Vec<_>>();
     paths
         .into_iter()
         .zip(sink.write_all(artifacts))
-        .map(|((path, reported_path), result)| ArtifactWrite {
+        .map(|((kind, path, reported_path), result)| ArtifactWrite {
+            kind,
             path,
             reported_path,
             result,
@@ -2189,3 +2362,7 @@ fn write_diagnostic(path: JsStr<'_>, message: JsStr<'_>) -> Diagnostic {
         ),
     )
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/unit_writes.rs"]
+mod tests;

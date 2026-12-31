@@ -164,89 +164,93 @@ impl EmitResolver for OwnerResolver<'_> {
 #[test]
 fn declaration_text_and_maps_cross_without_their_owner_resolver() {
     for maps in [false, true] {
-        let (expected, work, pool, calls, release, blocked) = {
-            let syntax = tsc_syntax::parse_source_file(
-                "/fixture.ts",
-                "interface Shape { value: number; method(x: string): boolean; }",
-                Default::default(),
-                None,
-            );
-            let options = tsc_types::CompilerOptions {
-                target: Some(9),
-                module: Some(99),
-                declaration: Some(true),
-                declaration_map: Some(maps),
-                emit_bom: Some(true),
-                source_root: maps.then(|| JsString::from("/sources")),
-                map_root: maps.then(|| JsString::from("/maps")),
-                out_dir: Some("/out".into()),
-                ..Default::default()
+        std::thread::scope(|scope| {
+            let (expected, work, pool, calls, release, blocked) = {
+                let syntax = tsc_syntax::parse_source_file(
+                    "/fixture.ts",
+                    "interface Shape { value: number; method(x: string): boolean; }",
+                    Default::default(),
+                    None,
+                );
+                let options = tsc_types::CompilerOptions {
+                    target: Some(9),
+                    module: Some(99),
+                    declaration: Some(true),
+                    declaration_map: Some(maps),
+                    emit_bom: Some(true),
+                    source_root: maps.then(|| JsString::from("/sources")),
+                    map_root: maps.then(|| JsString::from("/maps")),
+                    out_dir: Some("/out".into()),
+                    ..Default::default()
+                };
+                let host = Host {
+                    options: &options,
+                    syntax: &syntax,
+                    ids: [SourceFileId::from_raw(0)],
+                };
+                let preflight =
+                    crate::preflight_emit(&host, crate::EmitSelection::WholeProgram).unwrap();
+                let paths = crate::PlanDeclarationPaths::new(&host, &preflight);
+                let unit = &preflight.plan().units()[0];
+                let resolver = OwnerResolver {
+                    syntax: &syntax,
+                    owner: std::thread::current().id(),
+                    calls: Rc::new(Cell::new(0)),
+                };
+                let expected = emit_declaration_unit(
+                    &resolver,
+                    &host,
+                    &preflight,
+                    &paths,
+                    unit.root(),
+                    unit.paths().declaration_path().unwrap(),
+                    unit.paths().declaration_map_path(),
+                    false,
+                )
+                .unwrap();
+                // Occupy the only worker until all borrowed preparation inputs have
+                // left this scope. The declaration must keep its own syntax alive.
+                let pool =
+                    crate::EmitPrintPool::for_budget(scope, 2, 1, 16 * 1024 * 1024, None).unwrap();
+                let (release, wait) = std::sync::mpsc::channel();
+                let blocked = pool.submit(pool.acquire().unwrap(), move |_| wait.recv().unwrap());
+                let work = prepare_declaration_unit(
+                    &resolver,
+                    &host,
+                    &preflight,
+                    &paths,
+                    unit.root(),
+                    unit.paths().declaration_path().unwrap(),
+                    unit.paths().declaration_map_path(),
+                    false,
+                    Some(&pool),
+                    pool.acquire(),
+                    None,
+                    None,
+                    &[],
+                )
+                .unwrap();
+                (
+                    expected,
+                    work,
+                    pool,
+                    Rc::clone(&resolver.calls),
+                    release,
+                    blocked,
+                )
             };
-            let host = Host {
-                options: &options,
-                syntax: &syntax,
-                ids: [SourceFileId::from_raw(0)],
-            };
-            let preflight =
-                crate::preflight_emit(&host, crate::EmitSelection::WholeProgram).unwrap();
-            let paths = crate::PlanDeclarationPaths::new(&host, &preflight);
-            let unit = &preflight.plan().units()[0];
-            let resolver = OwnerResolver {
-                syntax: &syntax,
-                owner: std::thread::current().id(),
-                calls: Rc::new(Cell::new(0)),
-            };
-            let expected = emit_declaration_unit(
-                &resolver,
-                &host,
-                &preflight,
-                &paths,
-                unit.root(),
-                unit.paths().declaration_path().unwrap(),
-                unit.paths().declaration_map_path(),
-                false,
-            )
-            .unwrap();
-            // Occupy the only worker until all borrowed preparation inputs have
-            // left this scope. The declaration must keep its own syntax alive.
-            let pool = crate::EmitPrintPool::for_budget(2, 1, 16 * 1024 * 1024).unwrap();
-            let (release, wait) = std::sync::mpsc::channel();
-            let blocked = pool.submit(pool.acquire(), move |_| wait.recv().unwrap());
-            let work = prepare_declaration_unit(
-                &resolver,
-                &host,
-                &preflight,
-                &paths,
-                unit.root(),
-                unit.paths().declaration_path().unwrap(),
-                unit.paths().declaration_map_path(),
-                false,
-                Some(&pool),
-                Some(pool.acquire()),
-                None,
-                &[],
-            )
-            .unwrap();
-            (
-                expected,
-                work,
-                pool,
-                Rc::clone(&resolver.calls),
-                release,
-                blocked,
-            )
-        };
-        assert!(matches!(work, DeclarationWork::Pending(_)));
-        release.send(()).unwrap();
-        blocked.finish();
-        let actual = work.finish().unwrap();
-        assert_eq!(actual.artifact, expected.artifact);
-        assert_eq!(actual.map_artifact, expected.map_artifact);
-        assert_eq!(actual.map_observation, expected.map_observation);
-        assert_eq!(actual.diagnostics, expected.diagnostics);
-        assert_eq!(actual.decl_blocked, expected.decl_blocked);
-        assert!(calls.get() > 0);
-        assert_eq!(pool.peak().submitted, 2);
-        assert_eq!(pool.peak().workers, 1);
+            assert!(matches!(work, DeclarationWork::Pending(_)));
+            release.send(()).unwrap();
+            blocked.finish();
+            let actual = work.finish().unwrap();
+            assert_eq!(actual.artifact, expected.artifact);
+            assert_eq!(actual.map_artifact, expected.map_artifact);
+            assert_eq!(actual.map_observation, expected.map_observation);
+            assert_eq!(actual.diagnostics, expected.diagnostics);
+            assert_eq!(actual.decl_blocked, expected.decl_blocked);
+            assert!(calls.get() > 0);
+            assert_eq!(pool.peak().submitted, 2);
+            assert_eq!(pool.peak().workers, 1);
+        });
     }
 }
