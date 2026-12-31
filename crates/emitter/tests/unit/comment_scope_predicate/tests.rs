@@ -11,9 +11,7 @@ use super::{
     CommentEmissionScope, CommentRange, EmitFlags, ExpressionCommentPhaseOwner, Printer,
     SourceRange,
 };
-use crate::{
-    SourceBytePosition, SourceByteRange, SourceUtf16Position, TransformArena, TransformSourceId,
-};
+use crate::{SourceBytePosition, SourceByteRange, TransformArena, TransformSourceId};
 
 struct PredicateFixture {
     parsed: tsc_syntax::SourceFile,
@@ -33,12 +31,8 @@ fn fixture() -> PredicateFixture {
 }
 
 impl PredicateFixture {
-    fn position(&self, value: u32) -> SourceUtf16Position {
-        SourceUtf16Position::from_byte(
-            SourceBytePosition::new(value, self.parsed.positions()).expect("source position"),
-            self.parsed.positions(),
-        )
-        .unwrap()
+    fn position(&self, value: u32) -> SourceBytePosition {
+        SourceBytePosition::new(value, self.parsed.positions()).expect("source position")
     }
 
     fn owner(
@@ -75,7 +69,7 @@ fn ordinary_original_range_claims_both_sides() {
     let fixture = fixture();
     let owner = fixture.owner(8, 14, EmitFlags::NONE, SyntaxKind::Identifier);
     assert_eq!(
-        Printer::established_container_sides(owner, fixture.parsed.positions()).unwrap(),
+        Printer::established_container_sides(owner),
         (Some(fixture.position(8)), Some(fixture.position(14))),
     );
 }
@@ -85,7 +79,7 @@ fn at_zero_start_with_positive_end_claims_both_sides() {
     let fixture = fixture();
     let owner = fixture.owner(0, 14, EmitFlags::NONE, SyntaxKind::Identifier);
     assert_eq!(
-        Printer::established_container_sides(owner, fixture.parsed.positions()).unwrap(),
+        Printer::established_container_sides(owner),
         (Some(fixture.position(0)), Some(fixture.position(14))),
     );
 }
@@ -100,7 +94,7 @@ fn suppression_flags_claim_while_suppressing_emission() {
     ] {
         let owner = fixture.owner(8, 14, flags, SyntaxKind::Identifier);
         assert_eq!(
-            Printer::established_container_sides(owner, fixture.parsed.positions()).unwrap(),
+            Printer::established_container_sides(owner),
             (Some(fixture.position(8)), Some(fixture.position(14))),
             "a suppression flag suppresses emission, never the claim",
         );
@@ -111,10 +105,7 @@ fn suppression_flags_claim_while_suppressing_emission() {
 fn jsx_text_without_flags_claims_neither_side() {
     let fixture = fixture();
     let owner = fixture.owner(8, 14, EmitFlags::NONE, SyntaxKind::JsxText);
-    assert_eq!(
-        Printer::established_container_sides(owner, fixture.parsed.positions()).unwrap(),
-        (None, None)
-    );
+    assert_eq!(Printer::established_container_sides(owner), (None, None));
 }
 
 #[test]
@@ -122,12 +113,12 @@ fn jsx_text_claims_exactly_the_flagged_side() {
     let fixture = fixture();
     let leading = fixture.owner(8, 14, EmitFlags::NO_LEADING_COMMENTS, SyntaxKind::JsxText);
     assert_eq!(
-        Printer::established_container_sides(leading, fixture.parsed.positions()).unwrap(),
+        Printer::established_container_sides(leading),
         (Some(fixture.position(8)), None),
     );
     let trailing = fixture.owner(8, 14, EmitFlags::NO_TRAILING_COMMENTS, SyntaxKind::JsxText);
     assert_eq!(
-        Printer::established_container_sides(trailing, fixture.parsed.positions()).unwrap(),
+        Printer::established_container_sides(trailing),
         (None, Some(fixture.position(14))),
     );
 }
@@ -137,19 +128,18 @@ fn synthesized_and_zero_width_ranges_claim_nothing_so_the_scope_inherits() {
     let fixture = fixture();
     let synthesized = fixture.synthesized_owner(EmitFlags::NONE, SyntaxKind::Identifier);
     assert_eq!(
-        Printer::established_container_sides(synthesized, fixture.parsed.positions()).unwrap(),
+        Printer::established_container_sides(synthesized),
         (None, None)
     );
     let zero_width = fixture.owner(14, 14, EmitFlags::NONE, SyntaxKind::Identifier);
     assert_eq!(
-        Printer::established_container_sides(zero_width, fixture.parsed.positions()).unwrap(),
+        Printer::established_container_sides(zero_width),
         (None, None)
     );
 
     let outer = CommentEmissionScope::empty()
         .claim_sides(Some(fixture.position(0)), Some(fixture.position(21)));
-    let (pos, end) =
-        Printer::established_container_sides(synthesized, fixture.parsed.positions()).unwrap();
+    let (pos, end) = Printer::established_container_sides(synthesized);
     assert_eq!(
         outer.claim_sides(pos, end),
         outer,
@@ -186,8 +176,7 @@ fn one_sided_comment_ranges_claim_present_endpoint_and_inherit_other() {
             owner.range =
                 CommentRange::from_raw(fixture.source, start, end, fixture.parsed.positions())
                     .unwrap();
-            let claims =
-                Printer::established_container_sides(owner, fixture.parsed.positions()).unwrap();
+            let claims = Printer::established_container_sides(owner);
             assert_eq!(claims, expected);
             let inner = outer.claim_sides(claims.0, claims.1);
             assert_eq!((inner.container_pos(), inner.container_end()), inherited);
@@ -211,9 +200,7 @@ fn one_sided_zero_position_has_no_comment_extent() {
                 owner.range =
                     CommentRange::from_raw(fixture.source, start, end, fixture.parsed.positions())
                         .unwrap();
-                let claims =
-                    Printer::established_container_sides(owner, fixture.parsed.positions())
-                        .unwrap();
+                let claims = Printer::established_container_sides(owner);
                 assert_eq!(claims, (None, None));
                 assert_eq!(outer.claim_sides(claims.0, claims.1), outer);
             }
@@ -245,9 +232,6 @@ fn jsx_one_sided_ranges_require_present_suppressed_side() {
         let mut owner = fixture.synthesized_owner(flags, SyntaxKind::JsxText);
         owner.range =
             CommentRange::from_raw(fixture.source, start, end, fixture.parsed.positions()).unwrap();
-        assert_eq!(
-            Printer::established_container_sides(owner, fixture.parsed.positions()).unwrap(),
-            expected
-        );
+        assert_eq!(Printer::established_container_sides(owner), expected);
     }
 }
