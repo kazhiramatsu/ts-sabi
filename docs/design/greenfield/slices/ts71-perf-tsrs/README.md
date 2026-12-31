@@ -2618,6 +2618,7 @@ main の code は結果 83 を含む（`crates/` の tree `46d367417`）。
 | [#1066](https://github.com/kazhiramatsu/tsc-rs/pull/1066) | module specifier の host と symlink の一覧を program で 1 つにし、正規化済みの path を作り直さない | `afcd2adde` | 52959472450 / 52959472506 |
 | [#1070](https://github.com/kazhiramatsu/tsc-rs/pull/1070) | 印字で node から node へ渡す値を減らす | `d296c80a4` | 52970210077 / 52970209981 |
 | [#1065](https://github.com/kazhiramatsu/tsc-rs/pull/1065) | symbol を export する外部 module の索引（tsgo の `externalModuleContainerIndex`） | `1b8095446` | 52973561108 / 52973561248 |
+| [#1063](https://github.com/kazhiramatsu/tsc-rs/pull/1063) | file ごとの list と解放した page を使い回す（Linux の purge delay は 1,000 ms） | `989510bb9` | 52959670563 / 52959670577 |
 
 - **emit の wall。** #1068 は自分の base に対して 1 thread 平均 −0.74 %、preset 平均 −0.63 %
   （8 案件、run [52965725970](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52965725970)）。
@@ -2639,10 +2640,16 @@ main の code は結果 83 を含む（`crates/` の tree `46d367417`）。
   （1 thread）、−0.67 ± 0.17 %（preset）（run [52968701760](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52968701760)）。
   #1066 の wall の得は揺れに埋もれる。`--noEmit` は 8 案件の平均で #1065 が −0.08 / −0.24 / −0.18 %、#1066 が +0.24 / −0.18 / +0.09 %。
   遅く見えた条件は組にして測り直し、残ったものはない。
-- 残り：[#1063](https://github.com/kazhiramatsu/tsc-rs/pull/1063)（memory の使い回し）は macOS の emit を測っている。
-  上の tsrs との比較は #1063 を含む。
+- **#1063（memory の使い回し）。** hosted Linux の 8 案件平均は `--noEmit` が −2.20 / −1.76 / −1.78 %（通常・1 thread・preset。
+  peak は +7.6 / +1.8 / +4.7 %）（run [52962369328](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52962369328)）、
+  VS Code の emit が 1 thread −6.72 %、preset −4.27 %（run [52965725970](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52965725970)）。
+  macOS は組にして測り、`--noEmit` は 5 案件 11 条件で −2.03〜+0.21 %
+  （run [52973472664](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52973472664)）、emit は 5 案件 8 条件のうち 7 条件で −3.23〜−0.29 %
+  （run [52975628836](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52975628836)）。VS Code の通常設定の emit は 12 組で +3.69 ± 4.83 %、
+  CPU 時間は +0.03 %、同じ版どうしの差が −4.86 % で、この計測では決まらない。上の tsrs との比較は #1063 を含む。
+- 残り：[#1071](https://github.com/kazhiramatsu/tsc-rs/pull/1071)（Linux の huge page を型と共有 arena に）は検査と macOS の計測の途中。
 
-main の code は #1065 までを含む（`crates/` の tree `dc564329b`）。
+main の code は #1063 までを含む（`crates/` の tree `b5ada58ad`）。
 
 ## 構造変更の試作と評価（2026-11-07、採用なし）
 
@@ -3050,8 +3057,8 @@ parse 1.9 倍（7.6 G）、bind 1.76 倍（4.0 G）。
 page は無料）。record の種類ごとに region が一つあり、identity（`NodeId`・`NodeArrayId`・`SymbolId`）の値がそのまま record の
 位置：`base + id * size` の 1 回の積和と 1 回の load で届き、base も表も境界も読まない。
 
-- `StoreVec<T>`：heap の `Vec` と同じ 3 word（ptr・len・capacity）に置き場所の印を添えた list。parse・bind は heap（64 KiB 以上の
-  buffer は専用の mmap：解放で即 OS に返る。allocator の page 共有で残らない）に作り、`publish(position)` で lease した位置へ
+- `StoreVec<T>`：heap の `Vec` と同じ 3 word（ptr・len・capacity）に置き場所の印を添えた list。parse・bind は heap（大きな
+  buffer も allocator のもので、次の file が使い回す。#1063 までは 64 KiB 以上が専用の mmap だった）に作り、`publish(position)` で lease した位置へ
   移す（以後 final）。bind の symbol は予約済みの範囲の slot に直接作る（`claim_room`。予約を超えたら heap に移って relocate）。
   per-node 表（`node_symbol`・`node_flow`・binder の flag）は木の位置を `claim` する。drop は record を drop して slot を 0 に
   戻し、1 MiB 以上は page ごと OS に返す（全 0 はどの record 型でも有効な値なので、古い identity は空の record を読む）。
