@@ -1206,7 +1206,8 @@ impl CheckerState<'_> {
             index.files.insert(container, file);
             let exports = self.get_exports_of_symbol(container)?;
             for &exported in exports.values() {
-                index.by_target.push((self.resolved_target(exported)?, file));
+                let target = self.resolved_target(exported)?;
+                index.by_target.push((target, file));
             }
             let export_equals = self
                 .binder
