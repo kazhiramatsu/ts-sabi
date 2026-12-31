@@ -7,15 +7,20 @@ use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
 
+use tsc_diagnostics::TextSnapshot;
 use tsc_syntax::{ParseOptions, SourceFile};
 use tsc_types::JsStr;
 
 /// The parses Programs hold, by file name, text and parse options.
 pub trait ParseCache: Send + Sync {
-    /// The parse a Program holds of `file_name` with `text`, parsed with
-    /// `options` (identity bases zero).
-    fn find(&self, file_name: JsStr<'_>, text: &str, options: &ParseOptions)
-        -> Option<CachedParse>;
+    /// The parse a Program holds of `file_name` with the text of `snapshot`,
+    /// parsed with `options` (identity bases zero).
+    fn find(
+        &self,
+        file_name: JsStr<'_>,
+        snapshot: &TextSnapshot,
+        options: &ParseOptions,
+    ) -> Option<CachedParse>;
 }
 
 /// A parse from a [`ParseCache`], with what keeps it in the cache while the

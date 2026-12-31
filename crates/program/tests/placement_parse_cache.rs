@@ -3,6 +3,7 @@
 //! share, so the checker relocates no tree; one that is held is taken from
 //! the cache and parsed nowhere.
 use std::{num::NonZeroUsize, path::PathBuf, sync::Arc};
+use tsc_diagnostics::TextSnapshot;
 use tsc_host::MemoryCompilerHost;
 use tsc_program::{
     load_no_lib_program, CachedParse, CompilerOptions, ParseCache, ParseCacheHandle,
@@ -16,11 +17,16 @@ use tsc_types::{IdentityDomain, IdentitySpace, JsStr};
 struct Held(Vec<Arc<SourceFile>>);
 
 impl ParseCache for Held {
-    fn find(&self, file_name: JsStr<'_>, text: &str, _: &ParseOptions) -> Option<CachedParse> {
+    fn find(
+        &self,
+        file_name: JsStr<'_>,
+        snapshot: &TextSnapshot,
+        _: &ParseOptions,
+    ) -> Option<CachedParse> {
         let held = self
             .0
             .iter()
-            .find(|source| source.file_name.as_js() == file_name && source.text() == text)?;
+            .find(|source| source.file_name.as_js() == file_name && source.text() == snapshot.text())?;
         Some(CachedParse::new(Arc::clone(held), Arc::new(())))
     }
 }

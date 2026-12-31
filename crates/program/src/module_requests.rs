@@ -1152,7 +1152,7 @@ fn plan_module_requests_with_parser<O: OccurrenceDestination>(
     };
     let parse_options = source_request_parse_options(source, options);
     let javascript_file = parse_options.javascript_file();
-    let cached = cache.and_then(|cache| cache.find(file_name, source.text(), &parse_options));
+    let cached = cache.and_then(|cache| cache.find(file_name, source.snapshot(), &parse_options));
     let mut fresh = None;
     let parsed: &SourceFile = match &cached {
         Some(cached) => cached.source(),
