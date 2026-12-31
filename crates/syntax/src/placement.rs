@@ -499,6 +499,8 @@ impl SourceFile {
             self.arena = self.arena.detached_clone();
         }
         let relocation = self.arena.identity_relocation(&leases)?;
+        // Its comments are listed by the hosts' identities.
+        self.lazy_js_doc = Default::default();
         relocation.node(&mut self.root)?;
         if let Some(indicator) = &mut self.external_module_indicator {
             relocation.node(indicator)?;

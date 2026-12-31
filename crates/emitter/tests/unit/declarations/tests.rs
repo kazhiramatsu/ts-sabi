@@ -521,7 +521,7 @@ fn subtree_nested_type_visits_preserve_shape_context_and_tuple_layout() {
 fn private_method_collapse_preserves_jsdoc_array_and_comment_range() {
     let parsed = parse_source_file(
         "fixture.ts",
-        "class C {\n    /** method docs */\n    private method(): void {}\n}\n",
+        "class C {\n    /** @see C */\n    private method(): void {}\n}\n",
         Default::default(),
         None,
     );

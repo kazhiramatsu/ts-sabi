@@ -4855,13 +4855,23 @@ fn jsdoc_parsing_modes_match_tsc_script_kind_rules() {
             .is_some_and(|node| node.js_doc().is_some())
     }
 
+    fn function_has_lazy_jsdoc(source: &SourceFile) -> bool {
+        source
+            .arena
+            .nodes()
+            .iter()
+            .any(|node| node.kind == SyntaxKind::FunctionDeclaration && node.has_lazy_js_doc())
+    }
+
     let ordinary = "/** @param {number} x */\nfunction f(x) {}";
     let deprecated = "/** @deprecated use g instead */\nfunction f() {}";
-    let see = "/** @SeE f */\nfunction f() {}";
-    let link = "/** {@LiNk f} */\nfunction f() {}";
+    let see = "/** @see f */\nfunction f() {}";
+    let link = "/** {@link f} */\nfunction f() {}";
+    let not_a_tag = "/** @SeE {@LiNk f} */\nfunction f() {}";
 
     let all = parse(ordinary, false, JSDocParsingMode::ParseAll);
-    assert!(function_has_jsdoc(&all));
+    assert!(!function_has_jsdoc(&all));
+    assert!(function_has_lazy_jsdoc(&all));
     assert_eq!(all.js_doc_parsing_mode, JSDocParsingMode::ParseAll);
 
     assert!(!function_has_jsdoc(&parse(
@@ -4886,6 +4896,12 @@ fn jsdoc_parsing_modes_match_tsc_script_kind_rules() {
     )));
     assert!(function_has_jsdoc(&parse(
         link,
+        false,
+        JSDocParsingMode::ParseForTypeErrors,
+    )));
+    // The tag names are lower-case (scanner.go hasJSDocTag).
+    assert!(!function_has_jsdoc(&parse(
+        not_a_tag,
         false,
         JSDocParsingMode::ParseForTypeErrors,
     )));

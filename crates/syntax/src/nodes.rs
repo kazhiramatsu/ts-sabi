@@ -196,6 +196,10 @@ pub enum NodePayload {
 /// remaining slots, JSDoc attachment and comment. The first two payload slots
 /// always occupy words 0 and 1 so their readers can ignore this bit.
 const HAS_TAIL: u16 = 1 << 15;
+/// Bit 14 of `literal_flags` on a node that can have JSDoc comments (no
+/// literal, whose TokenFlags have this bit too): see
+/// [`Node::has_lazy_js_doc`].
+const LAZY_JS_DOC: u16 = 1 << 14;
 
 /// The identity spaces of payload slots (see `IdentityLayout`).
 pub(crate) const SPACE_NONE: u8 = 0;
@@ -227,7 +231,8 @@ pub struct Node {
     /// RegularExpressionLiteral isUnterminated in bits 2-3, encoded the
     /// same way; on a NumericLiteral tsc's numericLiteralFlags and on the
     /// template literal kinds templateFlags in the remaining bits (their
-    /// TokenFlags masks lie within bits 3-14); bit 15 is `HAS_TAIL`.
+    /// TokenFlags masks lie within bits 3-14); bit 14 of the other kinds is
+    /// `LAZY_JS_DOC`, bit 15 is `HAS_TAIL`.
     literal_flags: u16,
     pub parent: Option<NodeId>,
     pub flags: i32,
@@ -467,8 +472,34 @@ impl Node {
         [tail[at], tail[at + 1], tail[at + 2], tail[at + 3]]
     }
 
-    /// tsc's internal Node.jsDoc attachment; not an ordinary forEachChild
-    /// edge.
+    /// Whether the node has JSDoc comments its file's parse left out, in a
+    /// TypeScript file (tsgo's NodeFlagsHasJSDoc without an entry in the
+    /// file's cache): [`crate::SourceFile::js_doc`] parses them.
+    #[inline]
+    pub fn has_lazy_js_doc(&self) -> bool {
+        self.literal_flags & LAZY_JS_DOC != 0 && !self.has_token_flags()
+    }
+
+    pub(crate) fn set_lazy_js_doc(&mut self) {
+        debug_assert!(!self.has_token_flags() && self.js_doc().is_none());
+        self.literal_flags |= LAZY_JS_DOC;
+    }
+
+    /// Whether `literal_flags` has the node's TokenFlags.
+    fn has_token_flags(&self) -> bool {
+        matches!(
+            self.kind,
+            SyntaxKind::NumericLiteral
+                | SyntaxKind::NoSubstitutionTemplateLiteral
+                | SyntaxKind::TemplateHead
+                | SyntaxKind::TemplateMiddle
+                | SyntaxKind::TemplateTail
+        )
+    }
+
+    /// tsc's internal Node.jsDoc attachment, as the file's parse made it
+    /// (tsgo's `Node.EagerJSDoc`; [`crate::SourceFile::js_doc`] is its
+    /// `Node.JSDoc`); not an ordinary forEachChild edge.
     #[inline(always)]
     pub fn js_doc(&self) -> Option<NodeArrayId> {
         let (slots, _) = payload_shape(self.kind);

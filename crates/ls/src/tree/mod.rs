@@ -285,11 +285,11 @@ impl<'a> Tree<'a> {
         }
     }
 
-    /// Whether tsgo attaches `node`'s JSDoc comments: it never attaches
-    /// them to a type parameter.
-    pub fn js_doc(&self, node: &Node) -> Option<NodeArrayId> {
-        node.js_doc()
-            .filter(|_| node.kind != SyntaxKind::TypeParameter)
+    /// tsgo `Node.JSDoc`: it never attaches comments to a type parameter.
+    pub fn js_doc(&self, id: NodeId) -> Option<NodeArrayId> {
+        self.file
+            .js_doc(id)
+            .filter(|_| self.node(id).kind != SyntaxKind::TypeParameter)
             .filter(|&js_doc| !self.arena.node_array(js_doc).nodes.is_empty())
     }
 
@@ -335,7 +335,7 @@ impl<'a> Tree<'a> {
     /// TypeScript file tsgo parses a host's JSDoc comments when they are
     /// first read, with a new parser and none of the host's context (unless
     /// they have a `@see` or `@link` tag, which it parses with the host).
-    /// tsc-rs parses them with the host, as tsc does.
+    /// tsc-rs parses them with the host's context, as tsc does.
     pub fn lazy_js_doc_context(&self, id: NodeId) -> u32 {
         if self.javascript {
             return 0;
@@ -343,7 +343,7 @@ impl<'a> Tree<'a> {
         let node = self.node(id);
         let eager = node
             .parent
-            .and_then(|host| self.node(host).js_doc())
+            .and_then(|host| self.file.js_doc(host))
             .is_some_and(|js_doc| {
                 self.js_doc_texts_have_tag(js_doc, &["see", "link", "linkcode", "linkplain"])
             });
@@ -374,7 +374,7 @@ impl<'a> Tree<'a> {
             return;
         }
         let node = self.node(id);
-        if let Some(js_doc) = self.js_doc(node) {
+        if let Some(js_doc) = self.js_doc(id) {
             let mut pos = node.pos;
             for &comment in self.arena.node_array(js_doc).nodes {
                 out.push(View::JSDoc(comment, pos));
@@ -771,7 +771,7 @@ impl Tree<'_> {
         if tsc.contains(NodeFlags::NESTED_NAMESPACE) && tsc.contains(NodeFlags::JS_DOC) {
             flags |= TSGO_NESTED_NAMESPACE;
         }
-        if let Some(js_doc) = self.js_doc(node) {
+        if let Some(js_doc) = self.js_doc(id) {
             flags |= TSGO_HAS_JSDOC;
             let deprecated = if self.javascript {
                 NodeFlags::from_bits(node.flags).contains(NodeFlags::DEPRECATED)
@@ -795,48 +795,24 @@ impl Tree<'_> {
     }
 
     /// tsgo's `PossiblyContainsDynamicImport` of the file: set by an import
-    /// call or an import type its parser parses eagerly. A TypeScript
-    /// file's JSDoc comments are parsed when first read, unless the host's
-    /// comments have a `@see` or `@link` tag, so those parse after the file
-    /// is complete and leave the flag alone.
+    /// call or an import type its parser parses eagerly. The comments of a
+    /// TypeScript file that are parsed when first read are in no tree of the
+    /// file.
     pub fn possibly_contains_dynamic_import(&self) -> bool {
         let root = self.node(self.file.root);
         if !NodeFlags::from_bits(root.flags).contains(NodeFlags::POSSIBLY_CONTAINS_DYNAMIC_IMPORT) {
             return false;
         }
-        self.arena.nodes().iter().any(|node| {
-            let dynamic = match node.data() {
-                // An `import` keyword expression: tsgo flags `import` before
-                // `(` or `<` (a call or an instantiation).
-                NodeData::Token => node.kind == SyntaxKind::ImportKeyword,
-                NodeData::ImportType(_) => true,
-                // `import.defer(...)` or `import.source(...)`.
-                NodeData::CallExpression(call) => call.expression.is_some_and(|callee| {
-                    tsc_syntax::utilities::is_import_phase_meta_property(self.arena, callee)
-                }),
-                _ => false,
-            };
-            dynamic
-                && (self.javascript
-                    || !NodeFlags::from_bits(node.flags).contains(NodeFlags::JS_DOC)
-                    || {
-                        let mut current = node.parent;
-                        let host = loop {
-                            let Some(id) = current else { break None };
-                            let ancestor = self.node(id);
-                            if ancestor.kind == SyntaxKind::JSDoc {
-                                break ancestor.parent;
-                            }
-                            current = ancestor.parent;
-                        };
-                        host.and_then(|host| self.node(host).js_doc())
-                            .is_some_and(|js_doc| {
-                                self.js_doc_texts_have_tag(
-                                    js_doc,
-                                    &["see", "link", "linkcode", "linkplain"],
-                                )
-                            })
-                    })
+        self.arena.nodes().iter().any(|node| match node.data() {
+            // An `import` keyword expression: tsgo flags `import` before
+            // `(` or `<` (a call or an instantiation).
+            NodeData::Token => node.kind == SyntaxKind::ImportKeyword,
+            NodeData::ImportType(_) => true,
+            // `import.defer(...)` or `import.source(...)`.
+            NodeData::CallExpression(call) => call.expression.is_some_and(|callee| {
+                tsc_syntax::utilities::is_import_phase_meta_property(self.arena, callee)
+            }),
+            _ => false,
         })
     }
 }

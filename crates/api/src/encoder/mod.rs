@@ -173,6 +173,7 @@ pub fn encode_node(
 pub fn build_node_index_table(file: &SourceFile) -> NodeIndexTable {
     let mut nodes = vec![None];
     let mut kinds = vec![0];
+    file.parse_all_js_doc();
     let tree = Tree::new(file, None);
     walk(&tree, View::Node(file.root), |event| {
         if let WalkEvent::Record { view, .. } = event {
@@ -329,6 +330,9 @@ fn encode_tree<'a>(
     single_quote: Option<&'a dyn Fn(NodeId) -> bool>,
 ) -> (Vec<u8>, NodeIndexTable) {
     let is_source_file = file.arena.node(root).kind == SyntaxKind::SourceFile && facts.is_some();
+    if facts.is_some() {
+        file.parse_all_js_doc();
+    }
     let bind_data = facts.and_then(|facts| facts.bind_data);
     let tree = || match facts {
         Some(_) => Tree::new(file, bind_data),

@@ -12,6 +12,7 @@ mod incremental;
 pub mod jsdoc_hosted;
 mod keywords;
 pub mod kind;
+mod lazy_js_doc;
 pub mod nodes;
 pub mod observable_fields;
 mod parser;
@@ -324,6 +325,8 @@ pub struct SourceFile {
     pub module_references: DerivedCell<ModuleReferences>,
     /// The program's module names, filled on first use by the checker.
     pub module_names: DerivedCell<ModuleNames>,
+    /// The JSDoc comments the parse left out, by [`SourceFile::js_doc`].
+    lazy_js_doc: lazy_js_doc::LazyJsDoc,
 }
 
 impl SourceFile {
@@ -409,6 +412,7 @@ impl SourceFile {
             declaration_map: DerivedCell::default(),
             module_references: DerivedCell::default(),
             module_names: DerivedCell::default(),
+            lazy_js_doc: Default::default(),
         }
     }
 

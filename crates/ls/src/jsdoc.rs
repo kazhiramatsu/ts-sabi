@@ -1032,7 +1032,7 @@ impl Request<'_, '_> {
         if record.kind == SyntaxKind::TypeParameter {
             return None;
         }
-        let list = record.js_doc()?;
+        let list = self.state.binder.js_doc(node)?;
         self.state.binder.node_array(list).nodes.last().copied()
     }
 
@@ -1172,8 +1172,7 @@ fn declaration_js_doc_tags(state: &CheckerState<'_>, node: NodeId) -> Vec<NodeId
     while let Some(node) = current {
         let last = state
             .binder
-            .node_record(node)
-            .js_doc()
+            .js_doc(node)
             .and_then(|list| state.binder.node_array(list).nodes.last().copied());
         if let Some(last) = last {
             if let Some(js_doc) = state.binder.node_record(last).as_js_doc() {

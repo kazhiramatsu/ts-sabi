@@ -68,9 +68,9 @@ use tsc_binder::{Binder, SymbolId, SymbolTable};
 use tsc_diagnostics::{Diagnostic, MessageChain, RelatedInfo};
 use tsc_syntax::{
     for_each_child, for_each_observable_field, JSDocComment, JSDocParsingMode, NodeArrayId,
-    NodeData, NodeId, ObservableField, ParseOptions, ScriptKind, SyntaxKind,
+    NodeData, NodeId, ObservableField, ParseOptions, ScriptKind, SourceFile, SyntaxKind,
 };
-use tsc_types::JsStr;
+use tsc_types::{JsStr, NodeFlags};
 
 const SOURCE_EXTENSIONS: [&str; 8] = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 const MODES: [(&str, JSDocParsingMode); 2] = [
@@ -229,11 +229,15 @@ impl FingerprintSource for Binder<'_> {
             kind: node.kind,
             pos: node.pos,
             end: node.end,
-            flags: node.flags,
-            literal_flags: node.literal_flags(),
+            flags: if id == self.source.root && lazy_js_doc_has_import_type(self.source) {
+                node.flags | NodeFlags::POSSIBLY_CONTAINS_DYNAMIC_IMPORT.bits()
+            } else {
+                node.flags
+            },
+            literal_flags: node.literal_flags() & !(u16::from(node.has_lazy_js_doc()) << 14),
             data_kind: data.kind(),
             parent: node.parent,
-            js_doc: node.js_doc(),
+            js_doc: self.source.js_doc(id),
             syntax_kind_field: syntax_kind_field(&data),
             jsdoc_comment: match jsdoc_comment(&data) {
                 Some(JSDocComment::Text {
@@ -349,6 +353,29 @@ impl FingerprintSource for Binder<'_> {
             diagnostics: &self.bind_diagnostics,
         }
     }
+}
+
+/// Whether a comment that was not parsed with its file has an import type,
+/// which marks a file whose parse meets one.
+fn lazy_js_doc_has_import_type(source: &SourceFile) -> bool {
+    let mut stack = Vec::new();
+    for host in source.arena.node_ids() {
+        if source.arena.node(host).has_lazy_js_doc() {
+            let comments = source.js_doc(host).expect("a marked host has a comment");
+            stack.extend_from_slice(source.arena.node_array(comments).nodes);
+        }
+    }
+    while let Some(id) = stack.pop() {
+        let node = source.arena.node(id);
+        if node.kind == SyntaxKind::ImportType {
+            return true;
+        }
+        for_each_child(&source.arena, node, |child| {
+            stack.push(child);
+            false
+        });
+    }
+    false
 }
 
 fn table_facts(table: &SymbolTable) -> TableFacts<'_> {
@@ -539,6 +566,9 @@ fn fingerprint(
         ..ParseOptions::default()
     };
     let mut source = tsc_syntax::parse_source_file(file_name, text, options, None);
+    // Which comments are parsed with the file and which when they are first
+    // read is storage: the hash covers them all.
+    source.parse_all_js_doc();
     let mut binder = Binder::new(&mut source);
     let tree = Tree::walk(&binder);
     let parse = tree.parse_hash(&binder);

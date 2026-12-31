@@ -1615,7 +1615,28 @@ impl<'a> ProgramBinder<'a> {
     #[inline]
     pub fn file_index_of_node(&self, node: NodeId) -> usize {
         self.try_file_index_of_node(node)
+            .unwrap_or_else(|| self.file_index_of_lazy_js_doc(node))
+    }
+
+    /// The file of a node in a comment parsed after its file, which is its
+    /// host's ([`SourceFile::js_doc`]).
+    #[cold]
+    #[inline(never)]
+    fn file_index_of_lazy_js_doc(&self, node: NodeId) -> usize {
+        std::iter::successors(Some(node), |&node| self.node_record(node).parent)
+            .find_map(|node| self.try_file_index_of_node(node))
             .unwrap_or_else(|| panic!("NodeId {} is outside every program arena", node.index()))
+    }
+
+    /// tsgo `Node.JSDoc`: the JSDoc comments of `node`, parsed now if its
+    /// file's parse left them out.
+    pub fn js_doc(&self, node: NodeId) -> Option<NodeArrayId> {
+        let record = self.node_record(node);
+        if record.has_lazy_js_doc() {
+            self.source_of_node(node).js_doc(node)
+        } else {
+            record.js_doc()
+        }
     }
 
     /// Fallible counterpart used at external identity boundaries such as the

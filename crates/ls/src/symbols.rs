@@ -49,7 +49,9 @@ impl LanguageService<'_> {
                     .source_projections(file)
                     .into_iter()
                     .flat_map(|projection| {
-                        files.document_symbols_for_children(files.binder.source(projection).root)
+                        let source = files.binder.source(projection);
+                        source.parse_all_js_doc();
+                        files.document_symbols_for_children(source.root)
                     })
                     .collect::<Vec<_>>()
             })
@@ -282,7 +284,7 @@ impl Files<'_, '_> {
                 }
             }
         }
-        if let Some(js_doc) = record.js_doc() {
+        if let Some(js_doc) = self.binder.js_doc(node) {
             let comments = self.binder.node_array(js_doc).nodes.to_vec();
             for &comment in &comments {
                 let Some(data) = self.binder.node_record(comment).as_js_doc() else {

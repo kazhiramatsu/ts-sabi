@@ -305,7 +305,7 @@ fn node_at_position(file: &SourceFile, position: u32, include_js_doc: bool) -> N
         let node = file.arena.node(current);
         let mut child = None;
         if include_js_doc {
-            if let Some(js_doc) = node.js_doc() {
+            if let Some(js_doc) = file.js_doc(current) {
                 child = file
                     .arena
                     .node_array(js_doc)

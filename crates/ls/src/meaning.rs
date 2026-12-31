@@ -1021,6 +1021,7 @@ impl Request<'_, '_> {
         let mut table = tsc_syntax::NameTable::new();
         let mut stack = vec![source.root];
         let arena = &source.arena;
+        source.parse_all_js_doc();
         while let Some(node) = stack.pop() {
             let record = arena.node(node);
             let text = match record.kind {
@@ -1053,7 +1054,7 @@ impl Request<'_, '_> {
                 children.push(child);
                 false
             });
-            if let Some(js_doc) = record.js_doc() {
+            if let Some(js_doc) = source.js_doc(node) {
                 children.extend(arena.node_array(js_doc).nodes.iter().copied());
             }
             stack.extend(children.into_iter().rev());
