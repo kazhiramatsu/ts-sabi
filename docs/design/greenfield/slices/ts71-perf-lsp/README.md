@@ -164,8 +164,49 @@ KPI の最初の測定（[run 52997424437](https://github.com/kazhiramatsu/tsc-r
   （EPYC 9V45）で 2.9 % 遅い（base も同じ）。
 - **答え**：全 session の答えの数と中身が base と同じ（`kpi` の editor の部分が比べる）。
 - **残り**：開く時間（`tsrs` より遅い project が残る）。JSDoc の comment を読む時に parse する、library を最終の identity に
-  parse する、読み込みの横で bind する、などが次の PR（#1084）。peak は `tsrs` より大きい（checker の記録の大きさの差で、
+  parse する、読み込みの横で bind する、などが次の PR（#1084、slice 5）。peak は `tsrs` より大きい（checker の記録の大きさの差で、
   利用者の 2026-12-31 の判断により配置の書き直しはしない）。
+
+## slice 5：開く時間と、編集中の package の補完（2027-01-01、#1084）
+
+- **merge**：#1084 → `ec4e90def`（head `d59045ab6`、hosted `ci` [53040652677](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53040652677)、`compare` [53040651681](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53040651681)、`kpi` [53040651670](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53040651670)、判定 met、再測なし）。
+- **対象**：slice 4 の後に `tsrs` に負けていた 9 cell（開く 7、next の入力 2）。計測の場所と進め方は slice 4 と同じ。
+- **開く時間の行**（値は PR の本文）：
+  - 全 file の JSDoc の comment を parse していた → 印だけ付け、読む時に parse する（tsgo `Node.JSDoc`・`EagerJSDoc`）。
+  - 読み込みが終わってから全 source を bind していた → loader の巡回の横と、worker が source を待つ間に bind する。
+  - library を毎回 parse し、最終の identity へ写していた → compiler に埋め込んだ image から作る。
+  - `SnapshotFsBuilder` が disk を読む間 lock を持ち、worker 4 本が一つずつ読んでいた → lock は表を見る間と変える間だけ。
+  - 大きさを知るために全 root を直列に読んでいた → 大きさは file system に worker が聞く。
+  - text を 3 回写し、2 つ持っていた → 一つを共有する。
+- **next の入力の行**：編集中の package の書き出しは補完のたびに抽出し直す。alias resolver の checker は file を先に受け取るので、
+  足りない file が分かるたびに checker を作り直して抽出もやり直し、しかも毎回同じ file を見つけ直していた。前回の抽出の checker が
+  使った program の外の file を覚え、最初から渡す（[53033264296](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53033264296)：入力 −40.3 %、1 打鍵の全要求 −50.9 %）。
+- **compiler への影響と直し方**：comment を後で parse する変更だけで、playwright の 1 thread の命令が `--noEmit` で +0.71 %、emit で
+  +0.63 % 増えた（binder は +7.1 %）。`NodeArena::node` に足した「戻ってくる」関数の呼び出しのために、呼ばれなくても、node を読む
+  全関数が register を退避していた。番地をその場で計算する形にして +0.10 % と −0.18 %（[53037142951](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53037142951)、[53037997139](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53037997139)）。最初の
+  head `7212efa04` の `kpi`（[53028129980](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53028129980)）は上限内だったが、この増分があるので merge しなかった。
+- **採らなかった案**：source を parse の直後に bind する（[53024366451](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53024366451)：next と playwright +5 %、VS Code +4 %）。
+- **結果**（base `c10b127b6` → head、括弧は `tsrs` v7.1.0-beta.tsrs3）：
+
+| project | 開く | 入力 | 1 打鍵の全要求 | 閲覧 | peak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| hono | 56.5 → 38.6 ms (49.9) | 4.5 → 4.4 ms (5.2) | 4.9 → 5.0 ms (5.6) | 0.4 → 0.4 ms (0.5) | 382 → 374 MiB (235) |
+| zod | 190 → 156 ms (192) | 103 → 102 ms (136) | 82.7 → 81.7 ms (117) | 1.4 → 1.4 ms (1.6) | 912 → 839 MiB (616) |
+| effect | 176 → 143 ms (187) | 36.5 → 35.8 ms (36.9) | 41.2 → 40.1 ms (41.6) | 1.7 → 1.7 ms (1.9) | 1,904 → 1,498 MiB (1,187) |
+| typescript | 92.3 → 88.1 ms (98.9) | 27.5 → 27.7 ms (30.5) | 38.1 → 38.0 ms (45.9) | 1.6 → 1.5 ms (1.7) | 1,012 → 848 MiB (537) |
+| next | 382 → 279 ms (326) | 193 → 108 ms (163) | 151 → 73.9 ms (156) | 1.0 → 1.0 ms (1.1) | 876 → 832 MiB (830) |
+| vscode | 1,001 → 853 ms (838) | 25.4 → 25.1 ms (35.2) | 24.9 → 25.3 ms (34.5) | 1.3 → 1.3 ms (1.7) | 2,101 → 1,961 MiB (2,054) |
+| playwright | 204 → 158 ms (171) | 16.8 → 16.4 ms (17.6) | 16.6 → 16.2 ms (17.0) | 0.9 → 0.9 ms (1.0) | 713 → 692 MiB (584) |
+| vue | 129 → 108 ms (116) | 48.8 → 48.8 ms (55.3) | 48.9 → 48.4 ms (57.4) | 0.6 → 0.6 ms (0.8) | 645 → 632 MiB (431) |
+
+  幾何平均は base に対して、開く −19.4 %、入力 −7.8 %、1 打鍵の全要求 −8.8 %、閲覧 −1.5 %。`tsrs` に対して、開く −13.2 %、入力
+  −17.5 %、1 打鍵の全要求 −21.8 %、閲覧 −15.3 %。editor の 32 cell は 30 勝・2 引き分け・0 敗（前は 19・4・9）。引き分けは
+  VS Code の「開く」（+1.8 %）と effect の入力（−2.9 %）。
+- **compiler の 6 設定**：平均は `--noEmit` が +0.23 %（1 thread）・+0.28 %（既定）・+0.32 %（preset）で、base 自身の再測は
+  +0.04 %・−0.32 %・+0.24 %。emit は −0.01 %・−0.03 %・−0.55 %。`tsrs` に対して 48 cell 全勝。
+- **答え**：全 session で base と同じ。
+- **残り**：VS Code の「開く」は `tsrs` と同程度で、測定機により +1.8〜+7.2 %。読み込みと解決の CPU の合計はほぼ同じで、単独で
+  大きな行はない。peak は `tsrs` より大きいまま（slice 4 の「残り」と同じ理由）。
 
 ## 起点（slice 1 の途中、名前の表と parse cache の後・並列化の前）
 
