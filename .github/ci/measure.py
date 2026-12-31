@@ -288,9 +288,10 @@ def report(parts):
     counted = [measurement for measurement in found.values() if measurement["count"]]
 
     revisions, versions = parts[0]["revisions"], parts[0]["versions"]
-    lines = [f"Base `{revisions['base']}`, change `{revisions['head']}`. The other compilers: "
-             + ", ".join(f"{name} `{versions[name]}` (`{revisions[name][:9]}`)" for name in OTHERS if name in revisions)
-             + ". The Rust compilers are plain release builds without PGO.", ""]
+    others = [f"{name} `{versions[name]}` (`{revisions[name][:9]}`)" for name in OTHERS if name in revisions]
+    lines = [f"Base `{revisions['base']}`, change `{revisions['head']}`."
+             + (f" The other compilers: {', '.join(others)}." if others else "")
+             + " The Rust compilers are plain release builds without PGO.", ""]
     if timed:
         lines += ["In the first table of each kind a cell is the change against the base, then in parentheses the base "
                   "against itself (the noise) and in how many of the comparisons the change was lower; every run of the "

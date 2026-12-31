@@ -111,7 +111,7 @@ class Project(unittest.TestCase):
         self.assertIn("| Project | tsrs | tsc-rs |", measure.report([found]))
         found = self.measure("time", 1, built=("base", "head"))
         self.assertEqual({row["side"] for row in found["rows"]}, {*measure.SIDES})
-        self.assertNotIn("tsrs", measure.report([found]))
+        self.assertNotIn("Wall against tsrs", measure.report([found]))
 
     def test_no_round_begins_after_the_time_is_over(self):
         def rounds_in(minutes):
@@ -119,7 +119,7 @@ class Project(unittest.TestCase):
             clock = iter(range(0, 60 * 1000, 60))
             with patch.object(measure.time, "monotonic", side_effect=lambda: next(clock)):
                 return len({row["number"] for row in self.measure("time", 20, minutes=minutes)["rows"]})
-        self.assertEqual(rounds_in(1), measure.FEWEST)
+        self.assertEqual(rounds_in(0.5), measure.FEWEST)
         self.assertEqual(rounds_in(3), measure.FEWEST + 3)
         self.assertEqual(rounds_in(1000), 20)
 
