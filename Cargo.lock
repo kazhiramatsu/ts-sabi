@@ -892,6 +892,7 @@ name = "tsc-rs-diagnostics"
 version = "0.1.0"
 dependencies = [
  "memchr",
+ "rustc-hash",
  "tsc-rs-store",
 ]
 

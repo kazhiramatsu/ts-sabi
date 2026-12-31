@@ -537,19 +537,21 @@ fn registry_shares_a_document_while_a_program_holds_it() {
     registry.insert(address.clone(), &document);
     assert_eq!(registry.len(), 1);
 
+    let same = TextSnapshot::new(text, DocumentVersion::default());
+    let other = TextSnapshot::new("export const value = 2;", DocumentVersion::default());
     let found = registry
-        .get("/registry.ts".into(), text, &address)
+        .get("/registry.ts".into(), &same, &address)
         .expect("the held document");
     assert!(Arc::ptr_eq(&found, &document));
     assert!(registry
-        .get("/registry.ts".into(), "export const value = 2;", &address)
+        .get("/registry.ts".into(), &other, &address)
         .is_none());
-    assert!(registry.get("/other.ts".into(), text, &address).is_none());
+    assert!(registry.get("/other.ts".into(), &same, &address).is_none());
 
     drop(found);
     drop(document);
     assert!(registry
-        .get("/registry.ts".into(), text, &address)
+        .get("/registry.ts".into(), &same, &address)
         .is_none());
     assert_eq!(registry.len(), 0);
     registry.purge();
@@ -601,7 +603,7 @@ fn registry_tells_parse_and_domain_addresses_apart() {
         DocumentAddress::new(&ParseOptions::default(), &IdentityDomain::new()),
     ] {
         assert!(registry
-            .get("/registry.ts".into(), text, &address)
+            .get("/registry.ts".into(), document.source().snapshot(), &address)
             .is_none());
     }
     // Identity bases and compiler options do not take part in the address
@@ -648,17 +650,18 @@ fn json_program_reuses_only_the_actual_json_grammar() {
         .clone()
         .with_script_kind(tsc_syntax::ScriptKind::Json);
     registry.insert(ts_address.clone(), &typescript);
-    assert!(registry.get(path.into(), text, &json_address).is_none());
+    assert!(registry.get(path.into(), typescript.source().snapshot(), &json_address).is_none());
     registry.insert(json_address, &json);
     // The loader still uses the legacy parse-option comparison: it finds the
     // explicit TS parse, and does not gain reuse of JSON-shaped options here.
-    let loader_ts = tsc_program::ParseCache::find(&registry, path.into(), text, &options)
-        .expect("the loader's existing TS parse match");
+    let loader_ts =
+        tsc_program::ParseCache::find(&registry, path.into(), json.source().snapshot(), &options)
+            .expect("the loader's existing TS parse match");
     assert!(std::ptr::eq(loader_ts.source(), typescript.source()));
     assert!(tsc_program::ParseCache::find(
         &registry,
         path.into(),
-        text,
+        json.source().snapshot(),
         &ParseOptions {
             script_kind: tsc_syntax::ScriptKind::Json,
             ..ParseOptions::default()
@@ -735,7 +738,7 @@ fn registry_document_keeps_its_leases_at_a_different_program_index() {
         );
         let address = DocumentAddress::new(&ParseOptions::default(), domain);
         registry.insert(address.clone(), &a);
-        let reused = registry.get("/a.ts".into(), text, &address).expect("reuse");
+        let reused = registry.get("/a.ts".into(), a.source().snapshot(), &address).expect("reuse");
         let node = a.source().root;
         let symbol = a.data.node_symbol.get(&node).copied().expect("file symbol");
         let first = ProgramSnapshot::new(vec![Arc::clone(&a), Arc::clone(&b)], 0).expect("first");

@@ -55,6 +55,9 @@ impl DiagnosticOptions {
 pub struct TextScript<'a> {
     pub file_name: String,
     pub text: &'a str,
+    /// The text's positions, when its file has them: a diagnostic's span is
+    /// in UTF-16 units.
+    pub positions: Option<&'a PositionIndex>,
     pub mapped: Option<MappedScript<'a>>,
 }
 
@@ -72,6 +75,7 @@ impl<'a> TextScript<'a> {
         Self {
             file_name: file_name.into(),
             text,
+            positions: None,
             mapped: None,
         }
     }
@@ -240,21 +244,28 @@ fn span_range<'a>(
     };
     let start = start.unwrap_or(0);
     let end = start.saturating_add(length.unwrap_or(0));
-    let bytes = |text: &str, start: u32, end: u32| {
-        let positions = PositionIndex::new_static(text);
+    let bytes = |script: &TextScript<'_>| {
+        let built;
+        let positions = match script.positions {
+            Some(positions) => positions,
+            None => {
+                built = PositionIndex::new_static(script.text);
+                &built
+            }
+        };
         let byte = |position: u32| {
             positions
                 .utf16_to_byte(position)
-                .unwrap_or(text.len() as u32) as usize
+                .unwrap_or(script.text.len() as u32) as usize
         };
         byte(start)..byte(end)
     };
     if script.span_map().is_some() && source.is_some_and(|source| !source.is_empty()) {
         let original = TextScript::new(script.original_file_name(), script.original_text());
-        return converters.to_lsp_range(&original, bytes(original.text, start, end));
+        return converters.to_lsp_range(&original, bytes(&original));
     }
     let (range, fidelity) =
-        converters.to_lsp_range_with_fidelity(&script, bytes(script.text, start, end));
+        converters.to_lsp_range_with_fidelity(&script, bytes(&script));
     if fidelity.is_none() {
         // Diagnostics carry a range: a zero range means the file when the
         // diagnostic is entirely in synthesized code.

@@ -902,12 +902,12 @@ impl ParseCache for OneTreeCache {
     fn find(
         &self,
         file_name: tsc_types::JsStr<'_>,
-        text: &str,
+        snapshot: &tsc_diagnostics::TextSnapshot,
         options: &tsc_syntax::ParseOptions,
     ) -> Option<CachedParse> {
         self.asked.lock().expect("asked").push((
             file_name.to_string_lossy().into_owned(),
-            text.to_owned(),
+            snapshot.text().to_owned(),
             options.node_id_base,
         ));
         Some(CachedParse::new(

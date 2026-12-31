@@ -3229,7 +3229,7 @@ fn parse_program_inputs(
     // holds is that Program's document; another is parsed and recorded.
     let share =
         |file_name: JsStr<'_>,
-         text: &str,
+         snapshot: &TextSnapshot,
          parse_options: &tsc_syntax::ParseOptions,
          script_kind: tsc_syntax::ScriptKind,
          content_mapped: Option<&Arc<tsc_program::content_mapper::source::ContentMappedSource>>,
@@ -3243,7 +3243,7 @@ fn parse_program_inputs(
             if let Some(info) = content_mapped {
                 address = address.with_content_mapper(info);
             }
-            match documents.get(file_name, text, &address) {
+            match documents.get(file_name, snapshot, &address) {
                 Some(document) => {
                     shared_documents.push(SharedDocument::Found);
                     Some(document)
@@ -3369,7 +3369,7 @@ fn parse_program_inputs(
             };
             if let Some(source) = share(
                 file.name.as_js(),
-                file.text(),
+                file.snapshot(),
                 &parse_options,
                 tsc_syntax::ScriptKind::Json,
                 None,
@@ -3416,7 +3416,7 @@ fn parse_program_inputs(
         if file.module_name.is_none() && file.renamed_dependencies.is_empty() {
             if let Some(source) = share(
                 file.name.as_js(),
-                file.text(),
+                file.snapshot(),
                 &parse_options,
                 parse_options.script_kind,
                 file.content_mapped.as_ref(),

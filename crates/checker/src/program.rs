@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use tsc_binder::{BindData, Binder, Symbol, SymbolArena, SymbolId, SymbolTable};
+use tsc_diagnostics::TextSnapshot;
 use tsc_program::content_mapper::source::ContentMappedSource;
 use tsc_syntax::{NodeArray, NodeArrayId, NodeId, ParseOptions, SourceFile};
 use tsc_types::{IdentityDomain, JsStr, JsString, SymbolFlags, TRANSIENT_SYMBOL_BIT};
@@ -340,28 +341,29 @@ impl DocumentRegistry {
         &self.identity_domain
     }
 
-    /// The document a Program holds for `file_name` with `text` at
-    /// `address` (tsgo `Acquire` finding the key).
+    /// The document a Program holds for `file_name` with the text of
+    /// `snapshot` at `address` (tsgo `Acquire` finding the key).
     pub fn get(
         &self,
         file_name: JsStr<'_>,
-        text: &str,
+        snapshot: &TextSnapshot,
         address: &DocumentAddress,
     ) -> Option<Arc<BoundDocument>> {
+        let key = (file_name.to_owned(), snapshot.text_hash());
         let entries = self.lock();
         entries
-            .get(&(file_name.to_owned(), text_hash(text)))?
+            .get(&key)?
             .iter()
             .filter(|entry| entry.address == *address)
             .find_map(|entry| entry.document.upgrade())
-            .filter(|document| document.source().text() == text)
+            .filter(|document| document.source().snapshot().has_text_of(snapshot))
     }
 
     /// Record a document a Program parsed and bound at `address`, and forget
     /// the entries of the same file and text no Program holds any more.
     pub fn insert(&self, address: DocumentAddress, document: &Arc<BoundDocument>) {
         let source = document.source();
-        let key = (source.file_name.clone(), text_hash(source.text()));
+        let key = (source.file_name.clone(), source.snapshot().text_hash());
         let mut entries = self.lock();
         let slot = entries.entry(key).or_default();
         slot.retain(|entry| entry.document.strong_count() > 0);
@@ -388,18 +390,18 @@ impl DocumentRegistry {
 
     /// tsgo `ParseCache.Acquire` as a Program's loader asks it (the project
     /// system's `compilerHost.GetSourceFile`): the source a Program holds of
-    /// `file_name` with `text`, parsed with `options` in the registry's
-    /// domain.
+    /// `file_name` with the text of `snapshot`, parsed with `options` in the
+    /// registry's domain.
     fn find_parse(
         &self,
         file_name: JsStr<'_>,
-        text: &str,
+        snapshot: &TextSnapshot,
         options: &ParseOptions,
     ) -> Option<tsc_program::CachedParse> {
         let address = DocumentAddress::new(options, &self.identity_domain);
         let document = self
-            .get(file_name, text, &address)
-            .or_else(|| lib_documents().get(file_name, text, &address))?;
+            .get(file_name, snapshot, &address)
+            .or_else(|| lib_documents().get(file_name, snapshot, &address))?;
         let source = Arc::clone(&document.parsed.source);
         Some(tsc_program::CachedParse::new(source, document))
     }
@@ -435,10 +437,10 @@ impl tsc_program::ParseCache for DocumentRegistry {
     fn find(
         &self,
         file_name: JsStr<'_>,
-        text: &str,
+        snapshot: &TextSnapshot,
         options: &ParseOptions,
     ) -> Option<tsc_program::CachedParse> {
-        self.find_parse(file_name, text, options)
+        self.find_parse(file_name, snapshot, options)
     }
 }
 
@@ -446,15 +448,6 @@ impl Default for DocumentRegistry {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// The hash a document's text is found by (tsgo hashes file contents with
-/// xxh3); a hit still compares the text.
-fn text_hash(text: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = rustc_hash::FxHasher::default();
-    text.hash(&mut hasher);
-    hasher.finish()
 }
 
 /// Typed publication failures for the one-shot store. A failed source or bind
