@@ -33,7 +33,7 @@ fn path_of(file_name: &str) -> String {
     file_name.to_owned()
 }
 
-fn names(files: &AliasFiles<'_>) -> Vec<&str> {
+fn names<'a>(files: &'a AliasFiles<'_>) -> Vec<&'a str> {
     files
         .files
         .iter()
