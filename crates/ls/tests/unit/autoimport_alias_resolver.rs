@@ -52,7 +52,11 @@ fn a_file_is_read_and_resolved_once_for_all_the_checkers() {
     let first = Arc::clone(&files.files[0]);
     files.read(
         &mut resolver,
-        &[index, "/repo/lib/gone.ts".to_owned(), "/repo/lib/a.js".to_owned()],
+        &[
+            index,
+            "/repo/lib/gone.ts".to_owned(),
+            "/repo/lib/a.js".to_owned(),
+        ],
     );
     assert_eq!(names(&files), ["/repo/lib/index.ts", "/repo/lib/a.js"]);
     assert!(Arc::ptr_eq(&first, &files.files[0]));
