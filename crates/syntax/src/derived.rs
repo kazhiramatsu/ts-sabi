@@ -1,9 +1,12 @@
 //! What tsgo's `SourceFile` derives from its tree on first use and keeps as
-//! long as the file (ast.go: `nameTableOnce`, `declarationMapMu`). The
-//! language service fills the cells (`tsc_ls`).
+//! long as the file (ast.go: `nameTableOnce`, `declarationMapMu`; its parser
+//! fills the module references). The language service and the checker fill
+//! the cells.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
+
+use tsc_diagnostics::JsString;
 
 use crate::NodeId;
 
@@ -51,6 +54,25 @@ impl DeclarationMap {
             entry
         })
     }
+}
+
+/// What tsgo's `collectExternalModuleReferences` records on a file.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ModuleReferences {
+    /// tsgo `SourceFile.Imports()`: module specifier literals, in tsgo's order.
+    pub imports: Vec<NodeId>,
+    /// tsgo `SourceFile.ModuleAugmentations`: augmentation names.
+    pub module_augmentations: Vec<NodeId>,
+    /// tsgo `SourceFile.AmbientModuleNames`.
+    pub ambient_module_names: Vec<JsString>,
+}
+
+/// The module names a program resolves for a file, in the order of their
+/// resolutions: its imports, then its augmentations.
+#[derive(Debug, Default)]
+pub struct ModuleNames {
+    pub imports: Vec<NodeId>,
+    pub augmentations: Vec<NodeId>,
 }
 
 /// A lazily derived value of a `SourceFile`. It follows from the tree, so a

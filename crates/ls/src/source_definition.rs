@@ -667,7 +667,7 @@ impl<'a> Request<'_, 'a> {
         let file_name = source.file_name.to_string_lossy().into_owned();
         let preferred_mode = resolver.infer_implied_node_format(&file_name);
         let mut files: Vec<String> = Vec::new();
-        for import in collect_external_module_references(source).imports {
+        for &import in &collect_external_module_references(source).imports {
             let module_name = match source.arena.node(import).data() {
                 NodeData::StringLiteral(data) => source
                     .arena

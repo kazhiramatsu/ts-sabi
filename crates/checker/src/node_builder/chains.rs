@@ -1289,7 +1289,7 @@ fn alternative_containing_modules(
     }
     let names = module_name_literals(checker, file_index);
     let mut results = Vec::new();
-    for &import_ref in &names.lists().imports {
+    for &import_ref in &names.imports {
         // resolveExternalModuleName → resolveExternalModule answers an ambient
         // module by name before any mode-keyed host lookup
         // (_tsc.js:49480-49487 precede 49489-49492): `declare module 'x'`

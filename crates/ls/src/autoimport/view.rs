@@ -677,10 +677,10 @@ impl<'r> View<'r> {
     ) -> CheckResult<&[(ModuleId, ExistingImport)]> {
         if self.existing_imports.is_none() {
             let source = checker.binder.source(self.importing_file);
-            let imports = collect_external_module_references(source).imports;
+            let imports = &collect_external_module_references(source).imports;
             let path_of = |file_name: &str| path_key(self.prepared, file_name);
             let mut result = Vec::with_capacity(imports.len());
-            for (index, module_specifier) in imports.into_iter().enumerate() {
+            for (index, &module_specifier) in imports.iter().enumerate() {
                 let source = checker.binder.source(self.importing_file);
                 let Some(node) = try_get_import_from_module_specifier(source, module_specifier)
                 else {
@@ -1425,8 +1425,8 @@ fn should_use_uri_style_node_core_modules(source: &SourceFile) -> Option<bool> {
     let unprefixed = tsc_checker::modules::UNPREFIXED_NODE_CORE_MODULES;
     collect_external_module_references(source)
         .imports
-        .into_iter()
-        .find_map(|import| {
+        .iter()
+        .find_map(|&import| {
             let literal = source.arena.node(import).as_string_literal()?;
             let text = source.arena.text_js(literal.text).to_string_lossy();
             match text.strip_prefix("node:") {

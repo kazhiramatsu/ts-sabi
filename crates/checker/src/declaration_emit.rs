@@ -5,7 +5,6 @@
 //! decisions, while this module owns declaration-emit memoization, alias
 //! painting, and result-shaped accessibility.
 
-use std::cell::RefCell;
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
@@ -25,7 +24,6 @@ use crate::state::{CheckAbort, CheckResult, CheckerState};
 #[derive(Default)]
 pub(crate) struct DeclarationEmitInputs {
     tables: HashMap<usize, DeclarationEmitAliasTable>,
-    pub(crate) module_names: RefCell<HashMap<usize, Arc<DeclarationEmitModuleNames>>>,
     pub(crate) chains: DeclarationChainCacheState,
 }
 
@@ -122,11 +120,6 @@ impl std::ops::Deref for AccessibleSymbolChain {
             Self::Retained(chain) => chain,
         }
     }
-}
-
-pub(crate) struct DeclarationEmitModuleNames {
-    pub(crate) imports: Vec<NodeId>,
-    pub(crate) augmentations: Vec<NodeId>,
 }
 
 struct DeclarationEmitAliasTable {

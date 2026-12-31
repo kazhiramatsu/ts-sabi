@@ -894,7 +894,7 @@ fn declaration_chain_storage_stays_cold_for_excluded_or_unsettled_queries() {
 }
 
 #[test]
-fn declaration_chain_invalidation_and_static_suspension_keep_other_inputs() {
+fn declaration_chains_follow_invalidation_and_static_suspension() {
     let source = "const key = 'field'; class Box { static [key]: number; static field: number; }";
     with_program_state(
         &[("/main.ts", source)],
@@ -913,17 +913,6 @@ fn declaration_chain_invalidation_and_static_suspension_keep_other_inputs() {
             checker
                 .emit_precalculate_declaration_emit_visibility(root)
                 .expect("prepare");
-            let module_names = Arc::new(DeclarationEmitModuleNames {
-                imports: Vec::new(),
-                augmentations: Vec::new(),
-            });
-            checker
-                .declaration_emit_inputs
-                .as_ref()
-                .expect("owner")
-                .module_names
-                .borrow_mut()
-                .insert(0, Arc::clone(&module_names));
             checker
                 .accessible_symbol_chain_at(symbol, SymbolFlags::TYPE, Some(root), false)
                 .expect("cold chain")
@@ -959,17 +948,6 @@ fn declaration_chain_invalidation_and_static_suspension_keep_other_inputs() {
             assert!(!exports.is_empty());
             assert!(prepared_chain_cache(checker).generation > before_static);
             assert!(prepared_chain_cache(checker).answers.is_empty());
-            assert!(Arc::ptr_eq(
-                checker
-                    .declaration_emit_inputs
-                    .as_ref()
-                    .expect("owner")
-                    .module_names
-                    .borrow()
-                    .get(&0)
-                    .expect("retained module inputs"),
-                &module_names
-            ));
             let chain = checker
                 .accessible_symbol_chain_at(symbol, SymbolFlags::TYPE, Some(root), false)
                 .expect("after static binding")

@@ -556,16 +556,15 @@ impl<'a> Navigator<'a> {
                                     .iter()
                                     .filter(|&n| !self.is_reparsed(n))
                                     .collect::<Vec<_>>();
-                                (index, matched) =
-                                    binary_search_unique(visible.len(), |middle| {
-                                        let node = visible[middle];
-                                        let cmp = test_node(node, &mut prev_subtree);
-                                        if cmp < 0 {
-                                            left = self.view_end(node);
-                                            node_after_left = visible.get(middle + 1).copied();
-                                        }
-                                        cmp
-                                    });
+                                (index, matched) = binary_search_unique(visible.len(), |middle| {
+                                    let node = visible[middle];
+                                    let cmp = test_node(node, &mut prev_subtree);
+                                    if cmp < 0 {
+                                        left = self.view_end(node);
+                                        node_after_left = visible.get(middle + 1).copied();
+                                    }
+                                    cmp
+                                });
                                 if matched {
                                     next = Some(visible[index]);
                                 }

@@ -4,24 +4,20 @@
 //! types and, in JavaScript, `require` calls), its module augmentations and
 //! the names of its ambient modules.
 
+pub use tsc_syntax::ModuleReferences;
 use tsc_syntax::{JSDocComment, NodeArrayId, NodeData, NodeId, SourceFile, SyntaxKind};
 use tsc_types::{JsStr, JsString, NodeFlags};
 
 use crate::tree::{for_each_property, tsgo_kind, Property, Tree};
 
-/// What tsgo `collectExternalModuleReferences` records on a file.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct ModuleReferences {
-    /// tsgo `SourceFile.Imports()`: module specifier literals, in tsgo's order.
-    pub imports: Vec<NodeId>,
-    /// tsgo `SourceFile.ModuleAugmentations`: augmentation names.
-    pub module_augmentations: Vec<NodeId>,
-    /// tsgo `SourceFile.AmbientModuleNames`.
-    pub ambient_module_names: Vec<JsString>,
+/// tsgo `collectExternalModuleReferences`, which its parser runs once per
+/// file.
+pub fn collect_external_module_references(file: &SourceFile) -> &ModuleReferences {
+    file.module_references
+        .get_or_init(|| compute_external_module_references(file))
 }
 
-/// tsgo `collectExternalModuleReferences`.
-pub fn collect_external_module_references(file: &SourceFile) -> ModuleReferences {
+fn compute_external_module_references(file: &SourceFile) -> ModuleReferences {
     let mut references = ModuleReferences::default();
     let javascript = is_javascript(file);
     for &statement in statements(file, file.root) {

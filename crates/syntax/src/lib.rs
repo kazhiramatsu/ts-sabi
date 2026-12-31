@@ -33,7 +33,7 @@ use tsc_types::{IdentityDomain, IdentityError};
 
 pub use arena::{NodeArena, NodeArrayRole, SubtreeCopy, SyntaxLeases, SyntaxMemory};
 pub use chars::{is_identifier_part, is_identifier_start};
-pub use derived::{DeclarationMap, DerivedCell, NameTable};
+pub use derived::{DeclarationMap, DerivedCell, ModuleNames, ModuleReferences, NameTable};
 pub use for_each_child::{
     apply_child_slots, child_slots, for_each_child, for_each_child_array, for_each_child_mut,
     for_each_child_mut_for_kind, map_child_slots, try_visit_each_child, ChildSlot, ChildSlots,
@@ -319,6 +319,11 @@ pub struct SourceFile {
     /// tsgo `SourceFile.GetDeclarationMap`, filled on first use by the
     /// language service.
     pub declaration_map: DerivedCell<DeclarationMap>,
+    /// tsgo's module references, filled on first use by the language
+    /// service.
+    pub module_references: DerivedCell<ModuleReferences>,
+    /// The program's module names, filled on first use by the checker.
+    pub module_names: DerivedCell<ModuleNames>,
 }
 
 impl SourceFile {
@@ -402,6 +407,8 @@ impl SourceFile {
             jsdoc_hosted: JsDocHostedCell::default(),
             name_table: DerivedCell::default(),
             declaration_map: DerivedCell::default(),
+            module_references: DerivedCell::default(),
+            module_names: DerivedCell::default(),
         }
     }
 

@@ -112,7 +112,7 @@ fn make_fix<'a>(
             catalog,
         )),
         AutoImportFixKind::ADD_TO_EXISTING => {
-            let imports = collect_external_module_references(file).imports;
+            let imports = &collect_external_module_references(file).imports;
             let Some(&module_specifier) = imports.get(auto_import.import_index as usize) else {
                 panic!("import index out of range");
             };
