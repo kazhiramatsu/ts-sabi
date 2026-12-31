@@ -1,24 +1,134 @@
 # tsc-rs
 
-A TypeScript compiler written in Rust.
+## What is tsc-rs?
 
-It follows TypeScript 7.1's `tsc` (the native compiler, `tsgo`): the same
-`tsconfig.json`, the same command line, the same diagnostics and the same
-output files. This page is about how fast it is; for everything else, what
-you know about `tsc` applies.
+A TypeScript compiler written in Rust. It does what `tsc` of TypeScript 7.1
+does (the native compiler, `tsgo`), with the same `tsconfig.json`, the same
+command line and the same output, in [about a third of the time and
+memory](#performance).
+
+It type-checks, writes JavaScript, declaration files and source maps, watches,
+builds project references and serves editors, all from one executable that does
+not need Node.js.
+
+## Why tsc-rs?
+
+- **`tsgo` is the specification.** Diagnostics and output files are to be the
+  same byte for byte. There is no dialect, no extra rule and no stricter mode;
+  a difference is a bug.
+- **Faster by doing the work cheaper, not by leaving it out.** No check is
+  skipped for speed. A speed-up that could change an answer stays behind a
+  switch that is off by default.
+- **The same answer every time.** By default, which checker thread gets a file
+  follows from the program alone, never from timing.
+- **Every change is verified.** A change to the compiler is merged only after
+  TypeScript's own test suite passed and its output on eight real projects was
+  compared with the previous build's.
+
+## Quick Start
+
+You need macOS or Linux, [Rust (rustup)](https://www.rust-lang.org/tools/install),
+Git and a native linker (on macOS, the Xcode Command Line Tools). There are no
+prebuilt binaries for TypeScript 7.1 yet.
 
 ```sh
 git clone https://github.com/kazhiramatsu/tsc-rs.git && cd tsc-rs
-cargo install --locked --path crates/cli   # installs tsc-rs into ~/.cargo/bin
-tsc-rs -p .                                # use it like tsc
+cargo install --locked --path crates/cli   # builds for some minutes, installs into ~/.cargo/bin
+tsc-rs --noEmit -p examples/type-check     # check the example project
 ```
+
+The example contains one mistake:
+
+```text
+examples/type-check/main.ts:1:7 - error TS2322: Type 'string' is not assignable to type 'number'.
+
+1 const count: number = "three";
+        ~~~~~
+
+
+Found 1 error in examples/type-check/main.ts:1
+```
+
+Then run it in a project of your own, with its dependencies installed:
+
+```sh
+tsc-rs --noEmit -p .
+```
+
+## Examples
+
+**In `package.json`.** Write `tsc-rs` where the scripts say `tsc`:
+
+```json
+{ "scripts": { "build": "tsc-rs -p .", "typecheck": "tsc-rs --noEmit -p ." } }
+```
+
+**While you work, and in a monorepo:**
+
+```sh
+tsc-rs --noEmit --watch -p .   # check again on every change
+tsc-rs -b                      # build the project and the projects it references
+```
+
+**On a machine with many cores,** let the check use more of them:
+
+```sh
+TSRS_FAST=1 tsc-rs --noEmit -p .
+```
+
+**With Astro or Vue files,** list the npm package that turns them into
+TypeScript (a content mapper) in `tsconfig.json`, and allow tsc-rs to start it:
+
+```json
+{ "contentMappers": [{ "package": "@astrojs/ts-content-mapper", "extensions": [".astro"] }] }
+```
+
+```sh
+tsc-rs --runExternalCode --noEmit -p .
+```
+
+**From a Rust program,** without starting another process:
+
+```toml
+[dependencies]
+tsc-compiler = { package = "tsc-rs-compiler", git = "https://github.com/kazhiramatsu/tsc-rs" }
+```
+
+```rust
+fn main() {
+    let arguments = ["--noEmit", "-p", "."].map(String::from);
+    let output = tsc_compiler::run_cli(&arguments);
+    print!("{}", output.stdout());
+    std::process::exit(output.exit_code());
+}
+```
+
+More options: [Usage](docs/usage.md).
+
+## What it adds to tsc
+
+- **A compiler you can build into a Rust program.** The crates load, check and
+  compile a project in your process and return diagnostics as values and
+  output files in memory. The file system, clock and environment can be your
+  own, so a project need not exist on disk.
+  [Rust API](docs/rust-api.md) (experimental)
+- **A fast preset.** `TSRS_FAST=1` runs as many checkers as the machine and
+  the program can use, keeps related files together and lets a checker that is
+  done take work from the others.
+  [How it works](docs/performance.md#the-fast-preset)
+- **A check that learns the project.** With `TSRS_LANE_PROFILE=<file>` a run
+  records what each file cost, and later runs level their checkers by it:
+  6 to 17 % less time on six of the eight projects below, no gain on the other
+  two, and the same diagnostics.
+  [The lane profile](docs/performance.md#the-lane-profile)
+- **Little `unsafe`.** The parser, binder, checker and emitter forbid it. It
+  is kept in two storage crates and the command's start-up code.
 
 ## Performance
 
 Type check (`--noEmit`) of eight open-source projects: wall-clock time and
-peak memory, median of 27 runs (three windows of 9) on an Apple M5 (4
-performance and 6 efficiency cores, 32 GiB), November 28, 2026. Every compiler
-ran with its default settings.
+peak memory at the default settings, median of 27 runs on an Apple M5 (4
+performance and 6 efficiency cores, 32 GiB), November 28, 2026.
 
 | Project | tsgo | tsrs | tsc-rs |
 | --- | ---: | ---: | ---: |
@@ -31,14 +141,9 @@ ran with its default settings.
 | TypeScript `src/compiler` | 0.35 s · 367 MiB | 0.14 s · 139 MiB | 0.14 s · 154 MiB |
 | hono | 0.16 s · 261 MiB | 0.06 s · 109 MiB | 0.05 s · 103 MiB |
 
-tsc-rs printed exactly `tsgo`'s diagnostics on all eight projects.
+tsc-rs printed exactly `tsgo`'s diagnostics on all eight.
 
-tsrs and tsc-rs each have an opt-in mode that spreads the check over more
-cores and may report a few diagnostics differently from `tsgo`: `--fast` in
-tsrs, the environment variable `TSRS_FAST=1` in tsc-rs. In both, the pool
-follows the machine and the checkers take files from each other as they
-finish, so a program whose diagnostics depend on the order of checking can
-print differently from run to run.
+With the opt-in modes that use more cores:
 
 | Project | tsrs `--fast` | tsc-rs `TSRS_FAST=1` |
 | --- | ---: | ---: |
@@ -51,19 +156,81 @@ print differently from run to run.
 | TypeScript `src/compiler` | 0.12 s · 137 MiB | 0.12 s · 158 MiB |
 | hono | 0.04 s · 95 MiB | 0.05 s · 103 MiB |
 
-- `tsgo` is TypeScript 7.1 built from the commit tsc-rs follows
-  (`aa814927`). [tsrs](https://github.com/oxc-project/tsrs) is version
-  7.1.0-beta.tsrs3.
-- tsrs and tsc-rs were both built from source as plain release builds,
-  without profile-guided optimization (PGO). The binaries tsrs publishes are
-  PGO builds.
-- Method, more measurements and the fast preset:
-  [docs/performance.md](docs/performance.md).
+- `tsgo` is TypeScript 7.1 at the commit tsc-rs follows (`aa814927`).
+  [tsrs](https://github.com/oxc-project/tsrs), another port to Rust, is
+  version 7.1.0-beta.tsrs3.
+- Both Rust compilers are plain release builds, without profile-guided
+  optimization (PGO). The binaries tsrs publishes are PGO builds.
+- On Linux tsc-rs is faster than tsrs on all eight as well, by 5 to 19 %, but
+  needs more memory on seven of them, up to 2.3 times as much (default
+  settings, [GitHub's hosted machines](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52990476399),
+  January 1, 2027).
+- Method and more measurements: [docs/performance.md](docs/performance.md).
 
-## Everything else
+## Compatibility & Limitations
 
-The same as `tsc`. [Usage](docs/usage.md) (install, options, content
-mappers, language server, API server, Rust API) ·
-[Compatibility](docs/compatibility.md) (how it is checked against `tsgo`,
-and the differences that remain) · [Development](docs/setup.md) ·
-[MIT license](LICENSE)
+tsc-rs follows TypeScript 7.1 at commit `aa814927`, a development version.
+
+| Compared with `tsgo` | Same |
+| --- | --- |
+| TypeScript's test suite, every configuration `tsgo`'s runner compares | 13,577 of 13,577 |
+| DefinitelyTyped, diagnostics of each package | 9,067 of 9,067 |
+| Emitted files of the eight projects above | 53,137 of 53,137 |
+| Language server sessions of TypeScript's tests | 4,583 of 4,584 |
+
+What to know before you use it:
+
+- **Output can differ under `TSRS_FAST=1`.** A program whose diagnostics
+  depend on the order of checking may print a few of them differently, also
+  from run to run. The default does not have this.
+- **The language server, the API server and the Rust API are experimental.**
+  The language server has not been tried in editors yet.
+- **TypeScript 7 removed options,** such as `baseUrl`, `outFile` and
+  `target: "es5"`; they are errors here too. For TypeScript 6.0 there is
+  [release v0.1.0](https://github.com/kazhiramatsu/tsc-rs/releases/tag/v0.1.0).
+- **Windows is not supported yet.** tsc-rs does not build there.
+- `-b` builds one project at a time.
+
+The full account, with every known difference:
+[docs/compatibility.md](docs/compatibility.md).
+
+## How it works
+
+A run has four phases, and each uses several threads:
+
+| Phase | What happens |
+| --- | --- |
+| **Load** | Reads `tsconfig.json`, then parses the files and resolves their imports. The standard library is part of the executable. |
+| **Bind** | Collects each file's declarations into symbols, while other files are still loading. |
+| **Check** | Four checkers divide the files as `tsgo` divides them. Each has its own type tables. |
+| **Emit** | Turns the files into JavaScript, declarations and source maps and writes them. |
+
+Two decisions shape the data:
+
+- **Compact records.** Syntax nodes, symbols and types are fixed-size records
+  that never move and are named by 32-bit numbers. A node's address follows
+  from its number, so reading it takes no lookup.
+- **Memory in blocks.** Records are allocated in large blocks. A checker that
+  has finished gives its blocks back whole, for another to use, instead of
+  freeing its records one by one.
+
+The code is a set of crates that follow the phases: `program` (load), `syntax`,
+`binder`, `checker`, `emitter`, `compiler` (the driver), `ls` and `lsp` (the
+language server), over `store` and `arena` (the records). The design documents
+start at [docs/design](docs/design/README.md).
+
+## Development & License
+
+```sh
+cargo build --release          # target/release/tsc-rs
+cargo test -p tsc-rs-checker   # the tests of one crate
+```
+
+A pull request runs the workspace's tests, TypeScript's test suite and the
+comparison on the eight projects on GitHub Actions. Requirements, the checks
+and how to run them: [docs/setup.md](docs/setup.md).
+
+tsc-rs is released under the [MIT license](LICENSE). The TypeScript files
+under `vendor/`, among them the standard library declarations built into the
+executable, are Microsoft's
+([TypeScript](https://github.com/microsoft/TypeScript), Apache License 2.0).

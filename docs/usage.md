@@ -6,8 +6,8 @@ the Rust API). What differs from `tsc`: [compatibility.md](compatibility.md).
 
 ## Install
 
-Requires [Rust (rustup)](https://www.rust-lang.org/tools/install), Git and a
-native linker (on macOS, the Xcode Command Line Tools).
+Requires macOS or Linux, [Rust (rustup)](https://www.rust-lang.org/tools/install),
+Git and a native linker (on macOS, the Xcode Command Line Tools).
 
 ```sh
 git clone https://github.com/kazhiramatsu/tsc-rs.git

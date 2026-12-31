@@ -69,7 +69,7 @@ depth, run the session on a thread built with
 
 The API reads the standard library declarations from the directory given to
 `LibraryCatalog::typescript_7_1`; the checked-in
-`vendor/typescript-native/7.1.0-dev-19dadef8/upstream/tsc/internal/bundled/libs`
+`vendor/typescript-native/7.1.0-dev-aa814927/upstream/tsc/internal/bundled/libs`
 supplies the matching files. The copy embedded in the `tsc-rs` executable
 is not exposed through the API.
 
@@ -83,7 +83,7 @@ against the included TypeScript example:
 ```sh
 cargo run --locked --manifest-path crates/compiler/Cargo.toml --example type_check -- \
   examples/type-check/tsconfig.json \
-  vendor/typescript-native/7.1.0-dev-19dadef8/upstream/tsc/internal/bundled/libs
+  vendor/typescript-native/7.1.0-dev-aa814927/upstream/tsc/internal/bundled/libs
 ```
 
 The arguments are the configuration file and the directory containing
@@ -201,7 +201,7 @@ application's `src/main.rs`, then run it from that application's directory:
 
 ```sh
 cargo run -- ../tsc-rs/examples/type-check/tsconfig.json \
-  ../tsc-rs/vendor/typescript-native/7.1.0-dev-19dadef8/upstream/tsc/internal/bundled/libs
+  ../tsc-rs/vendor/typescript-native/7.1.0-dev-aa814927/upstream/tsc/internal/bundled/libs
 ```
 
 To integrate it into your own code, reuse the example's `check_project`

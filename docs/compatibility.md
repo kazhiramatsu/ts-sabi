@@ -91,6 +91,8 @@ tsc 6.0.3 compatibility is complete in release
   [#1002](https://github.com/kazhiramatsu/tsc-rs/pull/1002),
   [#1005](https://github.com/kazhiramatsu/tsc-rs/pull/1005) and
   [#1010](https://github.com/kazhiramatsu/tsc-rs/pull/1010).
+- Windows is not supported: the storage crate `arena` supports 64-bit Unix and
+  wasm32 only, so tsc-rs does not build there (checked on January 1, 2027).
 - The [language server](usage.md#language-server-experimental) is incomplete and
   untested in editors.
 - `-b` builds projects one at a time.
