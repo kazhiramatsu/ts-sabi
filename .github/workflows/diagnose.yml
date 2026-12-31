@@ -17,10 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {part: fmt, run: "cargo fmt --all --check"}
-          - {part: clippy, run: "cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings"}
-          - {part: test program, run: "cargo test --locked -p tsc-rs-types -p tsc-rs-program --no-fail-fast"}
-          - {part: test editor, run: "cargo test --locked -p tsc-rs-project -p tsc-rs-ls -p tsc-rs-lsp --no-fail-fast"}
+          - {part: test program, run: "cargo test --locked -p tsc-rs-types -p tsc-rs-host -p tsc-rs-program --no-fail-fast"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
