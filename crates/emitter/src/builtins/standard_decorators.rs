@@ -856,6 +856,23 @@ impl<'context> StandardDecoratorVisitor<'context> {
                 && flags.contains(TransformFlags::CONTAINS_LEXICAL_SUPER))
     }
 
+    /// Whether `original` is returned unvisited, as tsgo's `visit` returns a
+    /// node `shouldVisitNode` refuses. The flags of a parsed node describe
+    /// its whole subtree, and so do those of its updates: no earlier
+    /// transform adds a decorator under an updated node (see
+    /// EsNextVisitor::visit). Where a class receiver is being replaced the
+    /// answer needs the `this` and `super` an earlier transform may have made
+    /// as well, so there only a parsed node is taken at its flags. Any other
+    /// subtree is walked.
+    fn maps_to_itself(&self, original: TransformNode) -> Result<bool, TransformError> {
+        if self.should_visit_node(original) {
+            return Ok(false);
+        }
+        let arena = self.context.arena();
+        Ok(arena.is_parsed_node(original)?
+            || (self.receiver_class_this.is_none() && arena.transform_flags_complete(original)))
+    }
+
     fn visit_with_value_use(
         &mut self,
         id: NodeId,
@@ -877,12 +894,10 @@ impl<'context> StandardDecoratorVisitor<'context> {
             );
         // tsc `visitor` returns an unaffected subtree unchanged; the
         // discarded-value forms above take their own handlers first
-        // (discardedValueVisitor, _tsc.js:99183-99210). Only parsed nodes
-        // carry exact flags; a subtree synthesized by an earlier transform is
-        // always walked (see EsNextVisitor::visit). Class elements never take
-        // this shortcut: tsc reaches them through classElementVisitor, which
-        // does not consult shouldVisitNode, and an undecorated member of a
-        // decorated class still receives the pending decorator evaluations
+        // (discardedValueVisitor, _tsc.js:99183-99210). Class elements never
+        // take this shortcut: tsc reaches them through classElementVisitor,
+        // which does not consult shouldVisitNode, and an undecorated member of
+        // a decorated class still receives the pending decorator evaluations
         // of the members before it (its computed name carries them).
         let class_element = matches!(
             kind,
@@ -896,11 +911,7 @@ impl<'context> StandardDecoratorVisitor<'context> {
                 | SyntaxKind::IndexSignature
                 | SyntaxKind::ComputedPropertyName
         );
-        if !mode_sensitive
-            && !class_element
-            && self.context.arena().is_parsed_node(original)?
-            && !self.should_visit_node(original)
-        {
+        if !mode_sensitive && !class_element && self.maps_to_itself(original)? {
             return Ok(Some(id));
         }
         let record = *self.context.arena().node(original)?;
@@ -1448,6 +1459,9 @@ impl<'context> StandardDecoratorVisitor<'context> {
             return Ok(expanded.iter().copied().map(|id| self.node(id)).collect());
         }
         let original = self.node(id);
+        if self.maps_to_itself(original)? {
+            return Ok(vec![original]);
+        }
         let record = *self.context.arena().node(original)?;
         let Some(mut data) = record.as_class_declaration() else {
             return Err(TransformError::RequiredChildRemoved {

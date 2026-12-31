@@ -3979,6 +3979,158 @@ fn common_js_publishes_the_standard_decorator_synthetic_named_export() {
     assert!(output.ends_with("exports.C = C;\n"), "{output}");
 }
 
+/// The statements of `source_text` after the TypeScript transform and, when
+/// `decorators` is set, the standard decorators transform, with the number of
+/// nodes of the arena and the printed source.
+fn statements_after_standard_decorators(
+    source_text: &str,
+    decorators: bool,
+) -> (Vec<NodeId>, usize, String) {
+    let parsed = parse_source_file(
+        "undecorated-statements.ts",
+        source_text,
+        ParseOptions::default(),
+        None,
+    );
+    assert!(parsed.parse_diagnostics.is_empty());
+    let resolver = EnumBindingResolver::new(&parsed);
+    let mut arena = TransformArena::new();
+    let source = arena.add_source(&parsed, Some(SourceFileId::from_raw(0)));
+    let options = CompilerOptions {
+        target: Some(ScriptTarget::ES2022.bits()),
+        always_strict: Some(false),
+        ..CompilerOptions::default()
+    };
+    let mut transformers = vec![transform_type_script(&options, &resolver)];
+    if decorators {
+        transformers.push(transform_standard_decorators(&options));
+    }
+    let mut result = transform_nodes(
+        arena,
+        vec![TransformRoot::SourceFile(source)],
+        transformers,
+        false,
+    )
+    .expect("standard decorators transform");
+    let arena = result.arena();
+    let syntax = arena.source(source).expect("transform source").syntax();
+    let root = arena.root(source).expect("transformed source root");
+    let record = arena.node(root).expect("root record");
+    let mut statements = Vec::new();
+    for_each_child(&syntax.arena, record, |child| {
+        statements.push(child);
+        false
+    });
+    let nodes = arena.node_count();
+    let printed = create_printer(
+        PrinterOptions::new(NewLineKind::LineFeed).with_target(ScriptTarget::ES2022),
+    )
+    .print(&mut result, PrintRequest::SourceFile(source), None)
+    .expect("print standard decorators transform")
+    .text()
+    .to_owned();
+    (statements, nodes, printed)
+}
+
+#[test]
+fn standard_decorators_return_undecorated_statements_as_they_are() {
+    // The TypeScript transform rebuilds every statement here: each has a type
+    // to remove.
+    let undecorated = concat!(
+        "class Plain {\n",
+        "    field: number = 1;\n",
+        "    method(value: string): this { super.toString(); return this; }\n",
+        "}\n",
+        "function call(value: number) { return () => value as number; }\n",
+        "export const made = class { own: string = \"\"; };\n",
+    );
+    let before = statements_after_standard_decorators(undecorated, false);
+    let after = statements_after_standard_decorators(undecorated, true);
+    assert_eq!(after, before);
+    assert_eq!(
+        after.2,
+        concat!(
+            "class Plain {\n",
+            "    field = 1;\n",
+            "    method(value) { super.toString(); return this; }\n",
+            "}\n",
+            "function call(value) { return () => value; }\n",
+            "export const made = class {\n",
+            "    own = \"\";\n",
+            "};\n",
+        )
+    );
+
+    // Beside a decorated class, and with an undecorated class in one of its
+    // members, whose `this` is its own.
+    let decorated = concat!(
+        "@dec class Decorated {\n",
+        "    static made = () => { class Inner { self: unknown = this; } return Inner; };\n",
+        "}\n",
+    );
+    let source_text = format!("{undecorated}{decorated}");
+    let (before, _, _) = statements_after_standard_decorators(&source_text, false);
+    let (after, _, printed) = statements_after_standard_decorators(&source_text, true);
+    let plain = |statements: &[NodeId]| -> Vec<NodeId> {
+        statements
+            .iter()
+            .copied()
+            .filter(|statement| before.contains(statement))
+            .take(3)
+            .collect()
+    };
+    assert_eq!(plain(&after), before[..3]);
+    assert!(printed.contains("__esDecorate("), "{printed}");
+    assert!(
+        printed.contains("class Inner {\n") && printed.contains("self = this;"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn target_temps_avoid_the_names_an_earlier_transform_removed() {
+    // `_a` is a type's name only. tsgo names a temp against the identifiers of
+    // the parsed file, whatever is left of them in the tree.
+    let parsed = parse_source_file(
+        "removed-names.ts",
+        concat!(
+            "interface _a { value: number }\n",
+            "export const first = (call() as _a | undefined)?.value ?? _c;\n",
+        ),
+        ParseOptions::default(),
+        None,
+    );
+    let resolver = EnumBindingResolver::new(&parsed);
+    let mut arena = TransformArena::new();
+    let source = arena.add_source(&parsed, Some(SourceFileId::from_raw(0)));
+    let options = CompilerOptions {
+        target: Some(ScriptTarget::ES2019.bits()),
+        always_strict: Some(false),
+        ..CompilerOptions::default()
+    };
+    let mut result = transform_nodes(
+        arena,
+        vec![TransformRoot::SourceFile(source)],
+        vec![
+            transform_type_script(&options, &resolver),
+            transform_es2020(&options),
+        ],
+        false,
+    )
+    .expect("ES2019 transform");
+    let printed = create_printer(
+        PrinterOptions::new(NewLineKind::LineFeed).with_target(ScriptTarget::ES2019),
+    )
+    .print(&mut result, PrintRequest::SourceFile(source), None)
+    .expect("print ES2019 transform")
+    .text()
+    .to_owned();
+    assert!(!printed.contains("_a"), "{printed}");
+    assert!(printed.contains("_b"), "{printed}");
+    assert!(printed.contains("_d"), "{printed}");
+    assert_eq!(printed.matches("_c").count(), 1, "{printed}");
+}
+
 #[test]
 fn standard_decorator_class_references_preserve_parsed_and_generated_identity() {
     let parsed = parse_source_file(
