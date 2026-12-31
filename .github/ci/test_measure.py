@@ -56,12 +56,13 @@ SECONDS = {"base": 1, "head": 0.5, "tsrs": 0.625, "tsgo": 2}
 
 
 def compiler(command):
-    return Path(command[0]).parent.name.removeprefix("compiler-")
+    side = Path(command[0]).parent.name.removeprefix("compiler-")
+    return "base" if side == "again" else side
 
 
 class Project(unittest.TestCase):
     def setUp(self):
-        self.commands = []
+        self.commands, self.files = [], []
 
     def measure(self, part, amount, sample=None, built=measure.BUILT, **more):
         """Measure hono with stand-ins for the compilers."""
@@ -81,6 +82,7 @@ class Project(unittest.TestCase):
 
     def sample(self, command, prefix, directory, env, count=False, timeout=0):
         self.commands.append((compiler(command), command[5:], {name for name in env if name.startswith("TSRS_")}))
+        self.files.append((prefix.name, command[0], Path(command[0]).read_bytes()))
         if "--outDir" in command:
             (Path(command[-1]) / "a.js").touch()
         seconds = SECONDS[compiler(command)]
@@ -98,6 +100,16 @@ class Project(unittest.TestCase):
                     self.assertEqual(sorted(order[place::sides]),
                                      sorted([*measure.SIDES, *measure.others_with(setting)] * (20 // sides)))
         self.assertEqual({row["number"] for row in found["rows"]}, set(range(1, 21)))
+
+    def test_every_round_runs_new_copies(self):
+        self.measure("time", 2)
+        rounds = {}
+        for label, file, content in self.files:
+            number, side = label.split("-")[0], label.rsplit("-", 1)[1]
+            rounds.setdefault(number, {})[side] = file
+            self.assertEqual(content, b"base" if side == "again" else side.encode())
+        self.assertEqual({number: len(set(files.values())) for number, files in rounds.items()}, {"0": 5, "1": 5, "2": 5})
+        self.assertEqual(len({file for files in rounds.values() for file in files.values()}), 15)
 
     def test_only_the_cells_asked_for(self):
         found = self.measure("time", 2, cells=["emit, preset", "--noEmit, one thread"])

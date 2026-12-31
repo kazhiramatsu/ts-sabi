@@ -138,7 +138,8 @@ neither the compiler nor the comparison skips these jobs. The `compare` job
 requires all the others to succeed. Nothing is timed.
 
 `.github/workflows/kpi.yml` measures a change against its base and tsrs on the
-same eight projects and judges it by the [KPIs](kpi.md): time, peak memory and
+same eight projects, as a compiler and as an editor's language server, and
+judges it by the [KPIs](kpi.md): time, peak memory and
 the lead over tsrs. It runs on pull requests that change the compiler, after
 their merge, and by hand for any two revisions.
 

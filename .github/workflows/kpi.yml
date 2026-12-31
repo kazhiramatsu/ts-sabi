@@ -1,7 +1,8 @@
 # The KPIs of docs/kpi.md: a change against its base and tsrs in time and peak
-# memory on the eight projects of compare.yml. What looks worse is measured
-# again on another machine before it fails. After a merge the result goes to
-# the history on the branch `kpi`. By hand it measures any two revisions.
+# memory on the eight projects of compare.yml, as a compiler and as the
+# language server of an editor. What looks worse is measured again on another
+# machine before it fails. After a merge the result goes to the history on the
+# branch `kpi`. By hand it measures any two revisions.
 name: kpi
 
 on:
@@ -27,6 +28,11 @@ on:
         type: choice
         options: [all, hono, zod, effect, typescript, next, vscode, playwright, vue]
         default: all
+      part:
+        description: What to measure
+        type: choice
+        options: [both, compiler, editor]
+        default: both
       rounds:
         description: Most rounds of the timed runs
         type: number
@@ -36,7 +42,7 @@ on:
         type: boolean
         default: false
       instructions:
-        description: Count the instructions too (Cachegrind)
+        description: Count the compiler's instructions too (Cachegrind)
         type: boolean
         default: false
 
@@ -74,6 +80,7 @@ jobs:
       - name: Test the measuring scripts
         run: |
           python3 .github/ci/test_measure.py
+          python3 .github/ci/test_editor.py
           python3 .github/ci/test_kpi.py
           python3 .github/ci/test_pgo.py MeasurementTests
       - id: range
@@ -106,7 +113,7 @@ jobs:
             # Whatever the compilers are built from; for a pull request also the measurement itself.
             paths=(crates vendor Cargo.toml Cargo.lock rust-toolchain.toml .cargo)
             if [[ "$EVENT" == pull_request ]]; then
-              paths+=(.github/ci/compare.py .github/ci/measure.py .github/ci/pgo_measure.py .github/ci/kpi.py .github/workflows/kpi.yml)
+              paths+=(.github/ci/compare.py .github/ci/measure.py .github/ci/pgo_measure.py .github/ci/editor.py .github/ci/kpi.py .github/workflows/kpi.yml)
             fi
             if git diff --quiet "$base" "$head" -- "${paths[@]}"; then
               selected=false
@@ -120,6 +127,7 @@ jobs:
           HEAD: ${{ steps.range.outputs.head }}
           TSGO: ${{ inputs.tsgo || false }}
           COUNT: ${{ inputs.instructions || false }}
+          PART: ${{ inputs.part || 'both' }}
           PROJECT: ${{ inputs.project || 'all' }}
         run: |
           set -euo pipefail
@@ -143,7 +151,9 @@ jobs:
           else
             jq -cn --arg project "$PROJECT" -r '"projects=\([$project] | tojson)"'
           fi | tee -a "$GITHUB_OUTPUT"
-          if [[ "$COUNT" == true ]]; then echo 'parts=["time","count"]'; else echo 'parts=["time"]'; fi | tee -a "$GITHUB_OUTPUT"
+          jq -cn --arg part "$PART" --argjson count "$COUNT" -r '
+            [(if $part != "editor" then "time" else empty end), (if $part != "compiler" then "editor" else empty end),
+             (if $count then "count" else empty end)] | "parts=\(tojson)"' | tee -a "$GITHUB_OUTPUT"
 
   build:
     name: build (${{ matrix.side }})
@@ -239,25 +249,29 @@ jobs:
           path: ${{ runner.temp }}/compilers
       - name: Measure
         env:
-          PART: ${{ matrix.part || 'time' }}
+          PART: ${{ matrix.part }}
           PROJECT: ${{ matrix.project }}
           CELLS: ${{ matrix.cells }}
-          # The second time only a few cells, and more rounds of them.
-          ROUNDS: ${{ matrix.cells && 30 || inputs.rounds || 15 }}
+          # The second time only a few cells of the compiler, and more rounds.
+          ROUNDS: ${{ matrix.part == 'editor' && (matrix.cells && 20 || inputs.rounds || 10) || matrix.cells && 30 || inputs.rounds || 15 }}
           MINUTES: ${{ matrix.project == 'vscode' && 40 || 15 }}
         run: |
           set -euo pipefail
           chmod +x "$RUNNER_TEMP"/compilers/*/compiler
-          cells=()
-          if [[ -n "$CELLS" ]]; then mapfile -t cells <<< "$CELLS"; fi
-          if [[ "$PART" == count ]]; then amount=(3); else amount=("$ROUNDS" "$MINUTES"); fi
-          python3 .github/ci/measure.py "$PART" "$PROJECT" "$RUNNER_TEMP/project" \
-            "$RUNNER_TEMP/compilers" "$RUNNER_TEMP/measurement" "${amount[@]}" "${cells[@]}"
+          places=("$RUNNER_TEMP/project" "$RUNNER_TEMP/compilers" "$RUNNER_TEMP/measurement")
+          if [[ "$PART" == editor ]]; then
+            python3 .github/ci/editor.py measure "$PROJECT" "${places[@]}" "$ROUNDS" "$MINUTES"
+          else
+            cells=()
+            if [[ -n "$CELLS" ]]; then mapfile -t cells <<< "$CELLS"; fi
+            if [[ "$PART" == count ]]; then amount=(3); else amount=("$ROUNDS" "$MINUTES"); fi
+            python3 .github/ci/measure.py "$PART" "$PROJECT" "${places[@]}" "${amount[@]}" "${cells[@]}"
+          fi
       - name: Keep the runs, also of an unfinished measurement
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ${{ matrix.cells && 'again' || 'measurement' }}-${{ matrix.project }}-${{ matrix.part || 'time' }}
+          name: ${{ matrix.cells && 'again' || 'measurement' }}-${{ matrix.project }}-${{ matrix.part }}
           path: ${{ runner.temp }}/measurement
           retention-days: 90
           if-no-files-found: warn
@@ -285,7 +299,7 @@ jobs:
           echo "matrix=$matrix" | tee -a "$GITHUB_OUTPUT"
 
   again:
-    name: ${{ matrix.project }} (again)
+    name: ${{ matrix.project }} (${{ matrix.part }}, again)
     needs: suspects
     if: needs.suspects.outputs.matrix != '[]'
     runs-on: ubuntu-latest
@@ -341,7 +355,9 @@ jobs:
           fi
           status=0
           python3 .github/ci/kpi.py judge "$RUNNER_TEMP/first" "$RUNNER_TEMP/second" "$RUNNER_TEMP/result/kpi.json" "${accepted[@]}" || status=$?
-          python3 .github/ci/measure.py report "$RUNNER_TEMP/first" > "$RUNNER_TEMP/result/details.md"
+          for script in measure editor; do
+            python3 ".github/ci/$script.py" report "$RUNNER_TEMP/first"
+          done > "$RUNNER_TEMP/result/details.md"
           exit "$status"
       - if: always() && needs.plan.outputs.selected == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
