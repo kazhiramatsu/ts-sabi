@@ -1,7 +1,7 @@
-name: diagnose the language server
+name: memory of the language server
 on:
   push:
-    branches: [diag/lsp]
+    branches: [diag/lsp-memory]
 permissions:
   contents: read
 env:
@@ -17,8 +17,10 @@ jobs:
       matrix:
         include:
           - {side: base, repository: "${{ github.repository }}", ref: a022d415c0f166a2ea6e5769c95c315828cbbda1, package: tsc-rs-cli, binary: tsc-rs}
-          - {side: head, repository: "${{ github.repository }}", ref: 91714bf8f25e3b8d72b6f289c6bcb07977883ccd, package: tsc-rs-cli, binary: tsc-rs}
-          - {side: tsrs, repository: oxc-project/tsrs, ref: v7.1.0-beta.tsrs3, package: tsrs_cli, binary: tsrs}
+          - {side: head, repository: "${{ github.repository }}", ref: e0dc4288dd7640bb9c344aa9a45174c91f3d5b1e, package: tsc-rs-cli, binary: tsc-rs}
+          - {side: threads, repository: "${{ github.repository }}", ref: 72430f08f6821ecdbc01446e4791786974c9fde8, package: tsc-rs-cli, binary: tsc-rs}
+          - {side: rooms, repository: "${{ github.repository }}", ref: ac700bf309f9565e013a43af791b233271ee8cb6, package: tsc-rs-cli, binary: tsc-rs}
+          - {side: idle, repository: "${{ github.repository }}", ref: f33aa8f33636245059052cb3c485a2af601c6354, package: tsc-rs-cli, binary: tsc-rs}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -39,39 +41,15 @@ jobs:
           path: compiler
           retention-days: 30
           if-no-files-found: error
-  tsgo:
-    name: build (tsgo)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts
-      - name: Build tsgo at the commit this compiler follows
-        run: |
-          set -euo pipefail
-          python3 scripts/typescript7.py setup
-          python3 scripts/typescript7.py build
-          mkdir compiler
-          cp target/typescript7/bin/tsc compiler/compiler
-          git -C target/typescript7/upstream rev-parse HEAD > compiler/revision
-          sha256sum compiler/*
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: compiler-tsgo
-          path: compiler
-          retention-days: 30
-          if-no-files-found: error
   project:
     name: ${{ matrix.project }}
-    needs: [build, tsgo]
+    needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        project: [hono, zod, effect, typescript, next, vscode, playwright, vue]
+        project: [hono, typescript, next, playwright]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -93,7 +71,7 @@ jobs:
           chmod +x "$RUNNER_TEMP"/compilers/*/compiler
           grep -m1 "model name" /proc/cpuinfo
           python3 .github/ci/lsp_measure.py measure "${{ matrix.project }}" "$RUNNER_TEMP/project" \
-            "$RUNNER_TEMP/compilers" "$RUNNER_TEMP/measurement" 5
+            "$RUNNER_TEMP/compilers" "$RUNNER_TEMP/measurement" 2
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

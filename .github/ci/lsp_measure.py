@@ -186,6 +186,9 @@ class Server:
             elif message.get("id") in waiting:
                 index, sent = waiting.pop(message["id"])
                 answers[index] = requests[index][0], arrived - sent, message
+        statm = Path(f"/proc/{self.process.pid}/statm").read_text().split()
+        self.resident = getattr(self, "resident", [])
+        self.resident.append((requests[0][0], int(statm[1]) * 4 // 1024))
         return [answers[index] for index in range(len(requests))]
 
     def tell(self, method, params):
@@ -193,7 +196,29 @@ class Server:
 
     def memory(self):
         status = Path(f"/proc/{self.process.pid}/status").read_text()
-        return {name: int(re.search(rf"^{name}:\s+(\d+) kB$", status, re.M)[1]) // 1024 for name in ("VmHWM", "VmRSS")}
+        found = {name: int(re.search(rf"^{name}:\s+(\d+) kB$", status, re.M)[1]) // 1024 for name in ("VmHWM", "VmRSS")}
+        found["Threads"] = int(re.search(r"^Threads:\s+(\d+)$", status, re.M)[1])
+        kinds, kind = collections.Counter(), None
+        for line in Path(f"/proc/{self.process.pid}/smaps").read_text().splitlines():
+            words = line.split()
+            if re.fullmatch(r"[0-9a-f]+-[0-9a-f]+", words[0]):
+                first, last = (int(word, 16) for word in words[0].split("-"))
+                region = (first - 0x4000_0000_0000) >> 38
+                if len(words) > 5:
+                    kind = words[5] if words[5].startswith("[") else "file"
+                elif 0 <= region < 64:
+                    kind = f"store {region}"
+                elif 0x3f00_0000_0000 <= first < 0x3f08_0000_0000:
+                    kind = "arena"
+                elif last - first > 200 << 20 and "w" in words[1]:
+                    kind = "large anonymous"
+                else:
+                    kind = "anonymous"
+                kinds[f"{kind} mappings"] += 1
+            elif words[0] == "Rss:":
+                kinds[kind] += int(words[1])
+        found["kinds"] = {kind: count if kind.endswith("mappings") else round(count / 1024, 1) for kind, count in kinds.items() if count}
+        return found
 
     def close(self):
         try:
@@ -344,6 +369,7 @@ def run_session(command, directory, root, edited, browsed, errors, keep):
     memory["edit"] = session.server.memory()
     session.browse(browsed)
     memory["browse"] = session.server.memory()
+    memory["steps"] = session.server.resident
     session.server.close()
     return {"rows": session.rows, "memory": memory, "answers": session.answers}
 
@@ -396,6 +422,8 @@ def figures(session):
     found["edit: sum"] = sum(value for (phase, _), values in groups.items() if phase == "edit" for value in values)
     found["browse: sum"] = sum(value for (phase, _), values in groups.items() if phase == "browse" for value in values)
     for phase, memory in session["memory"].items():
+        if phase == "steps":
+            continue
         found[f"peak after {phase}, MiB"] = memory["VmHWM"]
     return found
 
