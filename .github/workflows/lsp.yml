@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: 9ba0e38f4d5a5cf45df448dc2b44df686a8d03c8
+          ref: 91714bf8f25e3b8d72b6f289c6bcb07977883ccd
           persist-credentials: false
       - name: Build with symbols and frame pointers
         env:
