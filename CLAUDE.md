@@ -68,9 +68,13 @@ short user guide.
 
 - Work on a short-lived branch and open a PR whose body records the
   commands, source identity, results and remaining bounded differences.
-- When the hosted `gates` and `compare` checks pass, merge without asking:
-  `gh pr merge --merge --delete-branch` (merge commit only, never squash or
-  rebase). Then record the hosted run and the merge in the owning packet on
-  `main`.
+- When the hosted `gates`, `compare` and `kpi` checks pass, merge without
+  asking: `gh pr merge --merge --delete-branch` (merge commit only, never
+  squash or rebase). Then record the hosted run and the merge in the owning
+  packet on `main`.
+- `kpi` ([docs/kpi.md](docs/kpi.md)) is required since 2027-01-01 (owner's
+  decision). When a change cannot meet a limit after its cause was looked for,
+  ask the owner with the numbers; the label `kpi-accepted` is set only on the
+  owner's word.
 - Markdown-only changes may land directly on `main` after `git diff --check`
   and a check of the changed links.

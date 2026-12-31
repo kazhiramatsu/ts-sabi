@@ -143,6 +143,8 @@ judges it by the [KPIs](kpi.md): time, peak memory and
 the lead over tsrs. It runs on pull requests that change the compiler, after
 their merge, and by hand for any two revisions.
 
+A pull request needs `gates`, `compare` and `kpi` to be merged into `main`.
+
 ## Optimized build (PGO)
 
 The binaries the performance comparisons use are built with profile-guided

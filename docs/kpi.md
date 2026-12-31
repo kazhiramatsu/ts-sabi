@@ -78,10 +78,11 @@ the records made on macOS in [performance.md](performance.md).
 ## When it runs
 
 - **On a pull request** that changes the compiler or the measurement. The
-  table is the summary of the run's `kpi` job. When a cost is worth it (more
-  memory for more speed, say) or an answer changes on purpose, the owner
-  accepts it with the label
-  `kpi-accepted`; run the failed job again after setting it.
+  table is the summary of the run's `kpi` job. The check is required: a pull
+  request that fails it cannot be merged. When a cost is worth it (more memory
+  for more speed, say) or an answer changes on purpose, the owner accepts it
+  with the label `kpi-accepted`; run the failed job again after setting it.
+  Other pull requests pass it at once.
 - **After a merge** to `main`. The result is appended to the branch
   [`kpi`](https://github.com/kazhiramatsu/tsc-rs/tree/kpi), whose page shows
   the newest scoreboard against tsrs and the last thirty commits.
