@@ -134,8 +134,9 @@ fn library(name: &str) -> Option<&'static str> {
     }
 }
 
-/// An editor's Programs share parses, and no image holds the JSDoc they read:
-/// its libraries are parsed at their final identities like its other sources.
+/// An editor's Programs share parses: its libraries have their final
+/// identities from the load, like its other sources (without a compiler's
+/// catalog, from a parse).
 #[test]
 fn a_load_that_shares_parses_places_its_libraries() {
     #[derive(Default)]

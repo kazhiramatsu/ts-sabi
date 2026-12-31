@@ -199,7 +199,7 @@ const HAS_TAIL: u16 = 1 << 15;
 /// Bit 14 of `literal_flags` on a node that can have JSDoc comments (no
 /// literal, whose TokenFlags have this bit too): see
 /// [`Node::has_lazy_js_doc`].
-const LAZY_JS_DOC: u16 = 1 << 14;
+pub(crate) const LAZY_JS_DOC: u16 = 1 << 14;
 
 /// The identity spaces of payload slots (see `IdentityLayout`).
 pub(crate) const SPACE_NONE: u8 = 0;

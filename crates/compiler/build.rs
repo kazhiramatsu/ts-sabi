@@ -67,13 +67,14 @@ fn main() {
             ("syntax", image.syntax),
             ("binding", image.binding),
             ("edits", image.edits),
+            ("comments", image.comments),
         ] {
             image_bytes += bytes.len();
             fs::write(output_directory.join(format!("{name}.{part}.bin")), bytes)
                 .expect("write library image section");
         }
         images.push_str(&format!(
-            "tsc_program::StaticLibraryImage {{ name: {name:?}, source: &crate::system::embedded_libraries::EMBEDDED_LIBRARIES[{index}].1, source_fingerprint: {source_fingerprint}, syntax: include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{name}.syntax.bin\")), binding: include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{name}.binding.bin\")), edits: include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{name}.edits.bin\")) }},\n",
+            "tsc_program::StaticLibraryImage {{ name: {name:?}, source: &crate::system::embedded_libraries::EMBEDDED_LIBRARIES[{index}].1, source_fingerprint: {source_fingerprint}, syntax: include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{name}.syntax.bin\")), binding: include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{name}.binding.bin\")), edits: include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{name}.edits.bin\")), comments: include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{name}.comments.bin\")) }},\n",
         ));
     }
     generated.push_str("];\n");
