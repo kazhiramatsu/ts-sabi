@@ -2601,6 +2601,35 @@ tsrs と tsgo との比較は PR [#1062](https://github.com/kazhiramatsu/tsc-rs/
 
 main の code は結果 83 を含む（`crates/` の tree `46d367417`）。
 
+**結果 84（2026-12-31、hosted Linux の emit、進行中）**
+
+結果 83 の計測で、hosted Linux の emit に tsrs より遅い設定が残ると分かった。owner の決定（2026-12-31）：emit で tsrs に勝つ、`--noEmit` は遅くしない、
+`--noEmit` も通る code を emit のために変える時は、CI で `--noEmit` への影響を確かめてから merge する。計測はすべて hosted runner で行い、
+同じ job の中で各版を交互に実行した。
+
+着地したもの（どれも出力は変わらない。`ci` と `compare` は全項目 pass）：
+
+| PR | 内容 | merge | `ci` / `compare` の run |
+| --- | --- | --- | --- |
+| [#1064](https://github.com/kazhiramatsu/tsc-rs/pull/1064) | 何も変えない 2 つの木の走査を省く | `1a54f6de2` | 52954497969 / 52954498073 |
+| [#1068](https://github.com/kazhiramatsu/tsc-rs/pull/1068) | 元の source の名前を識別子の一覧から読む | `1ed813fef` | 52960356083 / 52960356086 |
+| [#1069](https://github.com/kazhiramatsu/tsc-rs/pull/1069) | `compare`：preset に共通の答えが出るまで最大 20 回ずつ実行する（CI だけの変更） | `6eef5075a` | 52964267816 / 52964267744 |
+| [#1067](https://github.com/kazhiramatsu/tsc-rs/pull/1067) | 印字の待ち行列、印字した worker による書き出し、残りの変換が最も少ない checker への割り当て | `5210d1da3` | 52965323222 / 52965323179 |
+
+- **emit の wall。** #1068 は自分の base に対して 1 thread 平均 −0.74 %、preset 平均 −0.63 %
+  （8 案件、run [52965725970](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52965725970)）。
+  #1064 は単独では測っていない。未着地の #1063・#1065 と合わせた値が、`d17cc64b4` に対して 6 案件 18 条件で −2.1〜−8.5 %
+  （run [52956259272](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52956259272)）。
+  #1067 も単独の値はなく、段階ごとの値と、他の未着地の変更を含む合計を PR の本文に置いた
+  （run [52962572493](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52962572493)）。最後の段階で peak が平均 2 % 増える。
+- **`--noEmit`。** 8 案件の平均（通常・1 thread・preset）は #1064 が −0.07 / −0.14 / −0.10 %、#1068 が +0.50 / −0.14 / +0.14 %
+  （run [52962369328](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52962369328)）。遅く見えた条件は 41 組（VS Code は 21 組）で測り直した
+  （run [52968218274](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52968218274)）。#1068 の Next.js 通常設定は −0.52 ± 0.41 %、
+  #1067 の最終 head は 7 条件で −0.46〜+0.07 % となり、遅くなった条件はない。
+- 残り：[#1063](https://github.com/kazhiramatsu/tsc-rs/pull/1063)・[#1065](https://github.com/kazhiramatsu/tsc-rs/pull/1065)・[#1066](https://github.com/kazhiramatsu/tsc-rs/pull/1066)・[#1070](https://github.com/kazhiramatsu/tsc-rs/pull/1070) は計測または検査の途中。
+
+main の code は #1067 までを含む（`crates/` の tree `a7d401eab`）。
+
 ## 構造変更の試作と評価（2026-11-07、採用なし）
 
 [下記の計画](#次のアルゴリズムデータ構造変更の計画2026-11-07) に沿って、call-scoped な object 構文共有と
