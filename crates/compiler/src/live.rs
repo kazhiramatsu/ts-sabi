@@ -601,7 +601,7 @@ impl LiveProgram {
         self.checker.with_checker(query)
     }
 
-    /// Run `query` over the Program's query checker (tsgo's pool
+    /// Run `query` over a query checker of the Program (tsgo's pool
     /// `CheckerLifetimeTemporary`, the language service's requests); none
     /// for a Program without files.
     pub fn with_query_checker<T>(

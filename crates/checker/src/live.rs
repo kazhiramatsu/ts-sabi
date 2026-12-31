@@ -3,7 +3,7 @@
 //! the checkers are initialized without checking a source, and each file is
 //! checked when its diagnostics are first asked for. The query entry hands
 //! the API checker to the caller, the emit entry the diagnostics checker or
-//! the query checker as an emit session.
+//! a query checker as an emit session.
 //!
 //! The batch drivers expose the checker only to a scoped callback, because
 //! the checker borrows the Program snapshot, the options and the module
@@ -13,7 +13,7 @@
 //! each waits only for the checker it takes (tsgo's pool hands a checker to
 //! one request at a time).
 
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use self_cell::self_cell;
 use tsc_diagnostics::{Diagnostic, DiagnosticCategory, DiagnosticList};
@@ -94,10 +94,87 @@ struct LiveState<'a> {
     /// checker): the queries' own checker, created by the first query, so a
     /// query never changes what the diagnostics checker reports.
     api: Mutex<Option<CheckerState<'a>>>,
-    /// The query checker (tsgo `CheckerLifetimeTemporary`, which the emit
-    /// takes): created by the first emit, so the emit's checks never change
-    /// what the diagnostics checker reports.
-    query: Mutex<Option<CheckerSession<'a>>>,
+    /// The query checkers (tsgo `CheckerLifetimeTemporary`): the language
+    /// service's requests and the emit take them, so their checks never
+    /// change what the diagnostics checker reports.
+    query: QueryCheckers<'a>,
+}
+
+/// How many query checkers a Program has at most: tsgo's pool has four
+/// checkers by default, one of them for the diagnostics.
+const MAX_QUERY_CHECKERS: usize = 3;
+
+/// Checkers for requests that may run at the same time. A request takes the
+/// idle one released last, which has checked most of what the next request
+/// asks for; it makes one when all are taken, and waits when there are
+/// [`MAX_QUERY_CHECKERS`].
+struct QueryCheckers<'a> {
+    pool: Mutex<QueryPool<'a>>,
+    released: Condvar,
+}
+
+struct QueryPool<'a> {
+    idle: Vec<CheckerSession<'a>>,
+    /// The idle checkers and the taken ones.
+    made: usize,
+}
+
+/// A query checker while a request has it. It goes back to the pool in the
+/// end, also when the request panics.
+struct TakenChecker<'p, 'a> {
+    /// None until it is made.
+    session: Option<CheckerSession<'a>>,
+    checkers: &'p QueryCheckers<'a>,
+}
+
+impl<'a> QueryCheckers<'a> {
+    fn new() -> Self {
+        Self {
+            pool: Mutex::new(QueryPool {
+                idle: Vec::new(),
+                made: 0,
+            }),
+            released: Condvar::new(),
+        }
+    }
+
+    fn with<T>(&self, owner: &'a LiveOwner, run: impl FnOnce(&CheckerSession<'a>) -> T) -> T {
+        let mut pool = lock(&self.pool);
+        let session = loop {
+            if let Some(session) = pool.idle.pop() {
+                break Some(session);
+            }
+            if pool.made < MAX_QUERY_CHECKERS {
+                pool.made += 1;
+                break None;
+            }
+            pool = self
+                .released
+                .wait(pool)
+                .unwrap_or_else(PoisonError::into_inner);
+        };
+        drop(pool);
+        let mut taken = TakenChecker {
+            session,
+            checkers: self,
+        };
+        run(taken
+            .session
+            .get_or_insert_with(|| CheckerSession::from_checked_state(new_checker_state(owner))))
+    }
+}
+
+impl Drop for TakenChecker<'_, '_> {
+    fn drop(&mut self) {
+        let mut pool = lock(&self.checkers.pool);
+        match self.session.take() {
+            Some(session) => pool.idle.push(session),
+            // Its initialization panicked: another may be made for it.
+            None => pool.made -= 1,
+        }
+        drop(pool);
+        self.checkers.released.notify_one();
+    }
 }
 
 /// The diagnostics checker and the files it has checked.
@@ -325,7 +402,7 @@ impl LiveChecker {
         let cell = LiveCell::new(owner, |_| LiveState {
             diagnostics: Mutex::new(None),
             api: Mutex::new(None),
-            query: Mutex::new(None),
+            query: QueryCheckers::new(),
         });
         Ok(Self {
             live: Live::Checked(cell),
@@ -606,9 +683,9 @@ impl LiveChecker {
         })
     }
 
-    /// Run `query` over the query checker (tsgo's pool
-    /// `CheckerLifetimeTemporary`, the language service's requests), created
-    /// by its first use; none for a Program without files.
+    /// Run `query` over a query checker (tsgo's pool
+    /// `CheckerLifetimeTemporary`, the language service's requests); none
+    /// for a Program without files.
     pub fn with_query_checker<T>(
         &self,
         query: impl FnOnce(&mut CheckerState<'_>) -> T,
@@ -619,8 +696,8 @@ impl LiveChecker {
     }
 
     /// Run `operation` over the Program's snapshot and its checker of
-    /// `lifetime` as an emit session (the query checker is created by its
-    /// first use); none for a Program without files, which has no checker.
+    /// `lifetime` as an emit session; none for a Program without files,
+    /// which has no checker.
     pub fn with_session<T>(
         &self,
         lifetime: CheckerLifetime,
@@ -648,7 +725,7 @@ impl LiveChecker {
 pub enum CheckerLifetime {
     /// The diagnostics checker (the diagnostics requests).
     Diagnostics,
-    /// The query checker (the emit), created by its first use.
+    /// A query checker (the language service and the emit).
     Temporary,
 }
 
@@ -667,9 +744,7 @@ impl<'a> LiveState<'a> {
                     .get_or_insert_with(|| DiagnosticsChecker::new(owner))
                     .session,
             ),
-            CheckerLifetime::Temporary => operation(lock(&self.query).get_or_insert_with(|| {
-                CheckerSession::from_checked_state(new_checker_state(owner))
-            })),
+            CheckerLifetime::Temporary => self.query.with(owner, operation),
         }
     }
 }
