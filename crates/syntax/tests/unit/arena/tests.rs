@@ -229,6 +229,34 @@ fn record_identities_preserve_exhaustion_without_appending() {
     assert_eq!(empty.array_end(), u32::MAX);
 }
 
+/// An emit copies a tree once and appends to the copy: the first appended
+/// nodes find room, and do not make its lists copy the tree again.
+#[test]
+fn a_copied_tree_has_room_for_the_records_added_to_it() {
+    let mut arena = NodeArena::default();
+    let nodes: Vec<_> = (0..64)
+        .map(|at| arena.alloc_missing(SyntaxKind::Identifier, at))
+        .collect();
+    for pair in nodes.chunks(2) {
+        arena.alloc_array(pair, 0, 0, false, NodeArrayRole::Children);
+    }
+    let mut copy = arena.detached_clone();
+    let room = copy.retained_storage_bytes();
+    let first = (copy.nodes().as_ptr(), copy.node_arrays().as_ptr());
+    let added: Vec<_> = (0..16)
+        .map(|at| copy.alloc_missing(SyntaxKind::Identifier, at))
+        .collect();
+    copy.alloc_array(&added, 0, 0, false, NodeArrayRole::Children);
+    assert_eq!(copy.len(), 80);
+    assert_eq!(copy.retained_storage_bytes(), room);
+    assert_eq!(
+        (copy.nodes().as_ptr(), copy.node_arrays().as_ptr()),
+        first,
+        "the copy's lists moved"
+    );
+    assert_eq!(copy.nodes()[..64], arena.nodes()[..]);
+}
+
 fn append_after_detaching_preserves_record_identities(arena: &NodeArena) {
     let nodes = arena.nodes().len();
     let arrays = arena.node_arrays().len();
@@ -316,7 +344,7 @@ fn direct_rooms_and_overflow_fallback_keep_append_identities() {
 }
 
 #[test]
-fn cloned_records_keep_capacity_and_data_after_the_source_is_dropped() {
+fn cloned_records_have_room_and_keep_data_after_the_source_is_dropped() {
     for functions in [0, 8, 4096] {
         let (mut copied, nodes, arrays, items, texts, capacities) = {
             let mut text = String::new();
@@ -352,12 +380,13 @@ fn cloned_records_keep_capacity_and_data_after_the_source_is_dropped() {
             let arrays = arena.arrays.to_vec();
             let items = arena.array_items.to_vec();
             let texts = arena.texts.to_vec();
-            // The former StoreVec clone is the allocation-policy reference.
+            // Every list of a copy has room for half as many records again.
+            let room = |len: usize| len + len / 2;
             let capacities = (
-                arena.nodes.clone().capacity(),
-                arena.arrays.clone().capacity(),
-                arena.array_items.clone().capacity(),
-                arena.texts.clone().capacity(),
+                room(arena.nodes.len()),
+                room(arena.arrays.len()),
+                room(arena.array_items.len()),
+                room(arena.texts.len()),
             );
             let copied = arena.clone().into_detached();
             assert_ne!(copied.nodes.as_ptr(), arena.nodes.as_ptr());
