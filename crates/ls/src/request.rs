@@ -285,7 +285,6 @@ impl<'a> Request<'_, 'a> {
             .and_then(|index| output.supplemental.get(index))?;
         file_named(binder, name)
     }
-
 }
 
 /// The program file of a name (a content mapper's output names its others).

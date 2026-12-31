@@ -37,8 +37,8 @@ impl LanguageService<'_> {
                     exact_projection(files, file, &params.position, FEATURE_LINKED_EDITING)?;
                 let source = files.binder.source(projection.file);
                 let script = script_of(source);
-                let linked = JsxTags::new(source)
-                    .linked_editing_ranges(projection.position as usize)?;
+                let linked =
+                    JsxTags::new(source).linked_editing_ranges(projection.position as usize)?;
                 let [open, close] = match linked {
                     // Only the start of a fragment's tags.
                     Linked::Fragment(open, close) => [open, close].map(|position| {

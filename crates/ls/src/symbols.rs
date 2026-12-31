@@ -183,15 +183,12 @@ impl Files<'_, '_> {
     /// statement list — where tsgo's parser keeps the declarations its
     /// reparser makes of JSDoc tags (parseListIndex).
     fn is_statement_list_element(&self, node: NodeId) -> bool {
-        self.binder
-            .node_record(node)
-            .parent
-            .is_some_and(|parent| {
-                matches!(
-                    self.node_kind(parent),
-                    SyntaxKind::SourceFile | SyntaxKind::Block | SyntaxKind::ModuleBlock
-                )
-            })
+        self.binder.node_record(node).parent.is_some_and(|parent| {
+            matches!(
+                self.node_kind(parent),
+                SyntaxKind::SourceFile | SyntaxKind::Block | SyntaxKind::ModuleBlock
+            )
+        })
     }
 
     /// The JSDoc hosts in a statement's subtree outside nested blocks, in

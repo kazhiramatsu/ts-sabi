@@ -612,9 +612,8 @@ impl Session {
                     0 => program
                         .live()
                         .with_checker(|checker| {
-                            checker.api_default_resolution_mode_for_file(
-                                file.document.source().root,
-                            )
+                            checker
+                                .api_default_resolution_mode_for_file(file.document.source().root)
                         })
                         .unwrap_or(0),
                     mode => mode,
@@ -1730,9 +1729,11 @@ impl Session {
             .flat_map(|snapshot| snapshot.projects().filter_map(|project| project.program()))
         {
             let program = program.live();
-            live.extend((0..program.file_count()).filter_map(|index| {
-                program.document(index).map(|document| document.parsed.id())
-            }));
+            live.extend(
+                (0..program.file_count()).filter_map(|index| {
+                    program.document(index).map(|document| document.parsed.id())
+                }),
+            );
         }
         self.descriptors
             .lock()

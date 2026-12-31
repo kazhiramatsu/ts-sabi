@@ -441,8 +441,7 @@ impl LiveChecker {
             let mut checker = lock(&live.diagnostics);
             checker.check_file(file)?;
             let state = checker.session.state();
-            if file >= checker.checked.len()
-                || state.skip_type_checking_file(program_file_id(file))
+            if file >= checker.checked.len() || state.skip_type_checking_file(program_file_id(file))
             {
                 return Ok(Vec::new());
             }
@@ -508,8 +507,7 @@ impl LiveChecker {
             let mut checker = lock(&live.diagnostics);
             checker.check_file(file)?;
             let state = checker.session.state();
-            if file >= checker.checked.len()
-                || state.skip_type_checking_file(program_file_id(file))
+            if file >= checker.checked.len() || state.skip_type_checking_file(program_file_id(file))
             {
                 return Ok(Vec::new());
             }
@@ -535,9 +533,8 @@ impl LiveChecker {
     pub fn global_diagnostics(&self) -> DiagnosticList {
         match &self.live {
             Live::Empty { options, .. } => globals::missing_init_global_type_diagnostics(options),
-            Live::Checked(cell) => cell.with_dependent(|_, live| {
-                lock(&live.diagnostics).session.get_global_diagnostics()
-            }),
+            Live::Checked(cell) => cell
+                .with_dependent(|_, live| lock(&live.diagnostics).session.get_global_diagnostics()),
         }
     }
 
@@ -652,11 +649,9 @@ impl<'a> LiveState<'a> {
     ) -> T {
         match lifetime {
             CheckerLifetime::Diagnostics => operation(&lock(&self.diagnostics).session),
-            CheckerLifetime::Temporary => {
-                operation(lock(&self.query).get_or_insert_with(|| {
-                    CheckerSession::from_checked_state(new_checker_state(owner))
-                }))
-            }
+            CheckerLifetime::Temporary => operation(lock(&self.query).get_or_insert_with(|| {
+                CheckerSession::from_checked_state(new_checker_state(owner))
+            })),
         }
     }
 }
