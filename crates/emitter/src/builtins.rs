@@ -16739,17 +16739,15 @@ pub(crate) fn classify_prepared_source(
     initialize_transform_flags(arena, source)
 }
 
-/// The parsed-identifier censuses of a freshly mounted source (tsc's
-/// `SourceFile.identifiers`, and the file-level projection of it), filled
-/// ahead of the emit by [`crate::prepare_emit_source`] so the first pass that
-/// asks for them reads the cells instead of scanning the source on the emit
-/// thread. Both depend on the parsed nodes only.
+/// The parsed-identifier census of a freshly mounted source (tsc's
+/// `SourceFile.identifiers`), read and hashed ahead of the emit by
+/// [`crate::prepare_emit_source`] so the first pass that asks for a name does
+/// not scan the source on the emit thread.
 pub(crate) fn collect_prepared_source_censuses(
     arena: &TransformArena,
     source: TransformSourceId,
 ) -> Result<(), TransformError> {
-    let _ = arena.identifier_census(source);
-    target_bindings::ParsedSourceIdentifierNames::collect(arena, source)?;
+    arena.parsed_identifier_census(source)?.hash();
     Ok(())
 }
 
@@ -17334,16 +17332,16 @@ fn factory_child_transform_flags(
         FactoryTransformChildren::None => Ok(TransformFlags::NONE),
         FactoryTransformChildren::All => {
             let syntax = arena.source(source)?.syntax();
-            let mut children = Vec::new();
-            for_each_child(&syntax.arena, node, |child| {
-                children.push(child);
-                false
-            });
             let mut flags = TransformFlags::NONE;
-            for child in children {
-                flags |= child_flags(Some(child))?;
-            }
-            Ok(flags)
+            let mut failure = None;
+            for_each_child(&syntax.arena, node, |child| {
+                match child_flags(Some(child)) {
+                    Ok(child) => flags |= child,
+                    Err(error) => failure = Some(error),
+                }
+                failure.is_some()
+            });
+            failure.map_or(Ok(flags), Err)
         }
         FactoryTransformChildren::Constructor(data) => {
             if data.body.is_none() {
@@ -18196,27 +18194,28 @@ fn flag_propagation_plan(
         additional_parents: HashMap::default(),
     };
     plan.live[index_of(root)?] = FLAG_LIVE;
-    let mut children = Vec::new();
     let mut ordered = true;
     for index in (0..=index_of(root)?).rev() {
         if plan.live[index] & FLAG_LIVE == 0 {
             continue;
         }
         let id = NodeId::new(base + index as u32);
-        children.clear();
         let record = syntax.arena.node(id);
         // The generated walk already expands every child array (including
         // JSDoc node lists). Visiting the arrays again would duplicate each
         // element's edge, including entries in additional_parents.
+        let mut failure = None;
         for_each_child(&syntax.arena, record, |child| {
-            children.push(child);
-            false
-        });
-        for &child in &children {
-            let child_index = index_of(child)?;
+            let child_index = match index_of(child) {
+                Ok(child_index) => child_index,
+                Err(error) => {
+                    failure = Some(error);
+                    return true;
+                }
+            };
             if child_index >= index {
                 ordered = false;
-                break;
+                return true;
             }
             plan.live[child_index] |= FLAG_LIVE;
             if syntax.arena.node(child).parent == Some(id) {
@@ -18224,6 +18223,10 @@ fn flag_propagation_plan(
             } else {
                 plan.additional_parents.entry(child).or_default().push(id);
             }
+            false
+        });
+        if let Some(error) = failure {
+            return Err(error);
         }
         if !ordered {
             break;
