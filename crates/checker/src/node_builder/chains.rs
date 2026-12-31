@@ -323,7 +323,6 @@ impl EmitTrackerAccess for CheckerTrackerAccess<'_, '_> {
 pub(crate) type SharedModuleSpecifierHost =
     std::sync::Arc<std::sync::OnceLock<std::sync::Arc<BasicModuleSpecifierHost>>>;
 
-#[derive(Clone)]
 /// The checker's own module-specifier host view: every Program source and
 /// host input by normalized path, with each file's default resolution
 /// mode. Built once per program (see
