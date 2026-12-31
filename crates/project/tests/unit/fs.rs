@@ -298,6 +298,31 @@ fn a_listing_keeps_the_files_the_snapshot_read() {
     assert_eq!(entries.directories, ["sub"]);
 }
 
+#[test]
+fn a_name_that_is_its_own_path_is_looked_up_as_it_is() {
+    let own = |paths: &Paths, name: &str| matches!(paths.key(name), Cow::Borrowed(_));
+    let sensitive = paths();
+    let insensitive = Paths {
+        case_sensitive: false,
+        ..paths()
+    };
+    for (name, path, folded) in [
+        ("/p/A.ts", "/p/A.ts", "/p/a.ts"),
+        ("/p/..A/.b", "/p/..A/.b", "/p/..a/.b"),
+        ("/", "/", "/"),
+        ("/p/./A.ts", "/p/A.ts", "/p/a.ts"),
+        ("/p/x/../A.ts", "/p/A.ts", "/p/a.ts"),
+        ("A.ts", "/A.ts", "/a.ts"),
+        ("C:\\p\\A.ts", "C:/p/A.ts", "c:/p/a.ts"),
+    ] {
+        assert_eq!(sensitive.to_path(name), path);
+        assert_eq!(insensitive.to_path(name), folded);
+        assert_eq!(sensitive.absolute(name), path);
+        assert_eq!(own(&sensitive, name), name == path, "{name}");
+        assert!(!own(&insensitive, name));
+    }
+}
+
 /// A file system whose reads end once two of them run, or after a while.
 struct ReadsInPairs {
     files: Arc<MemFs>,

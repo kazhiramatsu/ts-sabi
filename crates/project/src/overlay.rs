@@ -471,12 +471,11 @@ impl OverlayLayer {
 
     /// The overlay at `file_name`.
     pub(crate) fn overlay(&self, file_name: &str) -> Option<&Arc<Overlay>> {
-        self.overlays.get(&self.paths.to_path(file_name))
+        self.overlays.get(&*self.paths.key(file_name))
     }
 
     fn is_overlay_directory(&self, file_name: &str) -> bool {
-        self.directories
-            .contains_key(&self.paths.to_path(file_name))
+        self.directories.contains_key(&*self.paths.key(file_name))
     }
 }
 
@@ -532,11 +531,11 @@ impl FileSystem for OverlayLayer {
     }
 
     fn read_dir(&self, path: &str) -> io::Result<Vec<DirEntry>> {
-        let path_key = self.paths.to_path(path);
-        if self.overlays.contains_key(&path_key) {
+        let path_key = self.paths.key(path);
+        if self.overlays.contains_key(&*path_key) {
             return Err(io::Error::new(io::ErrorKind::NotADirectory, "a file"));
         }
-        let Some(children) = self.directories.get(&path_key) else {
+        let Some(children) = self.directories.get(&*path_key) else {
             return self.host.read_dir(path);
         };
         let mut entries = self.host.read_dir(path).unwrap_or_default();
@@ -579,12 +578,12 @@ impl FileSystem for OverlayLayer {
     }
 
     fn accessible_entries(&self, path: &str) -> Entries {
-        let path_key = self.paths.to_path(path);
-        if self.overlays.contains_key(&path_key) {
+        let path_key = self.paths.key(path);
+        if self.overlays.contains_key(&*path_key) {
             return Entries::default();
         }
         let mut entries = self.host.accessible_entries(path);
-        let Some(children) = self.directories.get(&path_key) else {
+        let Some(children) = self.directories.get(&*path_key) else {
             return entries;
         };
         let same = |left: &str, right: &str| self.paths.to_path(left) == self.paths.to_path(right);

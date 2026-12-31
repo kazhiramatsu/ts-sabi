@@ -2,6 +2,7 @@
 //! base file system (the host's, or one an API request supplies) and the
 //! contents read through it, kept until a file change says otherwise.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
@@ -71,6 +72,9 @@ pub(crate) struct Paths {
 impl Paths {
     /// tsgo `GetNormalizedAbsolutePath`.
     pub(crate) fn absolute(&self, file_name: &str) -> String {
+        if tsc_program::is_normalized_rooted_path(JsStr::from_str(file_name)) {
+            return file_name.to_owned();
+        }
         tsc_program::get_normalized_absolute_path(
             JsStr::from_str(file_name),
             JsStr::from_str(&self.current_directory),
@@ -82,7 +86,17 @@ impl Paths {
     /// tsgo `tspath.ToPath` (`CaseSensitivity.PathKey`): an encoded dynamic
     /// URI name keeps its case, its root ending with a separator.
     pub(crate) fn to_path(&self, file_name: &str) -> String {
-        self.path_of_absolute(self.absolute(file_name))
+        self.key(file_name).into_owned()
+    }
+
+    /// [`Self::to_path`], for a lookup: nearly every name a build asks for is
+    /// its own path.
+    pub(crate) fn key<'a>(&self, file_name: &'a str) -> Cow<'a, str> {
+        if self.case_sensitive && tsc_program::is_normalized_rooted_path(JsStr::from_str(file_name))
+        {
+            return Cow::Borrowed(file_name);
+        }
+        Cow::Owned(self.path_of_absolute(self.absolute(file_name)))
     }
 
     fn path_of_absolute(&self, absolute: String) -> String {
@@ -505,7 +519,7 @@ impl SnapshotFsBuilder {
     /// when gone), or the open document (never cached), or the file read
     /// from the base and cached.
     pub(crate) fn get(&self, file_name: &str) -> Option<Arc<CachedFile>> {
-        self.get_by_path(file_name, &self.paths.to_path(file_name))
+        self.get_by_path(file_name, &self.paths.key(file_name))
     }
 
     fn get_by_path(&self, file_name: &str, path: &str) -> Option<Arc<CachedFile>> {
@@ -555,7 +569,7 @@ impl SnapshotFsBuilder {
     /// tsgo `FileExists`: a cached file exists while it can be read; others
     /// as the base says.
     pub(crate) fn file_exists(&self, file_name: &str) -> bool {
-        self.file_exists_by_path(file_name, &self.paths.to_path(file_name))
+        self.file_exists_by_path(file_name, &self.paths.key(file_name))
     }
 
     fn file_exists_by_path(&self, file_name: &str, path: &str) -> bool {
@@ -902,7 +916,7 @@ impl FileSystem for SnapshotView {
     }
 
     fn metadata(&self, path: &str) -> io::Result<Metadata> {
-        match self.fs.files.get(&self.fs.paths.to_path(path)) {
+        match self.fs.files.get(&*self.fs.paths.key(path)) {
             // tsgo `overlayFileInfo.ModTime`: zero.
             Some(file) => Ok(Metadata::new(
                 FileType::File,
@@ -944,7 +958,7 @@ impl FileSystem for SnapshotView {
     /// tsgo `SnapshotFS.FileExists`: a file the snapshot holds, or one its
     /// file system has.
     fn is_file(&self, path: &str) -> bool {
-        self.fs.files.contains_key(&self.fs.paths.to_path(path)) || self.fs.base.is_file(path)
+        self.fs.files.contains_key(&*self.fs.paths.key(path)) || self.fs.base.is_file(path)
     }
 
     fn is_dir(&self, path: &str) -> bool {
@@ -1071,7 +1085,7 @@ impl FileSystem for SourceFs<'_> {
     /// (the loader asks for the sizes of a project's files to order its
     /// reads).
     fn metadata(&self, path: &str) -> io::Result<Metadata> {
-        let key = self.builder.paths.to_path(path);
+        let key = self.builder.paths.key(path);
         let len = if self.builder.cached_file(&key).is_some() || self.builder.is_open_file(&key) {
             let file = self.builder.get_by_path(path, &key);
             file.map(|file| file.content.len() as u64)
