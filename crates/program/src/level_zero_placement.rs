@@ -219,7 +219,7 @@ impl CompletedStripe {
     }
 }
 
-struct BindAdmission {
+pub(super) struct BindAdmission {
     domain: tsc_types::IdentityDomain,
     expected: VecDeque<usize>,
     parked: BTreeMap<usize, CompletedStripe>,
@@ -250,7 +250,7 @@ impl BindAdmission {
         }
     }
 
-    fn syntax(source: &ReadAheadSource) -> Option<&PreparsedSyntax> {
+    pub(super) fn syntax(source: &ReadAheadSource) -> Option<&PreparsedSyntax> {
         match &source.read {
             PrefetchedRead::Parsed {
                 decoded: Ok(parsed),
@@ -623,6 +623,19 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
         self.limits.workers.is_parallel()
             && self.program_options.binds_sources()
             && self.compiler_options.list_files_only != Some(true)
+    }
+
+    /// The binds the read-ahead's workers make while they wait, for a load
+    /// whose Program shares its parses with others (an editor's).
+    pub(super) fn idle_binds(&self) -> Option<crate::source_binds::IdleBinds> {
+        self.program_options.parse_cache()?;
+        let domain = self.program_options.identity_domain()?;
+        self.binds_beside_walk().then(|| {
+            crate::source_binds::IdleBinds::new(
+                domain.clone(),
+                self.compiler_options.generate_trace.is_some(),
+            )
+        })
     }
 
     /// The binds of the sources a load without root stripes parsed in its

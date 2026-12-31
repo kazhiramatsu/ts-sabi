@@ -152,7 +152,8 @@ fn an_edited_source_takes_the_place_its_earlier_versions_left() {
 
 /// The binds of a load that parsed enough run beside the loader's walk: the
 /// identities are reserved when the read-ahead has ended, and what the crew
-/// has bound at the hand-off travels with its tree.
+/// has bound at the hand-off travels with its tree. A bind the read-ahead's
+/// workers made while they waited does so in any load.
 #[test]
 fn a_load_that_shares_parses_binds_what_it_parsed() {
     let _identities = identities();
@@ -165,7 +166,7 @@ fn a_load_that_shares_parses_binds_what_it_parsed() {
         ));
         text
     });
-    for (main, reserved) in [(&small, false), (&large, true)] {
+    for main in [&small, &large] {
         let domain = IdentityDomain::new();
         let options = ProgramOptions::default()
             .with_parse_cache(ParseCacheHandle::new(Arc::new(Held::default())))
@@ -176,9 +177,11 @@ fn a_load_that_shares_parses_binds_what_it_parsed() {
         for source in program.source_files() {
             let parsed = source.preparsed_syntax().take().expect("a parsed source");
             let (reservation, data, _tree) = parsed.into_bind_parts();
-            assert_eq!(reservation.is_some(), reserved, "{:?}", source.path());
+            // What no worker has bound of a small rest is the checker's.
+            let reserved = data.is_some() || source.text().len() == large.len();
+            assert!(reservation.is_some() || !reserved, "{:?}", source.path());
+            assert!(reserved || main == &large || reservation.is_none());
             if let Some(data) = data {
-                assert!(reserved);
                 assert!(data.identity_owned_by(&domain));
             }
             sources += 1;

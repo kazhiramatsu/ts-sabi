@@ -3487,7 +3487,8 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
                 .collect();
         }
         let package_loads = self.resolver.shared_package_loads().cloned();
-        let finished = workers.map_spawning(
+        let binds = self.idle_binds();
+        let finished = workers.map_spawning_with_idle_work(
             seeds,
             || {
                 (
@@ -3501,7 +3502,20 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
                 )
             },
             |(resolver, room), (path, order), spawned| {
-                pass.read_source(resolver, room, path, order, spawned)
+                let source = pass.read_source(resolver, room, path, order, spawned)?;
+                if let (Some(binds), Some(bytes), Some(syntax)) = (
+                    &binds,
+                    source.read.reserved_bytes(),
+                    level_zero_placement::BindAdmission::syntax(&source),
+                ) {
+                    binds.offer(bytes, syntax);
+                }
+                Some(source)
+            },
+            || {
+                binds
+                    .as_ref()
+                    .is_some_and(crate::source_binds::IdleBinds::bind_next)
             },
             |(resolver, mut room)| {
                 if let Some(rooms) = &pass.discovered {
@@ -3517,6 +3531,8 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
                     .unwrap_or_default()
             },
         );
+        // The crew leases what the workers left before the walk begins.
+        drop(binds);
         let ParallelReadAhead {
             resolutions,
             target_resolutions,
