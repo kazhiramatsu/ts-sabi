@@ -203,17 +203,26 @@ const REGION_BYTES: usize = 1 << 38;
 /// Two further regions belong only to the store unit-test binary.
 const REGIONS: usize = claimed::RECORD_REGION_END + 2 * cfg!(test) as usize;
 
+/// The region of the trees' node records.
+pub const NODE_REGION: usize = 0;
+
 /// The region of the checkers' type records.
 pub const TYPE_REGION: usize = 7;
 
-/// The regions that ask Linux for huge pages: one fault then backs 2 MiB
-/// instead of 4 KiB, and the records are read through far fewer TLB entries.
-/// A checker's types fill their room without gaps, so all but the last huge
-/// page of a list holds records. The trees' regions have gaps: a stripe of
-/// sources gets room for the most its text can need, and huge pages would
-/// back the unused end of every room (a tenth more peak memory).
-#[cfg(target_os = "linux")]
-const HUGE_PAGE_REGIONS: [usize; 1] = [TYPE_REGION];
+/// Let the trees' nodes ask Linux for huge pages from here on; what is
+/// mapped of their region already asks as well. Huge pages make one fault
+/// back 2 MiB instead of 4 KiB, and the records are read through far fewer
+/// TLB entries.
+///
+/// The types always ask: a checker fills their room without gaps, so all but
+/// the last huge page of a list holds records. The nodes ask only here,
+/// because their region has gaps: a stripe of sources gets room for the most
+/// its text can need, and huge pages back the unused end of every room too,
+/// which is about a tenth more peak memory. Other systems ignore the call.
+pub fn use_huge_pages_for_nodes() {
+    #[cfg(target_os = "linux")]
+    system::use_huge_pages_for_nodes();
+}
 
 /// The size of the pages the kernel hands out, which covers both 4 KiB and
 /// 16 KiB systems: only whole multiples of it are returned to the kernel.
@@ -495,10 +504,29 @@ mod system {
         MAPPED[region].store(target, Ordering::Release);
     }
 
-    /// Ask for huge pages in a new mapping of a region that takes them.
+    /// Whether the nodes ask for huge pages too.
+    #[cfg(target_os = "linux")]
+    static HUGE_NODES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// See [`super::use_huge_pages_for_nodes`].
+    #[cfg(target_os = "linux")]
+    pub(super) fn use_huge_pages_for_nodes() {
+        // No mapping grows between the switch and the look at what is mapped.
+        let _growing = GROWING.lock().unwrap_or_else(PoisonError::into_inner);
+        HUGE_NODES.store(true, Ordering::Relaxed);
+        let mapped = MAPPED[super::NODE_REGION].load(Ordering::Relaxed);
+        if mapped > 0 {
+            let start = FIRST_REGION + super::NODE_REGION * REGION_BYTES;
+            ask_for_huge_pages(super::NODE_REGION, start, mapped);
+        }
+    }
+
+    /// Ask for huge pages in a mapping of a region that takes them.
     #[cfg(target_os = "linux")]
     fn ask_for_huge_pages(region: usize, start: usize, bytes: usize) {
-        if super::HUGE_PAGE_REGIONS.contains(&region) {
+        if region == super::TYPE_REGION
+            || region == super::NODE_REGION && HUGE_NODES.load(Ordering::Relaxed)
+        {
             // SAFETY: advice about a mapping of this store. A kernel that
             // gives no huge pages refuses it, and the mapping works as it is.
             unsafe { libc::madvise(start as *mut libc::c_void, bytes, libc::MADV_HUGEPAGE) };

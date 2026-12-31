@@ -272,6 +272,10 @@ selects a preset for machines with more cores:
   checker while there is a file left to take;
 - a declaration file heavy enough to hold its checker back is checked in
   ranges of statements on several checkers;
+- on Linux the syntax trees' nodes ask for huge pages (2 MiB instead of
+  4 KiB), so the kernel backs them with far fewer page faults. The trees'
+  storage has unused room between the files, which such pages back as well:
+  the run is a little faster and needs about a tenth more memory at its peak;
 - when the command only checks (`--noEmit`, one run), a TypeScript module
   that no other file refers to — nothing imports or references it, and it
   re-exports nothing and declares no namespace, global or module
