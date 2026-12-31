@@ -17,10 +17,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {part: clippy, run: "cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings"}
           - {part: test program, run: "cargo test --locked -p tsc-rs-types -p tsc-rs-host -p tsc-rs-program --no-fail-fast"}
+          - {part: test editor, run: "cargo test --locked -p tsc-rs-project -p tsc-rs-ls -p tsc-rs-lsp --no-fail-fast"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: "b7962b85131daacfb0aa745bb7ef1e09cc9a7ed1"
+          ref: "41f0ee49879ac34e7b430cae2ba187df941b1ff8"
       - run: ${{ matrix.run }}
