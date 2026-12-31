@@ -21,9 +21,9 @@ use crate::{
     create_text_writer, CommentRange, CommentSourceRange, DeclarationPrintHandlers, EmitFlags,
     EmitHelper, EmitHint, EmitResolverError, EmitResolverMethod, GeneratedUtf16Location,
     GlobalNameOracle, NewLineKind, SourceBytePosition, SourceByteRange, SourceMapRange,
-    SourcePositionError, SourceRange, SourceUtf16Location, SyntheticComment, SyntheticCommentKind,
-    TextWriter, TransformError, TransformNode, TransformNodeArray, TransformSourceId,
-    TransformationResult, UnsupportedEmitFeature,
+    SourcePositionError, SourceRange, SourceUtf16Location, SourceUtf16Position, SyntheticComment,
+    SyntheticCommentKind, TextWriter, TransformError, TransformNode, TransformNodeArray,
+    TransformSourceId, TransformationResult, UnsupportedEmitFeature,
 };
 
 use crate::transform::{
@@ -210,6 +210,14 @@ struct ExpressionCommentPhaseOwner {
     range: CommentRange,
     flags: EmitFlags,
     kind: SyntaxKind,
+}
+
+/// tsgo's `sourceMapState` of one node: the range and the flags both of its
+/// boundaries are recorded by.
+#[derive(Clone, Copy)]
+struct NodeMapState {
+    range: SourceMapRange,
+    flags: EmitFlags,
 }
 
 /// Flags and absence observations for one node event. A readonly leading phase
@@ -3336,9 +3344,13 @@ impl Printer {
         // the subtree while the node's own boundaries stay live
         // (upstream emitSourceMapsBeforeNode order: record, then
         // disable; AfterNode: enable, then record).
-        let records_maps = writer.has_source_map_recording();
-        if records_maps {
-            self.record_node_map_boundary(transformation, MapBoundary::Before, node, writer)?;
+        let maps = if writer.has_source_map_recording() {
+            self.node_map_state(transformation, node, record, function_body_comments)?
+        } else {
+            None
+        };
+        if let Some(maps) = maps {
+            self.record_node_map_boundary(transformation, MapBoundary::Before, maps, writer)?;
         }
         let suppress_nested_maps = node_flags.intersects(EmitFlags::NO_NESTED_SOURCE_MAPS);
         if suppress_nested_maps {
@@ -3389,8 +3401,8 @@ impl Printer {
             }
         }
         worker_result?;
-        if records_maps {
-            self.record_node_map_boundary(transformation, MapBoundary::After, node, writer)?;
+        if let Some(maps) = maps {
+            self.record_node_map_boundary(transformation, MapBoundary::After, maps, writer)?;
         }
         debug_assert!(matches!(
             deferred_source_comments,
@@ -3465,8 +3477,6 @@ impl Printer {
         deferred_source_comments: &mut DeferredExpressionSourceCommentsState,
         writer: &mut TextWriter,
     ) -> Result<(), PrinterError> {
-        // Retain this validated record across the scope bracket and kind dispatch.
-
         // A parsed identifier prints its source text (no identifier is
         // restructured: `literal_is_restructured`).
         if matches!(
@@ -3485,7 +3495,6 @@ impl Printer {
             return Ok(());
         }
 
-        let record = *record;
         let pushed = self.push_name_generation_scope(transformation.arena(), node, record.kind);
         let worker_result = if !self.options.declaration_syntax
             && is_dormant_declaration_syntax_kind(record.kind)
@@ -3926,7 +3935,7 @@ impl Printer {
                     self.emit_node_regular_expression_literal(
                         transformation,
                         node,
-                        &record,
+                        record,
                         data,
                         writer,
                     )
@@ -3990,7 +3999,7 @@ impl Printer {
                     self.emit_node_decorator(
                         transformation,
                         node,
-                        &record,
+                        record,
                         data,
                         expression_context,
                         writer,
@@ -4044,7 +4053,7 @@ impl Printer {
                     let data = record
                         .as_string_literal()
                         .expect("kind dispatcher selected StringLiteral");
-                    self.emit_node_string_literal(transformation, node, &record, data, writer)
+                    self.emit_node_string_literal(transformation, node, record, data, writer)
                 }
                 SyntaxKind::JsxElement => {
                     let data = record
@@ -4409,7 +4418,7 @@ impl Printer {
                     self.emit_node_variable_declaration_list(
                         transformation,
                         node,
-                        &record,
+                        record,
                         data,
                         expression_context,
                         writer,
@@ -4625,7 +4634,7 @@ impl Printer {
                     self.emit_node_expression_with_type_arguments(
                         transformation,
                         node,
-                        &record,
+                        record,
                         data,
                         expression_context,
                         writer,
@@ -5094,7 +5103,7 @@ impl Printer {
                     self.emit_node_call_expression(
                         transformation,
                         node,
-                        &record,
+                        record,
                         data,
                         expression_context,
                         deferred_source_comments,
@@ -5158,7 +5167,7 @@ impl Printer {
                     self.emit_node_property_access_expression(
                         transformation,
                         node,
-                        &record,
+                        record,
                         data,
                         expression_context,
                         deferred_source_comments,
@@ -5172,7 +5181,7 @@ impl Printer {
                     self.emit_node_element_access_expression(
                         transformation,
                         node,
-                        &record,
+                        record,
                         data,
                         expression_context,
                         deferred_source_comments,
@@ -20438,7 +20447,7 @@ impl Printer {
         }
         let outcome = self.emit_node_with_hint_and_source_comments_worker(
             transformation,
-            node.into(),
+            &node.into(),
             hint,
             expression_context,
             deferred_source_comments,
@@ -20592,7 +20601,7 @@ impl Printer {
     fn emit_node_with_hint_and_source_comments_worker(
         &mut self,
         transformation: &mut TransformationResult<'_>,
-        input: PrintNodeInput,
+        input: &PrintNodeInput,
         hint: EmitHint,
         expression_context: EmitContext,
         mut deferred_source_comments: Option<DeferredExpressionSourceComments>,
@@ -20600,15 +20609,17 @@ impl Printer {
     ) -> Result<ExpressionSourceCommentsOutcome, PrinterError> {
         let node = input.node();
         let inert_print_hooks = self.inert_print_hooks;
-        let printed = if inert_print_hooks {
-            match input {
-                PrintNodeInput::Handle(node) => {
+        let resolved;
+        let printed = match input {
+            PrintNodeInput::Validated(printed) if inert_print_hooks => printed,
+            _ => {
+                resolved = if inert_print_hooks {
                     PrintNode::from_record(node, *transformation.arena().node(node)?)
-                }
-                PrintNodeInput::Validated(printed) => printed,
+                } else {
+                    transformation.substitute_node_for_print(hint, input)?
+                };
+                &resolved
             }
-        } else {
-            transformation.substitute_node_for_print(hint, input)?
         };
         let substituted = printed.node();
         let was_substituted = substituted != node;
@@ -20620,7 +20631,7 @@ impl Printer {
         let grammar_parentheses = if grammar == ExpressionGrammarContext::ExpressionStatement {
             self.expression_statement_requires_parentheses(
                 transformation,
-                ResolvedNode::from_print_node(&printed),
+                ResolvedNode::from_print_node(printed),
             )?
             .then_some(GrammarParentheses::SourceRanged)
         } else if matches!(
@@ -20647,7 +20658,7 @@ impl Printer {
         {
             self.context_parentheses(
                 transformation,
-                ResolvedNode::from_print_node(&printed),
+                ResolvedNode::from_print_node(printed),
                 grammar,
             )?
         } else {
@@ -20656,7 +20667,7 @@ impl Printer {
 
         if !inert_print_hooks {
             if substituted == node {
-                transformation.before_emit_print_node(hint, &printed)?;
+                transformation.before_emit_print_node(hint, printed)?;
             } else {
                 transformation.before_emit_node(hint, node)?;
             }
@@ -20731,7 +20742,7 @@ impl Printer {
                 )?;
                 self.emit_substituted_node_with_comments(
                     transformation,
-                    &printed,
+                    printed,
                     hint,
                     expression_context.with_comments(active_scope),
                     source_leading_phase,
@@ -20771,7 +20782,7 @@ impl Printer {
                 };
                 self.emit_substituted_node_with_comments(
                     transformation,
-                    &printed,
+                    printed,
                     hint,
                     expression_context.with_comments(active_scope),
                     SourceLeadingCommentPhaseVisit::NotVisited,
@@ -20792,7 +20803,7 @@ impl Printer {
     fn emit_grammar_parenthesized_node(
         &mut self,
         transformation: &mut TransformationResult<'_>,
-        printed: PrintNode,
+        printed: &PrintNode,
         hint: EmitHint,
         expression_context: EmitContext,
         parentheses: GrammarParentheses,
@@ -20883,7 +20894,7 @@ impl Printer {
                 )?;
                 self.emit_substituted_node_with_comments(
                     transformation,
-                    &printed,
+                    printed,
                     hint,
                     expression_context.for_wrapper(inner_active_scope),
                     inner_source_leading_phase,
@@ -20933,7 +20944,7 @@ impl Printer {
                 )?;
                 self.emit_substituted_node_with_comments(
                     transformation,
-                    &printed,
+                    printed,
                     hint,
                     expression_context.for_wrapper(active_scope),
                     source_leading_phase,
@@ -20963,7 +20974,7 @@ impl Printer {
         &mut self,
         transformation: &mut TransformationResult<'_>,
         parenthesized: ParenthesizedNoAsiExpression,
-        printed: PrintNode,
+        printed: &PrintNode,
         hint: EmitHint,
         expression_context: EmitContext,
         deferred_source_comments: Option<&DeferredExpressionSourceComments>,
@@ -20971,10 +20982,13 @@ impl Printer {
     ) -> Result<Option<TrailingSourceCommentOwnership>, PrinterError> {
         let trailing = match parenthesized {
             ParenthesizedNoAsiExpression::SyntheticWhole { wrapper } => {
+                let resolved;
                 let printed = if wrapper == printed.node() {
                     printed
                 } else {
-                    PrintNode::from_record(wrapper, *transformation.arena().node(wrapper)?)
+                    resolved =
+                        PrintNode::from_record(wrapper, *transformation.arena().node(wrapper)?);
+                    &resolved
                 };
                 let owner = self.expression_comment_phase_owner_for_record(
                     transformation,
@@ -20996,7 +21010,7 @@ impl Printer {
                 )?;
                 self.emit_substituted_node_with_comments(
                     transformation,
-                    &printed,
+                    printed,
                     hint,
                     expression_context.for_wrapper(active_scope),
                     source_leading_phase,
@@ -21044,12 +21058,15 @@ impl Printer {
                 // bypasses both node brackets; upstream pipelines the
                 // parsed parenthesized expression, so its boundary maps
                 // bracket the whole `( child )` extent.
-                self.record_node_map_boundary(
-                    transformation,
-                    MapBoundary::Before,
-                    metadata_owner,
-                    writer,
-                )?;
+                let maps = self.expression_map_state(transformation, metadata_owner, writer)?;
+                if let Some(maps) = maps {
+                    self.record_node_map_boundary(
+                        transformation,
+                        MapBoundary::Before,
+                        maps,
+                        writer,
+                    )?;
+                }
                 writer.set_pos(PositionKey::Node(metadata_owner));
                 let open = self.emit_token_with_comments(
                     transformation,
@@ -21076,12 +21093,14 @@ impl Printer {
                     writer,
                 )?;
                 writer.set_end(PositionKey::Node(metadata_owner));
-                self.record_node_map_boundary(
-                    transformation,
-                    MapBoundary::After,
-                    metadata_owner,
-                    writer,
-                )?;
+                if let Some(maps) = maps {
+                    self.record_node_map_boundary(
+                        transformation,
+                        MapBoundary::After,
+                        maps,
+                        writer,
+                    )?;
+                }
                 self.emit_synthetic_trailing_comments_for_node(
                     transformation,
                     metadata_owner,
@@ -21160,7 +21179,10 @@ impl Printer {
         // h2-6a-m-2 §4: the no-ASI forwarding lane bypasses
         // emit_transformed_node, so it carries the same node-boundary
         // map bracket and NO_NESTED_SOURCE_MAPS extent.
-        self.record_node_map_boundary(transformation, MapBoundary::Before, substituted, writer)?;
+        let maps = self.expression_map_state(transformation, substituted, writer)?;
+        if let Some(maps) = maps {
+            self.record_node_map_boundary(transformation, MapBoundary::Before, maps, writer)?;
+        }
         let own_parentheses =
             self.writes_own_parentheses(transformation, substituted, expression_context)?;
         if own_parentheses {
@@ -21201,7 +21223,9 @@ impl Printer {
         if own_parentheses {
             writer.write_ascii_punctuation(ascii_text!(")"));
         }
-        self.record_node_map_boundary(transformation, MapBoundary::After, substituted, writer)?;
+        if let Some(maps) = maps {
+            self.record_node_map_boundary(transformation, MapBoundary::After, maps, writer)?;
+        }
         self.emit_synthetic_trailing_comments_for_node(transformation, substituted, writer);
         match state {
             DeferredExpressionSourceCommentsState::Consumed(outcome) => Ok(outcome),
@@ -24625,49 +24649,74 @@ impl Printer {
             original.range.end().value(),
         )
     }
-    fn record_node_map_boundary(
+
+    /// tsgo-port: Printer.emitSourceMapsBeforeNode @7.1 (printer.go:5933-5955):
+    /// what both boundaries of a node are recorded by, read once before the
+    /// node prints. `None` for a node without boundary maps.
+    fn node_map_state(
         &self,
         transformation: &TransformationResult<'_>,
-        boundary: MapBoundary,
         node: TransformNode,
-        writer: &mut TextWriter,
-    ) -> Result<(), PrinterError> {
-        if !writer.has_source_map_recording() {
-            return Ok(());
-        }
-        let arena = transformation.arena();
-        if arena.node(node)?.kind == SyntaxKind::NotEmittedStatement {
-            return Ok(());
-        }
+        record: &tsc_syntax::nodes::Node,
+        function_body: bool,
+    ) -> Result<Option<NodeMapState>, PrinterError> {
         // Upstream emitSignatureAndBody calls emitBlockFunctionBody
         // DIRECTLY — a function body block is never pipeline-emitted and
         // carries no node-boundary maps (its close brace maps through the
         // token lane); the Rust funnel pipelines every child, so the
         // asymmetry is restored here.
-        if arena.node(node)?.kind == SyntaxKind::Block
-            && self.is_function_body_block(transformation, node)?
-        {
-            return Ok(());
+        if function_body || record.kind == SyntaxKind::NotEmittedStatement {
+            return Ok(None);
         }
+        let arena = transformation.arena();
         let metadata = arena.metadata(node);
-        let flags = metadata.map_or(EmitFlags::NONE, |metadata| metadata.flags());
-        if boundary == MapBoundary::Before && flags.intersects(EmitFlags::NO_LEADING_SOURCE_MAP)
-            || boundary == MapBoundary::After && flags.intersects(EmitFlags::NO_TRAILING_SOURCE_MAP)
-        {
+        let range = match metadata.and_then(crate::EmitMetadata::source_map_range) {
+            Some(range) => range,
+            None => SourceMapRange::new(
+                node.source(),
+                SourceRange::from_raw(
+                    record.pos,
+                    record.end,
+                    arena.source(node.source())?.syntax().positions(),
+                )?,
+            ),
+        };
+        Ok(Some(NodeMapState {
+            range,
+            flags: metadata.map_or(EmitFlags::NONE, crate::EmitMetadata::flags),
+        }))
+    }
+
+    /// The map state of an expression whose route bypasses
+    /// `emit_transformed_node_record`.
+    fn expression_map_state(
+        &self,
+        transformation: &TransformationResult<'_>,
+        node: TransformNode,
+        writer: &TextWriter,
+    ) -> Result<Option<NodeMapState>, PrinterError> {
+        if !writer.has_source_map_recording() {
+            return Ok(None);
+        }
+        let record = transformation.arena().node(node)?;
+        self.node_map_state(transformation, node, record, false)
+    }
+
+    fn record_node_map_boundary(
+        &self,
+        transformation: &TransformationResult<'_>,
+        boundary: MapBoundary,
+        state: NodeMapState,
+        writer: &mut TextWriter,
+    ) -> Result<(), PrinterError> {
+        let suppressed = match boundary {
+            MapBoundary::Before => EmitFlags::NO_LEADING_SOURCE_MAP,
+            MapBoundary::After => EmitFlags::NO_TRAILING_SOURCE_MAP,
+        };
+        if state.flags.intersects(suppressed) {
             return Ok(());
         }
-        let default_range = {
-            let source = arena.source(node.source())?.syntax();
-            let record = arena.node(node)?;
-            SourceMapRange::new(
-                node.source(),
-                SourceRange::from_raw(record.pos, record.end, source.positions())?,
-            )
-        };
-        let range = metadata
-            .and_then(|metadata| metadata.source_map_range())
-            .unwrap_or(default_range);
-        self.record_map_range_side(transformation, boundary, range, writer)
+        self.record_map_range_side(transformation, boundary, state.range, writer)
     }
 
     /// The shared range-side record: resolves the effective side
@@ -24704,22 +24753,20 @@ impl Printer {
                 .record_source_map_utf16_offset_in_current(offset, boundary == MapBoundary::Before);
             return Ok(());
         }
-        let raw = match boundary {
-            MapBoundary::Before => {
-                self.token_start(mapped_source.text(), range_value.start().value())
-            }
-            MapBoundary::After => range_value.end().value(),
+        let positions = mapped_source.positions();
+        let byte = match boundary {
+            MapBoundary::Before => SourceBytePosition::new(
+                self.token_start(mapped_source.text(), range_value.start().value()),
+                positions,
+            )?,
+            MapBoundary::After => range_value.end(),
         };
-        let byte = SourceBytePosition::new(raw, mapped_source.positions())?;
-        let location = SourceUtf16Location::from_byte(byte, mapped_source.positions())?;
-        let offset = mapped_source
-            .positions()
-            .byte_to_utf16(raw)
-            .unwrap_or_default();
+        let offset = SourceUtf16Position::from_byte(byte, positions)?;
+        let location = SourceUtf16Location::at(offset, positions)?;
         writer.record_source_map_position_for(
             range.source(),
             mapped_source.file_name.as_js(),
-            offset,
+            offset.value(),
             location.line(),
             location.column(),
         );

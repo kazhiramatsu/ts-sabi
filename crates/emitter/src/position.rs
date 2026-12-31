@@ -201,7 +201,16 @@ impl SourceUtf16Location {
         position: SourceBytePosition,
         positions: &PositionIndex,
     ) -> Result<Self, SourcePositionError> {
-        let utf16 = SourceUtf16Position::from_byte(position, positions)?;
+        Self::at(
+            SourceUtf16Position::from_byte(position, positions)?,
+            positions,
+        )
+    }
+
+    pub(crate) fn at(
+        utf16: SourceUtf16Position,
+        positions: &PositionIndex,
+    ) -> Result<Self, SourcePositionError> {
         let location = positions.line_and_character_utf16(utf16.value()).ok_or(
             SourcePositionError::OutOfBounds {
                 domain: PositionDomain::SourceUtf16,

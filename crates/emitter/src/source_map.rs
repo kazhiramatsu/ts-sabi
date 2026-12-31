@@ -806,7 +806,11 @@ impl SourceMapRecording {
         if self.suppressed_depth > 0 {
             return;
         }
-        let RegisteredSource::Indexed(index) = self.register(source, file_name, None) else {
+        let registered = match self.current {
+            Some(registered) if self.is_current_source(source) => registered,
+            _ => self.register(source, file_name, None),
+        };
+        let RegisteredSource::Indexed(index) = registered else {
             return;
         };
         if let Some(recorded) = self.original_position(file_name, offset) {

@@ -1337,7 +1337,7 @@ impl TransformationResult<'_> {
         hint: EmitHint,
         node: TransformNode,
     ) -> Result<TransformNode, TransformError> {
-        self.substitute_node_for_print(hint, PrintNodeInput::Handle(node))
+        self.substitute_node_for_print(hint, &PrintNodeInput::Handle(node))
             .map(|node| node.node())
     }
 
@@ -1345,14 +1345,14 @@ impl TransformationResult<'_> {
     pub(crate) fn substitute_node_for_print(
         &mut self,
         hint: EmitHint,
-        input: PrintNodeInput,
+        input: &PrintNodeInput,
     ) -> Result<PrintNode, TransformError> {
         self.context.require_before_disposed("query substitution")?;
         let printed = match input {
             PrintNodeInput::Handle(node) => {
-                PrintNode::from_record(node, *self.context.arena.node(node)?)
+                PrintNode::from_record(*node, *self.context.arena.node(*node)?)
             }
-            PrintNodeInput::Validated(printed) => printed,
+            PrintNodeInput::Validated(printed) => *printed,
         };
         if !self
             .context
