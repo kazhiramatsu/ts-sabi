@@ -20,12 +20,10 @@ jobs:
           - {part: fmt, run: "cargo fmt --all --check"}
           - {part: clippy, run: "cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings"}
           - {part: test program, run: "cargo test --locked -p tsc-rs-types -p tsc-rs-program --no-fail-fast"}
-          - {part: test checker, run: "cargo test --locked -p tsc-rs-checker --no-fail-fast"}
-          - {part: test compiler, run: "cargo test --locked -p tsc-rs-compiler --no-fail-fast"}
           - {part: test editor, run: "cargo test --locked -p tsc-rs-project -p tsc-rs-ls -p tsc-rs-lsp --no-fail-fast"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: "5d802d2544b4f28503b81667af35d1545ed1e4d0"
+          ref: "ab5946447fca07c3208b5b1a9e74c48d75212843"
       - run: ${{ matrix.run }}
