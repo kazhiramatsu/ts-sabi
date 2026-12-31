@@ -9,15 +9,41 @@ pub struct Rooms {
 }
 
 impl IdentityDomain {
-    /// Lease an ordered prefix of stripes atomically under one domain lock.
-    /// For the stripes of a program's listed roots, requests and order are
-    /// computed from input sizes, never from workers: their identities are
-    /// the same in every run. The rooms of the sources found through imports
-    /// are leased one at a time as the loader's workers ask for them; which
-    /// identities those sources get depends on the workers' timing.
+    /// Lease an ordered prefix of stripes atomically under one domain lock,
+    /// at the end of each space. For the stripes of a program's listed roots,
+    /// requests and order are computed from input sizes, never from workers:
+    /// their identities are the same in every run.
     pub fn lease_rooms(
         &self,
         stripes: &[Vec<(IdentitySpace, u32)>],
+    ) -> Result<Vec<Rooms>, IdentityError> {
+        self.lease_rooms_with(stripes, RangeAllocator::allocate_room)
+    }
+
+    /// Lease one room where the spaces have room for it: the first free
+    /// range that is large enough, or the end. The sources found through
+    /// imports, which no order places, are parsed in such rooms, leased one
+    /// at a time as the loader's workers ask for them; which identities those
+    /// sources get depends on the workers' timing. An editor parses the
+    /// edited file into one at every keystroke, and takes the place an
+    /// earlier version has left.
+    pub fn lease_room_in_gap(
+        &self,
+        requests: Vec<(IdentitySpace, u32)>,
+    ) -> Result<Rooms, IdentityError> {
+        self.lease_rooms_with(&[requests], RangeAllocator::allocate)
+            .map(|mut rooms| rooms.pop().expect("one stripe has one room"))
+    }
+
+    fn lease_rooms_with(
+        &self,
+        stripes: &[Vec<(IdentitySpace, u32)>],
+        allocate: fn(
+            &mut RangeAllocator,
+            IdentitySpace,
+            u32,
+            u64,
+        ) -> Result<IdentityRange, IdentityError>,
     ) -> Result<Vec<Rooms>, IdentityError> {
         for requests in stripes {
             validate_spaces(requests.iter().map(|&(space, _)| space))?;
@@ -28,7 +54,7 @@ impl IdentityDomain {
             for &(space, count) in requests {
                 let id = state.next_lease_id;
                 state.next_lease_id += 1;
-                match state.allocators[space.index()].allocate_room(space, count, id) {
+                match allocate(&mut state.allocators[space.index()], space, count, id) {
                     Ok(range) => allocated.push((stripe, space, range, id)),
                     Err(error) => {
                         for (_, space, range, id) in allocated.into_iter().rev() {
@@ -248,6 +274,27 @@ mod tests {
         drop(second);
         drop(recycled);
         assert_eq!(domain.stats().unwrap().space(IdentitySpace::Node).bump, 0);
+    }
+
+    #[test]
+    fn a_room_in_a_gap_takes_the_first_range_that_is_large_enough() {
+        let domain = IdentityDomain::with_limits(IdentityLimits::default()).unwrap();
+        let lease = |count| domain.lease(IdentitySpace::Node, count).unwrap();
+        let (small, _first, large, _second) = (lease(4), lease(1), lease(10), lease(1));
+        drop((small, large));
+        let mut room = domain
+            .lease_room_in_gap(vec![(IdentitySpace::Node, 8)])
+            .unwrap();
+        let slice = room.finish_entry(&[3]).unwrap();
+        assert_eq!(slice[0].range(), IdentityRange::new(5, 8));
+        room.seal().unwrap();
+        drop(room);
+        assert_eq!(lease(7).range(), IdentityRange::new(8, 15));
+        // No gap has room for 11: the end.
+        let room = domain
+            .lease_room_in_gap(vec![(IdentitySpace::Node, 11)])
+            .unwrap();
+        assert_eq!(room.remaining()[0].1, IdentityRange::new(16, 27));
     }
 
     #[test]

@@ -60,10 +60,17 @@ pub(super) struct DiscoveredRooms {
 
 /// The room one read-ahead worker, or the walk, is filling.
 #[derive(Default)]
-pub(super) struct DiscoveredRoom(Option<(usize, SyntaxStripe)>);
+pub(super) struct DiscoveredRoom {
+    stripe: Option<(usize, SyntaxStripe)>,
+    /// The source text the worker's last room was leased for.
+    text_bytes: usize,
+}
 
 impl DiscoveredRooms {
-    /// The source text a room is leased for.
+    /// The most source text a room is leased for, unless one source has more.
+    /// A worker's first room is for its first source, and each next one for
+    /// twice the text: a load that parses one file, an editor's after a
+    /// keystroke, asks for no more than a gap between the trees can give.
     const ROOM_TEXT_BYTES: usize = 1 << 20;
     /// The sources a room expects (their slack units in the bounds).
     const ROOM_ENTRIES: usize = 64;
@@ -110,28 +117,29 @@ impl DiscoveredRooms {
         // of its own, so the scatter decides where each lies.
         let own_room = tsc_types::identity::scatters();
         let fits = !own_room
-            && match (&room.0, counts(text_bytes, 1)) {
+            && match (&room.stripe, counts(text_bytes, 1)) {
                 (Some((_, stripe)), Some((_, need))) => stripe.can_construct(need),
                 _ => false,
             };
         if !fits {
             self.retire(room);
-            let (room_bytes, room_entries) = if own_room {
+            let (room_bytes, room_entries) = if own_room || room.text_bytes == 0 {
                 (text_bytes, 1)
             } else {
-                (text_bytes.max(Self::ROOM_TEXT_BYTES), Self::ROOM_ENTRIES)
+                let grown = (2 * room.text_bytes).min(Self::ROOM_TEXT_BYTES);
+                (text_bytes.max(grown), Self::ROOM_ENTRIES)
             };
+            room.text_bytes = room_bytes;
             let leased = counts(room_bytes, room_entries)
-                .and_then(|(bounds, _)| self.domain.lease_rooms(&[bounds]).ok())
-                .and_then(|mut rooms| rooms.pop());
+                .and_then(|(bounds, _)| self.domain.lease_room_in_gap(bounds).ok());
             if let Some(leased) = leased {
-                room.0 = Some((
+                room.stripe = Some((
                     self.next_ordinal.fetch_add(1, Ordering::Relaxed),
                     SyntaxStripe::new(leased),
                 ));
             }
         }
-        match room.0.as_mut() {
+        match room.stripe.as_mut() {
             Some((_, stripe)) => {
                 crate::module_requests::plan_in_stripe(source, options, stripe, cache)
             }
@@ -142,7 +150,7 @@ impl DiscoveredRooms {
     /// Hand the room a worker has filled to the load (at the worker's end,
     /// or when its next source does not fit).
     pub(super) fn retire(&self, room: &mut DiscoveredRoom) {
-        if let Some((ordinal, stripe)) = room.0.take() {
+        if let Some((ordinal, stripe)) = room.stripe.take() {
             self.retired
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)

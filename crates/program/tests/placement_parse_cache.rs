@@ -103,3 +103,33 @@ fn a_load_that_shares_parses_places_its_own_and_takes_the_held_ones() {
     let nodes_of_main = second[0].arena.nodes().len() as u64;
     assert!(nodes(&domain) <= before + nodes_of_main);
 }
+
+#[test]
+fn an_edited_source_takes_the_place_its_earlier_versions_left() {
+    let domain = IdentityDomain::new();
+    let node_end = || {
+        let stats = domain.stats().unwrap();
+        stats.space(IdentitySpace::Node).bump
+    };
+    let program = load(&domain, Held::default(), "import './a';");
+    let mut held: Vec<_> = parsed(&program).into_iter().map(Arc::new).collect();
+    drop(program);
+    held.retain(|source| source.file_name != "/p/main.ts");
+    let start = node_end();
+    // An editor builds the next Program while it still has the last one.
+    let mut last = None;
+    let mut nodes = 0;
+    for edit in 0..80 {
+        let main = format!("import './a'; export const x{edit} = {edit} + {edit} * {edit};");
+        let program = load(&domain, Held(held.clone()), &main);
+        let edited = parsed(&program).pop().expect("the edited source is parsed");
+        nodes = edited.arena.nodes().len() as u32;
+        last = Some((program, edited));
+    }
+    drop(last);
+    assert!(
+        node_end() < start + 40 * nodes,
+        "80 versions of {nodes} nodes each: {start} -> {}",
+        node_end()
+    );
+}
