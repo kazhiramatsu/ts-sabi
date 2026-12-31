@@ -17,9 +17,9 @@ jobs:
       matrix:
         include:
           - {side: base, repository: "${{ github.repository }}", ref: e1a05d55452a0bc317cc63406f0c33ef9ad2a133, package: tsc-rs-cli, binary: tsc-rs}
-          - {side: jsdoc, repository: "${{ github.repository }}", ref: b4650b77d2e68400978f877a1f39572af4a8c4f5, package: tsc-rs-cli, binary: tsc-rs}
-          - {side: libs, repository: "${{ github.repository }}", ref: 1546ea8e7a403fb3d3b67fb71d6a1d95e62ea9fc, package: tsc-rs-cli, binary: tsc-rs}
-          - {side: bind, repository: "${{ github.repository }}", ref: 7396eee8ebe5138754e087e70618cd7e04cd8e06, package: tsc-rs-cli, binary: tsc-rs}
+          - {side: hash, repository: "${{ github.repository }}", ref: 8fa9c802623fb3bc5bb65abc07d706f0a3c4b9d2, package: tsc-rs-cli, binary: tsc-rs}
+          - {side: images, repository: "${{ github.repository }}", ref: c9b1eb014be867e7a1b4b1c5f185f67e7757deea, package: tsc-rs-cli, binary: tsc-rs}
+          - {side: idle, repository: "${{ github.repository }}", ref: fae287919f55a728674c2fe55fc3f90a6a746147, package: tsc-rs-cli, binary: tsc-rs}
           - {side: tsrs, repository: oxc-project/tsrs, ref: v7.1.0-beta.tsrs3, package: tsrs_cli, binary: tsrs}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
