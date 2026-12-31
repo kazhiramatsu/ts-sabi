@@ -833,17 +833,26 @@ fn paired_byte_ranges_preserve_endpoint_error_precedence_and_detached_positions(
     let detached = tsc_diagnostics::PositionIndex::detached();
     for _ in 0..2 {
         assert_eq!(
-            SourceByteRange::new(u32::MAX - 1, u32::MAX, &detached)
+            SourceByteRange::new(u32::MAX - 2, u32::MAX - 1, &detached)
                 .unwrap()
                 .end()
                 .value(),
-            u32::MAX
+            u32::MAX - 1
         );
         assert_eq!(
-            SourceByteRange::new(u32::MAX, u32::MAX - 1, &detached),
+            SourceByteRange::new(u32::MAX - 1, u32::MAX - 2, &detached),
             Err(SourcePositionError::InvertedRange {
-                start: u32::MAX,
-                end: u32::MAX - 1
+                start: u32::MAX - 1,
+                end: u32::MAX - 2
+            })
+        );
+        // The synthesized position is no offset, with or without a text.
+        assert_eq!(
+            SourceByteRange::new(0, u32::MAX, &detached),
+            Err(SourcePositionError::OutOfBounds {
+                domain: PositionDomain::SourceByte,
+                position: u32::MAX,
+                length: 0
             })
         );
     }

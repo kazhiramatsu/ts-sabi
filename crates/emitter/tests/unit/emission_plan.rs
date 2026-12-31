@@ -165,7 +165,7 @@ fn invalid_local_children_fail_the_question_in_depth_first_order() {
     );
     let invalid_root = TransformNode::new(root.source(), first_invalid);
     assert!(
-        matches!(printer.is_structured(&result, invalid_root), Err(PrinterError::Transform(TransformError::UnknownNode(node))) if node == invalid_root)
+        matches!(printer.is_structured(&result, invalid_root), Err(PrinterError::Transform(error)) if *error == TransformError::UnknownNode(invalid_root))
     );
 }
 

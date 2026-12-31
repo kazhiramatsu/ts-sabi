@@ -120,9 +120,9 @@ pub fn print_and_position_node(
     let source_id = arena.add_source(source, None);
     arena
         .mark_single_quoted(source_id, single_quoted)
-        .map_err(PrinterError::Transform)?;
+        .map_err(PrinterError::from)?;
     let mut transformation =
-        transform_nodes(arena, Vec::new(), Vec::new(), true).map_err(PrinterError::Transform)?;
+        transform_nodes(arena, Vec::new(), Vec::new(), true).map_err(PrinterError::from)?;
     print_and_position(
         &mut transformation,
         TransformNode::new(source_id, node),

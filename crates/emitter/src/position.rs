@@ -1,5 +1,6 @@
 use std::error::Error;
 use std::fmt;
+use std::num::NonZeroU32;
 
 use tsc_diagnostics::PositionIndex;
 
@@ -7,14 +8,34 @@ use tsc_diagnostics::PositionIndex;
 ///
 /// Parsed Rust nodes use this domain. It is deliberately not interchangeable
 /// with TypeScript's UTF-16 source positions or generated writer positions.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct SourceBytePosition(u32);
+///
+/// It is stored as the offset plus one, so an optional position is no larger
+/// than a position: the printer hands several of them from node to node.
+/// `u32::MAX`, the synthesized position of a node, is no offset.
+#[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct SourceBytePosition(NonZeroU32);
+
+const _: () = assert!(std::mem::size_of::<Option<SourceBytePosition>>() == 4);
+
+impl fmt::Debug for SourceBytePosition {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_tuple("SourceBytePosition")
+            .field(&self.value())
+            .finish()
+    }
+}
 
 impl SourceBytePosition {
     pub fn new(value: u32, positions: &PositionIndex) -> Result<Self, SourcePositionError> {
+        let position = Self::unchecked(value).ok_or(SourcePositionError::OutOfBounds {
+            domain: PositionDomain::SourceByte,
+            position: value,
+            length: positions.byte_len(),
+        })?;
         // The positions of a tree without text index nothing to check.
         if positions.is_detached() {
-            return Ok(Self(value));
+            return Ok(position);
         }
         if value > positions.byte_len() {
             return Err(SourcePositionError::OutOfBounds {
@@ -26,11 +47,16 @@ impl SourceBytePosition {
         if !positions.is_scalar_boundary(value) {
             return Err(SourcePositionError::NotUnicodeScalarBoundary { position: value });
         }
-        Ok(Self(value))
+        Ok(position)
+    }
+
+    /// The position at `value`, not compared with any text.
+    fn unchecked(value: u32) -> Option<Self> {
+        NonZeroU32::new(value.wrapping_add(1)).map(Self)
     }
 
     pub const fn value(self) -> u32 {
-        self.0
+        self.0.get() - 1
     }
 }
 
@@ -47,13 +73,16 @@ impl SourceByteRange {
         end: u32,
         positions: &PositionIndex,
     ) -> Result<Self, SourcePositionError> {
-        if !positions.is_valid_byte_range(start, end) {
-            return Err(Self::invalid_range_error(start, end, positions));
+        match (
+            SourceBytePosition::unchecked(start),
+            SourceBytePosition::unchecked(end),
+        ) {
+            (Some(first), Some(last)) if positions.is_valid_byte_range(start, end) => Ok(Self {
+                start: first,
+                end: last,
+            }),
+            _ => Err(Self::invalid_range_error(start, end, positions)),
         }
-        Ok(Self {
-            start: SourceBytePosition(start),
-            end: SourceBytePosition(end),
-        })
     }
 
     #[cold]

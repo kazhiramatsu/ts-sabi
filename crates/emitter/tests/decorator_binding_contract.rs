@@ -670,10 +670,9 @@ fn observe_failure_carry(case: &Value) -> Value {
         );
         assert!(
             matches!(
-                faulted,
-                Err(PrinterError::Transform(TransformError::Unsupported(
-                    UnsupportedEmitFeature::CustomTransformers
-                )))
+                &faulted,
+                Err(PrinterError::Transform(error))
+                    if **error == TransformError::Unsupported(UnsupportedEmitFeature::CustomTransformers)
             ),
             "{}: the injected fault is the typed hook error, got {faulted:?}",
             case["case_id"]
@@ -755,9 +754,8 @@ fn observe_scope_control(case: &Value) -> Value {
             assert!(
                 matches!(
                     faulted,
-                    Err(PrinterError::Transform(TransformError::Unsupported(
-                        UnsupportedEmitFeature::CustomTransformers
-                    )))
+                    Err(PrinterError::Transform(error))
+                        if **error == TransformError::Unsupported(UnsupportedEmitFeature::CustomTransformers)
                 ),
                 "{case_id}: the injected fault is the typed hook error, got {faulted:?}"
             );
@@ -914,8 +912,9 @@ fn observe_lifecycle(case: &Value) -> Value {
             // refusal, never an arbitrary error under the same key.
             assert!(
                 matches!(
-                    after,
-                    Err(PrinterError::Transform(TransformError::InvalidLifecycle { .. }))
+                    &after,
+                    Err(PrinterError::Transform(error))
+                        if matches!(**error, TransformError::InvalidLifecycle { .. })
                 ),
                 "{}: printing a disposed transformation is the typed InvalidLifecycle refusal, got {after:?}",
                 case["case_id"]
@@ -966,10 +965,9 @@ fn observe_lifecycle(case: &Value) -> Value {
     );
     assert!(
         matches!(
-            faulted,
-            Err(PrinterError::Transform(TransformError::Unsupported(
-                UnsupportedEmitFeature::CustomTransformers
-            )))
+            &faulted,
+            Err(PrinterError::Transform(error))
+                if **error == TransformError::Unsupported(UnsupportedEmitFeature::CustomTransformers)
         ),
         "{}: the injected fault is the typed hook error, got {faulted:?}",
         case["case_id"]

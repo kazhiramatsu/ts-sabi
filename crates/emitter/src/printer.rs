@@ -166,6 +166,25 @@ enum TrailingSourceCommentOwnership {
 }
 
 impl ExpressionSourceCommentsOutcome {
+    /// What a node's comments phase reports to the parent that deferred its
+    /// comments to it.
+    fn of(
+        deferred: Option<&DeferredExpressionSourceComments>,
+        trailing: Option<TrailingSourceCommentOwnership>,
+    ) -> Self {
+        match deferred {
+            Some(deferred) if deferred.owns_trailing() => Self::Complete {
+                trailing: trailing
+                    .expect("a complete expression comments phase returns trailing ownership"),
+            },
+            Some(_) => {
+                debug_assert!(trailing.is_none());
+                Self::LeadingConsumed
+            }
+            None => Self::None,
+        }
+    }
+
     const fn visited_trailing_anchor(self) -> Option<TokenAnchor> {
         match self {
             Self::Complete {
@@ -859,6 +878,9 @@ struct EmitContext {
     /// tsc-span: _tsc.js:120987-121006
     nested_comments_suppressed: bool,
 }
+
+// It is handed to every node.
+const _: () = assert!(std::mem::size_of::<EmitContext>() == 16);
 
 impl EmitContext {
     /// The printer root: normal syntax obligations and the initial
@@ -20639,94 +20661,101 @@ impl Printer {
                 transformation.before_emit_node(hint, node)?;
             }
         }
-        let emitted = (|| {
-            let trailing = if let Some(parentheses) = grammar_parentheses {
-                self.emit_grammar_parenthesized_node(
+        let no_asi = expression_context.carries_no_asi_left_edge();
+        let parenthesized = if no_asi && grammar_parentheses.is_none() {
+            self.parenthesized_no_asi_expression(transformation, substituted)?
+        } else {
+            None
+        };
+        // tsc's pipelineEmitWithNotification has no `finally`: when the
+        // worker fails, the transformer's after-half never runs for this
+        // node or for any ancestor (observe-printer-failures.mjs, every
+        // `#events` row). The transformer's own state stays wherever its
+        // before-half left it, exactly like an upstream onEmitNode wrapper's
+        // closure state.
+        let outcome = if let Some(parentheses) = grammar_parentheses {
+            let trailing = self.emit_grammar_parenthesized_node(
+                transformation,
+                printed,
+                hint,
+                expression_context,
+                parentheses,
+                deferred_source_comments.as_ref(),
+                writer,
+            )?;
+            ExpressionSourceCommentsOutcome::of(deferred_source_comments.as_ref(), trailing)
+        } else if let Some(parenthesized) = parenthesized {
+            let trailing = self.emit_parenthesized_no_asi_expression(
+                transformation,
+                parenthesized,
+                printed,
+                hint,
+                expression_context,
+                deferred_source_comments.as_ref(),
+                writer,
+            )?;
+            ExpressionSourceCommentsOutcome::of(deferred_source_comments.as_ref(), trailing)
+        } else if no_asi
+            && deferred_source_comments.is_some()
+            && self.no_asi_left_edge_will_parenthesize(transformation, substituted)?
+        {
+            self.emit_substituted_node_with_forwarded_source_comments(
+                transformation,
+                substituted,
+                expression_context,
+                deferred_source_comments
+                    .take()
+                    .expect("checked deferred source comments"),
+                writer,
+            )?
+        } else {
+            let (owner, metadata_present) = self
+                .expression_comment_phase_owner_metadata_for_record(
                     transformation,
-                    printed,
-                    hint,
+                    substituted,
+                    printed.record(),
+                )?;
+            let facts = NodePrintFacts::fresh(owner.flags, metadata_present, inert_print_hooks);
+            if let Some(deferred) = &deferred_source_comments {
+                let active_scope = self.active_expression_comment_scope(
+                    transformation,
+                    Some(deferred),
                     expression_context,
-                    parentheses,
-                    deferred_source_comments.as_ref(),
+                    owner,
+                )?;
+                let source_leading_phase = self.emit_deferred_expression_leading_comments(
+                    transformation,
+                    Some(deferred),
+                    owner,
                     writer,
-                )?
-            } else if expression_context.carries_no_asi_left_edge() {
-                if let Some(parenthesized) =
-                    self.parenthesized_no_asi_expression(transformation, substituted)?
-                {
-                    self.emit_parenthesized_no_asi_expression(
-                        transformation,
-                        parenthesized,
-                        printed,
-                        hint,
-                        expression_context,
-                        deferred_source_comments.as_ref(),
-                        writer,
-                    )?
-                } else if deferred_source_comments.is_some()
-                    && self.no_asi_left_edge_will_parenthesize(transformation, substituted)?
-                {
-                    return self.emit_substituted_node_with_forwarded_source_comments(
-                        transformation,
-                        substituted,
-                        expression_context,
-                        deferred_source_comments
-                            .take()
-                            .expect("checked deferred source comments"),
-                        writer,
-                    );
-                } else {
-                    let (owner, metadata_present) = self
-                        .expression_comment_phase_owner_metadata_for_record(
-                            transformation,
-                            substituted,
-                            printed.record(),
-                        )?;
-                    let active_scope = self.active_expression_comment_scope(
-                        transformation,
-                        deferred_source_comments.as_ref(),
-                        expression_context,
-                        owner,
-                    )?;
-                    let source_leading_phase = self.emit_deferred_expression_leading_comments(
-                        transformation,
-                        deferred_source_comments.as_ref(),
-                        owner,
-                        writer,
-                    )?;
-                    self.emit_substituted_node_with_comments(
-                        transformation,
-                        printed,
-                        hint,
-                        expression_context.with_comments(active_scope),
-                        source_leading_phase,
-                        NodePrintFacts::fresh(owner.flags, metadata_present, inert_print_hooks),
-                        writer,
-                    )?;
-                    let trailing = self.emit_deferred_expression_trailing_comments(
-                        transformation,
-                        deferred_source_comments.as_ref(),
-                        owner,
-                        writer,
-                    )?;
-                    self.emit_parsed_variable_type_trailing_comments(
-                        transformation,
-                        substituted,
-                        deferred_source_comments.as_ref(),
-                        owner,
-                        writer,
-                    )?;
-                    trailing
-                }
+                )?;
+                self.emit_substituted_node_with_comments(
+                    transformation,
+                    &printed,
+                    hint,
+                    expression_context.with_comments(active_scope),
+                    source_leading_phase,
+                    facts,
+                    writer,
+                )?;
+                let trailing = self.emit_deferred_expression_trailing_comments(
+                    transformation,
+                    Some(deferred),
+                    owner,
+                    writer,
+                )?;
+                self.emit_parsed_variable_type_trailing_comments(
+                    transformation,
+                    substituted,
+                    Some(deferred),
+                    owner,
+                    writer,
+                )?;
+                ExpressionSourceCommentsOutcome::of(Some(deferred), trailing)
             } else {
-                let (owner, metadata_present) = self
-                    .expression_comment_phase_owner_metadata_for_record(
-                        transformation,
-                        substituted,
-                        printed.record(),
-                    )?;
-                let active_scope = if owner.kind == SyntaxKind::Block
-                    && deferred_source_comments.is_none()
+                let ambient = expression_context.comments();
+                let active_scope = if !no_asi
+                    && owner.kind == SyntaxKind::Block
                     && self.is_function_body_block(transformation, substituted)?
                 {
                     // emitBlockFunctionBody is called directly, outside the
@@ -20735,69 +20764,23 @@ impl Printer {
                     // A concise arrow's rebuilt block shares its expression
                     // range with the new return statement; claiming it here
                     // would suppress that statement's leading comment.
-                    expression_context.comments()
+                    ambient
                 } else {
-                    self.active_expression_comment_scope(
-                        transformation,
-                        deferred_source_comments.as_ref(),
-                        expression_context,
-                        owner,
-                    )?
+                    let (pos, end) = Self::established_container_sides(owner);
+                    ambient.claim_sides(pos, end)
                 };
-                let source_leading_phase = self.emit_deferred_expression_leading_comments(
-                    transformation,
-                    deferred_source_comments.as_ref(),
-                    owner,
-                    writer,
-                )?;
                 self.emit_substituted_node_with_comments(
                     transformation,
-                    printed,
+                    &printed,
                     hint,
                     expression_context.with_comments(active_scope),
-                    source_leading_phase,
-                    NodePrintFacts::fresh(owner.flags, metadata_present, inert_print_hooks),
+                    SourceLeadingCommentPhaseVisit::NotVisited,
+                    facts,
                     writer,
                 )?;
-                let trailing = self.emit_deferred_expression_trailing_comments(
-                    transformation,
-                    deferred_source_comments.as_ref(),
-                    owner,
-                    writer,
-                )?;
-                self.emit_parsed_variable_type_trailing_comments(
-                    transformation,
-                    substituted,
-                    deferred_source_comments.as_ref(),
-                    owner,
-                    writer,
-                )?;
-                trailing
-            };
-            let outcome = deferred_source_comments.as_ref().map_or(
-                ExpressionSourceCommentsOutcome::None,
-                |deferred| {
-                    if deferred.owns_trailing() {
-                        ExpressionSourceCommentsOutcome::Complete {
-                            trailing: trailing.expect(
-                                "a complete expression comments phase returns trailing ownership",
-                            ),
-                        }
-                    } else {
-                        debug_assert!(trailing.is_none());
-                        ExpressionSourceCommentsOutcome::LeadingConsumed
-                    }
-                },
-            );
-            Ok(outcome)
-        })();
-        // tsc's pipelineEmitWithNotification has no `finally`: when the
-        // worker fails, the transformer's after-half never runs for this
-        // node or for any ancestor (observe-printer-failures.mjs, every
-        // `#events` row). The transformer's own state stays wherever its
-        // before-half left it, exactly like an upstream onEmitNode wrapper's
-        // closure state.
-        let outcome = emitted?;
+                ExpressionSourceCommentsOutcome::None
+            }
+        };
         if !inert_print_hooks {
             transformation.after_emit_node(hint, node)?;
         }
@@ -20900,7 +20883,7 @@ impl Printer {
                 )?;
                 self.emit_substituted_node_with_comments(
                     transformation,
-                    printed,
+                    &printed,
                     hint,
                     expression_context.for_wrapper(inner_active_scope),
                     inner_source_leading_phase,
@@ -20950,7 +20933,7 @@ impl Printer {
                 )?;
                 self.emit_substituted_node_with_comments(
                     transformation,
-                    printed,
+                    &printed,
                     hint,
                     expression_context.for_wrapper(active_scope),
                     source_leading_phase,
@@ -21013,7 +20996,7 @@ impl Printer {
                 )?;
                 self.emit_substituted_node_with_comments(
                     transformation,
-                    printed,
+                    &printed,
                     hint,
                     expression_context.for_wrapper(active_scope),
                     source_leading_phase,
@@ -21120,10 +21103,11 @@ impl Printer {
     /// for a grammar parenthesis selected above to strand the substituted
     /// node's synthetic comments outside its container.
     #[allow(clippy::too_many_arguments)]
+    #[inline(always)]
     fn emit_substituted_node_with_comments(
         &mut self,
         transformation: &mut TransformationResult<'_>,
-        printed: PrintNode,
+        printed: &PrintNode,
         hint: EmitHint,
         expression_context: EmitContext,
         source_leading_phase: SourceLeadingCommentPhaseVisit,
@@ -21141,7 +21125,7 @@ impl Printer {
         }
         self.emit_transformed_node_record(
             transformation,
-            &printed,
+            printed,
             hint,
             expression_context,
             facts.flags(),
@@ -26199,7 +26183,9 @@ fn raw_write_range(
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PrinterError {
     Unsupported(UnsupportedEmitFeature),
-    Transform(TransformError),
+    /// Boxed: every function of the printer returns room for its error, and
+    /// this one is three times the size of the others.
+    Transform(Box<TransformError>),
     Position(SourcePositionError),
     SourceIsNotATransformedRoot(TransformSourceId),
     RootIsNotSourceFile(TransformNode),
@@ -26255,9 +26241,11 @@ pub enum PrinterError {
     EmitHelperTextUnavailable(Box<str>),
 }
 
+const _: () = assert!(std::mem::size_of::<PrinterError>() <= 24);
+
 impl From<TransformError> for PrinterError {
     fn from(value: TransformError) -> Self {
-        Self::Transform(value)
+        Self::Transform(Box::new(value))
     }
 }
 

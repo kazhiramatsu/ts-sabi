@@ -21,8 +21,9 @@ pub(crate) struct CommentCursor {
 /// accident and mirrors the key used by tsc's emitted-comment bookkeeping.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct CommentResume {
-    owner_start: CommentCursor,
-    next: CommentCursor,
+    source: TransformSourceId,
+    owner_start: SourceBytePosition,
+    next: SourceBytePosition,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -220,28 +221,28 @@ impl CommentResume {
         if next.position() < owner_start.position() {
             return Err(CommentResumeError::BeforeOwner { owner_start, next });
         }
-        Ok(Self { owner_start, next })
+        Ok(Self {
+            source: owner_start.source(),
+            owner_start: owner_start.position(),
+            next: next.position(),
+        })
     }
 
     pub(crate) const fn owner_start(self) -> CommentCursor {
-        self.owner_start
+        CommentCursor::new(self.source, self.owner_start)
     }
 
     pub(crate) const fn next(self) -> CommentCursor {
-        self.next
+        CommentCursor::new(self.source, self.next)
     }
 
     pub(crate) fn furthest(self, other: Self) -> Result<Self, CommentResumeError> {
-        if self.owner_start != other.owner_start {
+        if self.owner_start() != other.owner_start() {
             return Err(CommentResumeError::OwnerMismatch {
-                left: self.owner_start,
-                right: other.owner_start,
+                left: self.owner_start(),
+                right: other.owner_start(),
             });
         }
-        Ok(if self.next.position() >= other.next.position() {
-            self
-        } else {
-            other
-        })
+        Ok(if self.next >= other.next { self } else { other })
     }
 }
