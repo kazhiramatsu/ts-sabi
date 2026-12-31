@@ -603,7 +603,11 @@ fn registry_tells_parse_and_domain_addresses_apart() {
         DocumentAddress::new(&ParseOptions::default(), &IdentityDomain::new()),
     ] {
         assert!(registry
-            .get("/registry.ts".into(), document.source().snapshot(), &address)
+            .get(
+                "/registry.ts".into(),
+                document.source().snapshot(),
+                &address
+            )
             .is_none());
     }
     // Identity bases and compiler options do not take part in the address

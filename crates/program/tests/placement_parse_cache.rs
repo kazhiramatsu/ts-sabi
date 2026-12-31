@@ -23,10 +23,9 @@ impl ParseCache for Held {
         snapshot: &TextSnapshot,
         _: &ParseOptions,
     ) -> Option<CachedParse> {
-        let held = self
-            .0
-            .iter()
-            .find(|source| source.file_name.as_js() == file_name && source.text() == snapshot.text())?;
+        let held = self.0.iter().find(|source| {
+            source.file_name.as_js() == file_name && source.text() == snapshot.text()
+        })?;
         Some(CachedParse::new(Arc::clone(held), Arc::new(())))
     }
 }
