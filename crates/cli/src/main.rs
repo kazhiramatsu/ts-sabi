@@ -23,11 +23,7 @@ const MI_OPTION_PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
 /// back and asked for it again for the next, which was 1-3 % of the wall
 /// time. On macOS the delay made no measurable difference to time, and 10 ms
 /// (mimalloc v2's default) keeps the footprint lower.
-const PURGE_DELAY_MS: std::ffi::c_long = if cfg!(target_os = "linux") {
-    1_000
-} else {
-    10
-};
+const PURGE_DELAY_MS: std::ffi::c_long = if cfg!(target_os = "linux") { 1_000 } else { 10 };
 
 /// Ask the OS to schedule the calling thread as interactive work. On macOS
 /// that steers the thread to the performance cores for the rest of the
