@@ -1482,11 +1482,11 @@ impl Printer {
 /// tsgo `RangeIsOnSingleLine`: the range's first token and its end are on
 /// one line of `source` (positions `u32::MAX` for none).
 pub fn range_is_on_single_line(source: &tsc_syntax::SourceFile, pos: u32, end: u32) -> bool {
-    Printer::lines_between_positions(
+    Printer::positions_are_on_same_line(
         source,
         Printer::start_position_of_range(source, pos, false),
         Printer::raw_position(end),
-    ) == 0
+    )
 }
 
 /// tsgo `RangeStartPositionsAreOnSameLine`: the first tokens of two ranges
@@ -1496,11 +1496,11 @@ pub fn range_start_positions_are_on_same_line(
     first_pos: u32,
     second_pos: u32,
 ) -> bool {
-    Printer::lines_between_positions(
+    Printer::positions_are_on_same_line(
         source,
         Printer::start_position_of_range(source, first_pos, false),
         Printer::start_position_of_range(source, second_pos, false),
-    ) == 0
+    )
 }
 
 pub fn create_printer(options: PrinterOptions) -> Printer {
@@ -12539,21 +12539,50 @@ impl Printer {
         Ok(())
     }
 
-    /// Compare already validated byte endpoints using the source line map.
+    /// tsgo `PositionsAreOnSameLine` of two positions inside the text: no
+    /// line starts after the first and up to the second. The text itself
+    /// answers when the second position or a line break is near, which is
+    /// nearly always, and the line table answers otherwise.
     /// Layout counts Unicode line separators as well as CR/LF; comment
     /// collection has a different boundary contract and does not use this.
     fn source_positions_are_on_same_line(
-        positions: &PositionIndex,
-        start: usize,
-        end: usize,
+        source: &tsc_syntax::SourceFile,
+        pos1: usize,
+        pos2: usize,
     ) -> bool {
-        let line = |position| {
-            positions
-                .line_and_character_byte(u32::try_from(position).expect("source position fits u32"))
-                .expect("validated source endpoint")
-                .line
-        };
-        line(start) == line(end)
+        const NEAR: usize = 256;
+        let (start, end) = (pos1.min(pos2), pos1.max(pos2));
+        let bytes = source.text().as_bytes();
+        let near = end.min(start + NEAR);
+        let mut position = start;
+        while let Some(found) = memchr::memchr3(b'\n', b'\r', 0xE2, &bytes[position..near]) {
+            position += found;
+            match bytes[position] {
+                b'\n' => return false,
+                // A `\r\n` ends the line after its `\n`.
+                b'\r' if bytes.get(position + 1) != Some(&b'\n') => return false,
+                0xE2 if matches!(bytes[position + 1..end], [0x80, 0xA8 | 0xA9, ..]) => {
+                    return false;
+                }
+                _ => position += 1,
+            }
+        }
+        near == end || {
+            let line = |position| {
+                source
+                    .positions()
+                    .line_of_byte(u32::try_from(position).expect("source position fits u32"))
+            };
+            line(start) == line(end)
+        }
+    }
+
+    /// tsgo `GetLinesBetweenPositions` against zero, for positions that may
+    /// lie before the text or after it (see `lines_between_positions`).
+    fn positions_are_on_same_line(source: &tsc_syntax::SourceFile, pos1: i64, pos2: i64) -> bool {
+        let length = source.text().len() as i64;
+        let inside = |position: i64| position.clamp(0, length) as usize;
+        Self::source_positions_are_on_same_line(source, inside(pos1), inside(pos2))
     }
 
     /// tsgo `p.currentSourceFile` for `node`: its source, when it has text
@@ -12890,13 +12919,11 @@ impl Printer {
                             })
                             .max(0) as u32);
                         }
-                        return Ok(u32::from(
-                            Self::lines_between_positions(
-                                source,
-                                Self::start_position_of_range(source, parent_record.pos, false),
-                                Self::start_position_of_range(source, child.pos, false),
-                            ) != 0,
-                        ));
+                        return Ok(u32::from(!Self::positions_are_on_same_line(
+                            source,
+                            Self::start_position_of_range(source, parent_record.pos, false),
+                            Self::start_position_of_range(source, child.pos, false),
+                        )));
                     }
                 }
             }
@@ -12946,14 +12973,11 @@ impl Printer {
                 if !self.options.preserve_source_newlines
                     && Self::original_nodes_have_same_parent(transformation, previous, next)?
                 {
-                    return Ok(u32::from(
-                        Self::lines_between_range_end_and_range_start(
-                            source,
-                            previous_end,
-                            next_pos,
-                            false,
-                        ) != 0,
-                    ));
+                    return Ok(u32::from(!Self::positions_are_on_same_line(
+                        source,
+                        Self::raw_position(previous_end),
+                        Self::start_position_of_range(source, next_pos, false),
+                    )));
                 }
                 return Ok(u32::from(format.prefer_new_line));
             }
@@ -13031,13 +13055,11 @@ impl Printer {
                             })
                             .max(0) as u32);
                         }
-                        return Ok(u32::from(
-                            Self::lines_between_positions(
-                                source,
-                                Self::raw_position(parent_record.end),
-                                Self::raw_position(child.end),
-                            ) != 0,
-                        ));
+                        return Ok(u32::from(!Self::positions_are_on_same_line(
+                            source,
+                            Self::raw_position(parent_record.end),
+                            Self::raw_position(child.end),
+                        )));
                     }
                 }
             }
@@ -13075,7 +13097,7 @@ impl Printer {
             return Ok(false);
         }
         Ok(Self::source_positions_are_on_same_line(
-            source.positions(),
+            source,
             left_start,
             right_start,
         ))
@@ -13194,11 +13216,7 @@ impl Printer {
         if start > end || end > source.text().len() {
             return Ok(true);
         }
-        Ok(Self::source_positions_are_on_same_line(
-            source.positions(),
-            start,
-            end,
-        ))
+        Ok(Self::source_positions_are_on_same_line(source, start, end))
     }
 
     /// For a missing block (an empty source range), the position one byte
@@ -13243,7 +13261,7 @@ impl Printer {
         };
         let start = skip_trivia(source.text(), range.start().value() as usize);
         Ok(Self::source_positions_are_on_same_line(
-            source.positions(),
+            source,
             start,
             range.end().value() as usize,
         ))
@@ -13310,8 +13328,7 @@ impl Printer {
         if left_end > right_start || right_start > source.text().len() {
             return Ok(0);
         }
-        let same_line =
-            Self::source_positions_are_on_same_line(source.positions(), left_end, right_start);
+        let same_line = Self::source_positions_are_on_same_line(source, left_end, right_start);
         Ok((!same_line) as u32)
     }
 
@@ -18016,11 +18033,7 @@ impl Printer {
         if start > end || end > syntax.text().len() {
             return Ok(false);
         }
-        Ok(!Self::source_positions_are_on_same_line(
-            syntax.positions(),
-            start,
-            end,
-        ))
+        Ok(!Self::source_positions_are_on_same_line(syntax, start, end))
     }
 
     fn source_node_leading_trivia_has_line_break(
@@ -18047,9 +18060,7 @@ impl Printer {
             return Ok(false);
         }
         Ok(!Self::source_positions_are_on_same_line(
-            syntax.positions(),
-            start,
-            code_start,
+            syntax, start, code_start,
         ))
     }
 
@@ -26419,6 +26430,10 @@ mod comment_front_tests;
 #[cfg(test)]
 #[path = "../tests/unit/comment_scope_predicate/tests.rs"]
 mod comment_scope_predicate_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/same_line.rs"]
+mod same_line_tests;
 
 #[cfg(test)]
 #[path = "../tests/unit/node_views.rs"]
