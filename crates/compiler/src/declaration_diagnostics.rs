@@ -5,7 +5,7 @@ use tsc_checker::AuthoritativeSourceToken;
 use tsc_diagnostics::{sort_and_dedupe_diagnostics, DiagnosticList};
 use tsc_emitter::{
     get_declaration_diagnostics, EmitContractViolation, EmitFailure, EmitHost, EmitSelection,
-    PlanDeclarationPaths,
+    HostDeclarationPaths,
 };
 use tsc_program::{PreparedProgram, SourceFileId};
 
@@ -18,7 +18,6 @@ pub struct DeclarationSession<'session, 'program> {
     prepared: &'session PreparedProgram,
     host: &'session dyn EmitHost,
     checker: Option<&'session CheckerSession<'program>>,
-    paths: PlanDeclarationPaths,
     cache: BTreeMap<SourceFileId, DiagnosticList>,
     initial_diagnostics: tsc_checker::CheckResult,
 }
@@ -29,17 +28,14 @@ impl<'session, 'program> DeclarationSession<'session, 'program> {
         host: &'session dyn EmitHost,
         checker: Option<&'session CheckerSession<'program>>,
         initial_diagnostics: &tsc_checker::CheckResult,
-    ) -> Result<Self, DriverError> {
-        let paths =
-            PlanDeclarationPaths::for_declaration_diagnostics(host).map_err(DriverError::Emit)?;
-        Ok(Self {
+    ) -> Self {
+        Self {
             prepared,
             host,
             checker,
-            paths,
             cache: BTreeMap::new(),
             initial_diagnostics: initial_diagnostics.clone(),
-        })
+        }
     }
 
     /// tsc-port: getDiagnosticsHelper @6.0.3
@@ -101,7 +97,12 @@ impl<'session, 'program> DeclarationSession<'session, 'program> {
                     }
                     let result = checker
                         .with_emit_resolver(|resolver| {
-                            get_declaration_diagnostics(resolver, self.host, &self.paths, source)
+                            get_declaration_diagnostics(
+                                resolver,
+                                self.host,
+                                &HostDeclarationPaths::new(self.host),
+                                source,
+                            )
                         })
                         .map_err(DriverError::Emit)?;
                     entry.insert(result)

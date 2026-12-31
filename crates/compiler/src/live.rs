@@ -385,7 +385,7 @@ impl LiveProgram {
                         &checked,
                         Some(session),
                         &CheckResult::default(),
-                    )?;
+                    );
                     pending
                         .iter()
                         .map(|(&file, &source)| {

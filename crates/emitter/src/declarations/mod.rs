@@ -34,7 +34,7 @@ pub(crate) use self::orchestration::{
 pub use self::orchestration::{
     transform_declaration_unit_for_harness, DeclBlockedInputs, DeclarationTransformOutcome,
 };
-pub use self::paths::PlanDeclarationPaths;
+pub use self::paths::HostDeclarationPaths;
 pub(crate) use self::selection::get_declaration_transformers;
 use self::state::{TransformState, VisitResult};
 use self::tracker::DeclarationSymbolTracker;

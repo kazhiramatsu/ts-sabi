@@ -251,7 +251,6 @@ impl CliEmitSessionOutcome {
 fn sharded_declaration_diagnostics(
     checked_host: &CheckedEmitHost<'_, '_>,
     emit_host: &PreparedEmitHost<'_>,
-    paths: &tsc_emitter::PlanDeclarationPaths,
     sessions: &[CheckerSession<'_>],
     files_by_shard: &[Vec<usize>],
     worker_budget: WorkerBudget,
@@ -324,7 +323,7 @@ fn sharded_declaration_diagnostics(
                 diagnostics.extend(tsc_emitter::get_declaration_diagnostics(
                     resolver,
                     checked_host,
-                    paths,
+                    &tsc_emitter::HostDeclarationPaths::new(checked_host),
                     source,
                 )?);
             }
@@ -370,13 +369,11 @@ fn no_emit_report_is_clean(prepared: &PreparedProgram, checked: &CheckResult) ->
         && program_rows_outside_sources(prepared).is_empty()
 }
 
-/// Immutable whole-program inputs to declaration diagnostics. The path
-/// projection reads the shared snapshot, never a checker session or its ids.
-/// A sharded command retains one preparation; its per-file resolver work
-/// remains on the checker that owns that file.
+/// Immutable whole-program inputs to declaration diagnostics. A sharded
+/// command retains one preparation; its per-file resolver work remains on the
+/// checker that owns that file.
 struct NoEmitDeclarationSetup<'program> {
     host: PreparedEmitHost<'program>,
-    paths: tsc_emitter::PlanDeclarationPaths,
 }
 
 impl<'program> NoEmitDeclarationSetup<'program> {
@@ -384,18 +381,10 @@ impl<'program> NoEmitDeclarationSetup<'program> {
         prepared: &'program PreparedProgram,
         emit_route: EmitRouteKind,
         source_api_facts: &BTreeMap<SourceFileId, SourceApiFacts>,
-        snapshot: &ProgramSnapshot,
     ) -> Result<Self, DriverError> {
         let host = PreparedEmitHost::new_for_route(prepared, emit_route, source_api_facts)?;
         tsc_emitter::validate_declaration_diagnostics_request(&host).map_err(DriverError::Emit)?;
-        let checked_host = CheckedEmitHost {
-            prepared: &host,
-            snapshot,
-            prepared_sources: None,
-        };
-        let paths = tsc_emitter::PlanDeclarationPaths::for_declaration_diagnostics(&checked_host)
-            .map_err(DriverError::Emit)?;
-        Ok(Self { host, paths })
+        Ok(Self { host })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -417,7 +406,6 @@ impl<'program> NoEmitDeclarationSetup<'program> {
         sharded_declaration_diagnostics(
             &checked_host,
             &self.host,
-            &self.paths,
             sessions,
             files_by_shard,
             worker_budget,
@@ -444,7 +432,7 @@ fn no_emit_declaration_diagnostics(
     partial: bool,
     selected: Option<&[bool]>,
 ) -> Result<DiagnosticList, DriverError> {
-    NoEmitDeclarationSetup::new(prepared, emit_route, source_api_facts, snapshot)?.diagnostics(
+    NoEmitDeclarationSetup::new(prepared, emit_route, source_api_facts)?.diagnostics(
         snapshot,
         sessions,
         files_by_shard,
@@ -1879,7 +1867,7 @@ impl ProgramSession {
                 };
                 diagnostic_result = Some((|| {
                     let mut diagnostics =
-                        DeclarationSession::new(&prepared, &checked_host, Some(checker), checked)?;
+                        DeclarationSession::new(&prepared, &checked_host, Some(checker), checked);
                     pending_operation
                         .take()
                         .expect("checked callback runs once")(
@@ -1923,7 +1911,7 @@ impl ProgramSession {
         if let Some(result) = diagnostic_result {
             return result;
         }
-        let mut diagnostics = DeclarationSession::new(&prepared, &emit_host, None, &checked)?;
+        let mut diagnostics = DeclarationSession::new(&prepared, &emit_host, None, &checked);
         pending_operation
             .take()
             .expect("empty Program did not run callback")(&mut diagnostics, &[])
@@ -2471,7 +2459,7 @@ impl ProgramSession {
                                 preflight.diagnostics(),
                             ) =>
                     {
-                        let paths = preflight.declaration_paths(&checked_host);
+                        let paths = tsc_emitter::HostDeclarationPaths::new(&checked_host);
                         let mut declaration = Vec::new();
                         let sources = tsc_emitter::get_source_files_to_emit(
                             &checked_host,
@@ -2482,7 +2470,7 @@ impl ProgramSession {
                                 declaration.extend(tsc_emitter::get_declaration_diagnostics(
                                     resolver,
                                     &checked_host,
-                                    paths,
+                                    &paths,
                                     source,
                                 )?);
                                 Ok(())
@@ -3006,7 +2994,6 @@ impl ProgramSession {
                         match sharded_declaration_diagnostics(
                             &checked_host,
                             &emit_host,
-                            preflight.declaration_paths(&checked_host),
                             sessions,
                             files_by_shard,
                             worker_budget,
@@ -4036,7 +4023,6 @@ impl ProgramSession {
                             &self.prepared,
                             self.emit_route,
                             &self.source_api_facts,
-                            snapshot,
                         )
                     })
                     .as_ref()
@@ -4100,7 +4086,6 @@ impl ProgramSession {
                                     &self.prepared,
                                     self.emit_route,
                                     &self.source_api_facts,
-                                    snapshot,
                                 )
                             })
                             .as_ref()
