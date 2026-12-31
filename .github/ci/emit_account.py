@@ -20,7 +20,7 @@ import compare
 import measure
 
 # (setting, mode): how many samples a second and a thread.
-CELLS = {(measure.ONE_THREAD, "emit"): 3997, (measure.ONE_THREAD, "--noEmit"): 3997, (measure.PRESET, "emit"): 1999}
+CELLS = {(measure.ONE_THREAD, "--noEmit"): 3997, (measure.DEFAULT, "--noEmit"): 1999, (measure.PRESET, "--noEmit"): 1999}
 FRAME = re.compile(r"^\s+([0-9a-f]+) (.*) \((.*)\)$")
 
 

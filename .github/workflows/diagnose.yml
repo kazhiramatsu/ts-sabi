@@ -1,7 +1,7 @@
-name: diagnose emit
+name: diagnose --noEmit
 on:
   push:
-    branches: [diag/emit-account]
+    branches: [diag/no-emit-account]
 permissions:
   contents: read
 env:
@@ -16,7 +16,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - {side: head, repository: "${{ github.repository }}", ref: 97672d6b4e9985e8666a4a9969c3793b7e883834, package: tsc-rs-cli, binary: tsc-rs}
+          - {side: head, repository: "${{ github.repository }}", ref: b3f21fbf36ce53c0b09752de53f6cfec7331426d, package: tsc-rs-cli, binary: tsc-rs}
           - {side: tsrs, repository: oxc-project/tsrs, ref: v7.1.0-beta.tsrs3, package: tsrs_cli, binary: tsrs}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -46,11 +46,19 @@ jobs:
     name: ${{ matrix.project }}
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        project: [hono, typescript, playwright, next, effect]
+        include:
+          - {project: vscode, rounds: 3}
+          - {project: next, rounds: 7}
+          - {project: zod, rounds: 7}
+          - {project: playwright, rounds: 8}
+          - {project: effect, rounds: 7}
+          - {project: typescript, rounds: 12}
+          - {project: vue, rounds: 9}
+          - {project: hono, rounds: 24}
     steps:
       # The scripts of the revision this workflow runs from, not of the change.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -78,7 +86,7 @@ jobs:
           set -euo pipefail
           chmod +x "$RUNNER_TEMP"/compilers/*/compiler
           python3 .github/ci/emit_account.py "${{ matrix.project }}" "$RUNNER_TEMP/project" "$RUNNER_TEMP/compilers" \
-            "$RUNNER_TEMP/account" "${{ matrix.project == 'hono' && 20 || 8 }}"
+            "$RUNNER_TEMP/account" "${{ matrix.rounds }}"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
