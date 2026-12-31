@@ -602,9 +602,8 @@ fn create_document_position_mapper(
         if mapping.is_source_mapping() {
             let index = mapping.source_index as usize;
             if unmapped_sources.get(index) == Some(&false) {
-                let info = sources[index].get_or_insert_with(|| {
-                    host.ecma_line_info(&source_file_absolute_paths[index])
-                });
+                let info = sources[index]
+                    .get_or_insert_with(|| host.ecma_line_info(&source_file_absolute_paths[index]));
                 source_position = info.as_ref().map_or(MISSING, |info| {
                     info.position(mapping.source_line, mapping.source_character)
                 });

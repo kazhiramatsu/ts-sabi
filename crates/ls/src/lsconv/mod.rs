@@ -141,11 +141,7 @@ impl Converters {
         };
         let line_map = (self.line_map)(script.original_file_name());
         (
-            self.position_to_line_and_character(
-                &line_map,
-                script.original_text(),
-                mapped as usize,
-            ),
+            self.position_to_line_and_character(&line_map, script.original_text(), mapped as usize),
             fidelity,
         )
     }
