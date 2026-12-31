@@ -28,11 +28,11 @@ use crate::state::CheckerState;
 use crate::{
     bind_sources_in_program_order, globals, init_checker_state, lib_bundle, parse_program_inputs,
     program_file_id, reserve_type_tables, semantic_diagnostics_for_program_file,
-    snapshot_node_count, syntactic_file_rows, syntactic_rows_of_sources,
-    validate_authoritative_metadata, AuthoritativeModuleFailure, AuthoritativeModuleProvider,
-    AuthoritativeProviderSource, AuthoritativeRun, AuthoritativeSourceMetadata, CheckWorkCounters,
-    CompilerOptions, DiagnosticSchedule, HostFacts, InputFile, LibraryPrefixCompletion,
-    ParsedProgramInputs, SharedDocument, WorkerBudget,
+    syntactic_file_rows, syntactic_rows_of_sources, validate_authoritative_metadata,
+    AuthoritativeModuleFailure, AuthoritativeModuleProvider, AuthoritativeProviderSource,
+    AuthoritativeRun, AuthoritativeSourceMetadata, CheckWorkCounters, CompilerOptions,
+    DiagnosticSchedule, HostFacts, InputFile, LibraryPrefixCompletion, ParsedProgramInputs,
+    SharedDocument, WorkerBudget,
 };
 
 /// The owned inputs of a [`LiveChecker`]: the Program's library and source
@@ -903,7 +903,10 @@ fn new_checker_state(owner: &LiveOwner) -> CheckerState<'_> {
         false,
         1,
     );
-    reserve_type_tables(&mut state, snapshot_node_count(&owner.snapshot));
+    // A query reads the types of a few files, so its tables grow from their
+    // least size. Room for a check of the whole program was most of what the
+    // checkers of parallel requests held, and took longer to get than to grow.
+    reserve_type_tables(&mut state, 0);
     state
 }
 

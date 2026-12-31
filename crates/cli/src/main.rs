@@ -25,6 +25,13 @@ const MI_OPTION_PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
 /// (mimalloc v2's default) keeps the footprint lower.
 const PURGE_DELAY_MS: std::ffi::c_long = if cfg!(target_os = "linux") { 1_000 } else { 10 };
 
+/// The language server's [`PURGE_DELAY_MS`]. A compile ends with its memory;
+/// the server lives on, and answers a burst of requests with a checker each:
+/// for a second after them their memory stayed beside the next requests',
+/// up to an eighth of the server's peak on Linux. 300 ms gives it back between
+/// two bursts and answers as fast as a second does; 100 ms is slower.
+const SERVER_PURGE_DELAY_MS: std::ffi::c_long = if cfg!(target_os = "linux") { 300 } else { 10 };
+
 /// Ask the OS to schedule the calling thread as interactive work. On macOS
 /// that steers the thread to the performance cores for the rest of the
 /// compile (a default-class thread may be placed on an efficiency core,
@@ -143,6 +150,8 @@ fn main() {
     phase_ledger::calibrate(ledger.as_mut()); // After ordinary scheduling setup.
     match arguments.first().map(String::as_str) {
         Some("--lsp") => {
+            // SAFETY: as above.
+            unsafe { libmimalloc_sys::mi_option_set(MI_OPTION_PURGE_DELAY, SERVER_PURGE_DELAY_MS) };
             let code =
                 run_on_worker_stack(|| tsc_lsp::cli::run_lsp(&arguments[1..], PROCESS_ALIVE));
             #[cfg(feature = "phase-ledger")]
