@@ -23,6 +23,7 @@ one: exactly the known configurations may differ.
 """
 
 import dataclasses
+import functools
 import hashlib
 import os
 from pathlib import Path
@@ -109,6 +110,9 @@ FIXED = {
 }
 PRESET = {"TSRS_FAST": "1"}
 PRESET_RUNS = 5
+# zod has answers that come in one run of 3 and of 60, so 5 runs may miss a
+# common one by chance.
+PRESET_RUNS_WITHOUT_A_COMMON_ANSWER = 20
 COUNTERS = ("Files", "Identifiers", "Symbols", "Types", "Instantiations")
 
 # The configurations whose diagnostics depend on the number of checkers, as
@@ -216,9 +220,23 @@ def difference(base, head):
     return None
 
 
+def common_answer(base, head):
+    return bool({answer.printed for answer in base} & {answer.printed for answer in head})
+
+
+def preset_runs(*compilers):
+    """The answers of the two compilers, run in turn: more of them while they have none in common."""
+    answers = [], []
+    while (len(answers[0]) < PRESET_RUNS
+           or len(answers[0]) < PRESET_RUNS_WITHOUT_A_COMMON_ANSWER and not common_answer(*answers)):
+        for found, compiler in zip(answers, compilers):
+            found.append(compiler())
+    return answers
+
+
 def preset_difference(base, head):
     """What tells the runs of the two compilers under the preset apart, or None."""
-    if not {answer.printed for answer in base} & {answer.printed for answer in head}:
+    if not common_answer(base, head):
         return f"no common answer in {len(base)} and {len(head)} runs; {difference(base[0], head[0])}"
     if len({answer.files for answer in (*base, *head)}) != 1:
         return "the emitted files differ between runs"
@@ -262,11 +280,11 @@ def compare_project(project, directory, base, head):
                 record(f"{mode}, {name}", verdict,
                        f"exit {old.exit}, {len(old.stdout.splitlines())} lines, {len(old.files)} files")
         for mode, config, target in (("--noEmit", NO_EMIT_CONFIG, None), ("emit", EMIT_CONFIG, out)):
-            old, new = ([compile_project(side / "tsc-rs", directory, config, PRESET, target)
-                         for _ in range(PRESET_RUNS)] for side in (base, head))
+            old, new = preset_runs(*(functools.partial(compile_project, side / "tsc-rs", directory, config, PRESET, target)
+                                     for side in (base, head)))
             distinct = [len({answer.printed for answer in answers}) for answers in (old, new)]
             record(f"{mode}, preset", preset_difference(old, new),
-                   f"{PRESET_RUNS} runs each, {distinct[0]} and {distinct[1]} distinct answers")
+                   f"{len(old)} runs each, {distinct[0]} and {distinct[1]} distinct answers")
 
     old, new = (counters(compile_project(side / "tsc-rs", directory, NO_EMIT_CONFIG, FIXED["1 worker, 1 checker"],
                                          arguments=("--extendedDiagnostics",))) for side in (base, head))
