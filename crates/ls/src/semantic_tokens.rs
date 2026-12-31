@@ -177,7 +177,7 @@ impl LanguageService<'_> {
                     tokens
                         .extend(request.collect_semantic_tokens(projection, span.start, span.end)?);
                 }
-                let mut seen = std::collections::HashSet::new();
+                let mut seen = rustc_hash::FxHashSet::default();
                 tokens.retain(|token| seen.insert(*token));
                 Ok(request.encode_semantic_tokens(tokens, &capabilities))
             })?

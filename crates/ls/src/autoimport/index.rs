@@ -2,9 +2,9 @@
 //! first letter of each word of their names (a name's start upper case,
 //! the other words' starts lower case).
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
+use rustc_hash::{FxBuildHasher, FxHashMap};
 use tsc_syntax::go_unicode::{
     equal_fold, is_lower, is_upper, to_lower, to_lower_char, to_upper_char,
 };
@@ -15,7 +15,7 @@ use super::export::Export;
 #[derive(Clone, Debug, Default)]
 pub struct Index {
     entries: Vec<Arc<Export>>,
-    index: HashMap<char, Vec<usize>>,
+    index: FxHashMap<char, Vec<usize>>,
 }
 
 impl Index {
@@ -97,7 +97,7 @@ impl Index {
     /// tsgo `Clone`: the index of the exports `filter` keeps.
     pub(crate) fn clone_filtered(&self, filter: impl Fn(&Export) -> bool) -> Self {
         let mut entries = Vec::with_capacity(self.entries.len());
-        let mut old_to_new = HashMap::with_capacity(self.entries.len());
+        let mut old_to_new = FxHashMap::with_capacity_and_hasher(self.entries.len(), FxBuildHasher);
         for (old_index, entry) in self.entries.iter().enumerate() {
             if filter(entry) {
                 old_to_new.insert(old_index, entries.len());

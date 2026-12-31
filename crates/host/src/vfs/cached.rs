@@ -4,20 +4,21 @@
 //! system, which treats the disk as fixed while it builds and serves the
 //! snapshot.
 
-use std::collections::HashMap;
 use std::io;
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
+
+use rustc_hash::FxHashMap;
 
 use super::{DirEntry, Entries, FileSystem, Metadata};
 
 pub struct CachedFs<F> {
     fs: F,
-    metadata: Mutex<HashMap<String, Result<Metadata, io::ErrorKind>>>,
-    files: Mutex<HashMap<String, bool>>,
-    directories: Mutex<HashMap<String, bool>>,
-    realpaths: Mutex<HashMap<String, Result<String, io::ErrorKind>>>,
-    entries: Mutex<HashMap<String, Entries>>,
+    metadata: Mutex<FxHashMap<String, Result<Metadata, io::ErrorKind>>>,
+    files: Mutex<FxHashMap<String, bool>>,
+    directories: Mutex<FxHashMap<String, bool>>,
+    realpaths: Mutex<FxHashMap<String, Result<String, io::ErrorKind>>>,
+    entries: Mutex<FxHashMap<String, Entries>>,
 }
 
 impl<F: FileSystem> CachedFs<F> {
@@ -35,7 +36,7 @@ impl<F: FileSystem> CachedFs<F> {
 
 /// The cached answer for `path`, else `compute`'s, remembered.
 fn cached<T: Clone>(
-    cache: &Mutex<HashMap<String, T>>,
+    cache: &Mutex<FxHashMap<String, T>>,
     path: &str,
     compute: impl FnOnce() -> T,
 ) -> T {

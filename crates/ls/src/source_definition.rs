@@ -4,7 +4,7 @@
 //! modules without declaration files and reading files the program does not
 //! have.
 
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::rc::Rc;
 use tsc_diagnostics::spanmap::FEATURE_DEFINITION;
 use tsc_diagnostics::{DocumentVersion, TextSnapshot};
@@ -85,7 +85,7 @@ struct SourceDefResolver<'h> {
     resolver: Option<ModuleResolver<'h>>,
     options: &'h tsc_types::CompilerOptions,
     resolve_from: String,
-    parsed: HashMap<String, Option<Rc<SourceFile>>>,
+    parsed: FxHashMap<String, Option<Rc<SourceFile>>>,
 }
 
 impl<'a> Request<'_, 'a> {
@@ -107,7 +107,7 @@ impl<'a> Request<'_, 'a> {
             }),
             options: &options,
             resolve_from: source.file_name.to_string_lossy().into_owned(),
-            parsed: HashMap::new(),
+            parsed: FxHashMap::default(),
         };
 
         let navigator = Navigator::new(source);
@@ -450,7 +450,7 @@ impl<'a> Request<'_, 'a> {
                 resolver,
                 implementation_file,
                 &["default".to_owned()],
-                &mut HashSet::new(),
+                &mut FxHashSet::default(),
             );
             if !defaults.is_empty() {
                 return Some(self.filter_preferred_source_declarations(original_node, defaults));
@@ -461,7 +461,7 @@ impl<'a> Request<'_, 'a> {
             resolver,
             implementation_file,
             names,
-            &mut HashSet::new(),
+            &mut FxHashSet::default(),
         );
         if !declarations.is_empty() {
             return Some(self.filter_preferred_source_declarations(original_node, declarations));
@@ -626,7 +626,7 @@ impl<'a> Request<'_, 'a> {
         resolver: &mut SourceDefResolver<'_>,
         file_name: &str,
         names: &[String],
-        seen: &mut HashSet<String>,
+        seen: &mut FxHashSet<String>,
     ) -> Vec<Declaration<'a>> {
         if file_name.is_empty() || names.is_empty() || !seen.insert(file_name.to_owned()) {
             return Vec::new();
@@ -950,7 +950,7 @@ fn find_declaration_nodes_by_name<'a>(
     file: &DeclarationFile<'a>,
     names: &[String],
 ) -> Vec<Declaration<'a>> {
-    let mut wanted: HashSet<&str> = HashSet::new();
+    let mut wanted: FxHashSet<&str> = FxHashSet::default();
     let mut want_default = false;
     for name in names.iter().filter(|name| !name.is_empty()) {
         if name == "default" {
@@ -1062,7 +1062,7 @@ fn is_concrete_source_declaration(declaration: &Declaration<'_>) -> bool {
 
 /// tsgo `uniqueDeclarationNodes`: each file name and node range once.
 fn unique_declaration_nodes(declarations: Vec<Declaration<'_>>) -> Vec<Declaration<'_>> {
-    let mut seen: HashSet<(String, u32, u32)> = HashSet::new();
+    let mut seen: FxHashSet<(String, u32, u32)> = FxHashSet::default();
     declarations
         .into_iter()
         .filter(|declaration| {

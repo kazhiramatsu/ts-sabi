@@ -954,8 +954,7 @@ impl<'r> View<'r> {
         let cache = Arc::clone(cache);
         // Each file's module file names, one per group that reaches it.
         let mut reached: Vec<(String, Vec<String>)> = Vec::new();
-        let mut slot_of: std::collections::HashMap<String, usize> =
-            std::collections::HashMap::new();
+        let mut slot_of: FxHashMap<String, usize> = FxHashMap::default();
         for exports in groups {
             let mut seen: BTreeSet<&str> = BTreeSet::new();
             for export in exports {

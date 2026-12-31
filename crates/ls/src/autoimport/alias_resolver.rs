@@ -13,9 +13,10 @@
 //! the files between these checkers: each is read, parsed and its modules
 //! resolved once.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use rustc_hash::FxHashMap;
 use tsc_checker::live::{LiveChecker, LiveCheckerInputs};
 use tsc_checker::state::CheckerState;
 use tsc_checker::{
@@ -107,11 +108,11 @@ pub(super) struct AliasFiles<'a> {
     files: Vec<Arc<AliasFile>>,
     /// Where `files` has each file asked for so far, by path: nowhere when
     /// it cannot be read.
-    indices: Arc<HashMap<String, Option<usize>>>,
+    indices: Arc<FxHashMap<String, Option<usize>>>,
 }
 
 /// The files an extraction read, by path.
-pub(super) type KeptFiles = HashMap<String, Arc<AliasFile>>;
+pub(super) type KeptFiles = FxHashMap<String, Arc<AliasFile>>;
 
 /// One file the checker reads.
 #[derive(Debug)]
@@ -123,7 +124,7 @@ pub(super) struct AliasFile {
     /// ones find that checker's document in the registry.
     syntax: PreparsedSyntax,
     /// The module requests' answers, by specifier.
-    requests: HashMap<String, ModuleAnswer>,
+    requests: FxHashMap<String, ModuleAnswer>,
 }
 
 /// What a module request resolves to.
@@ -498,7 +499,7 @@ struct AliasModuleProvider {
     /// By file token.
     files: Vec<Arc<AliasFile>>,
     /// [`AliasFiles::indices`].
-    indices: Arc<HashMap<String, Option<usize>>>,
+    indices: Arc<FxHashMap<String, Option<usize>>>,
     failed: Option<Arc<Mutex<FailedLookups>>>,
     wanted: Arc<Mutex<WantedFiles>>,
 }

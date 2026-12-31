@@ -6,10 +6,11 @@
 //! edited since it was built: an edit inside a file seldom changes what
 //! that file can import.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 
+use rustc_hash::FxHashMap;
 use tsc_checker::program::ProgramFileId;
 use tsc_checker::state::{CheckResult, CheckerState};
 use tsc_host::CompilerHost;
@@ -254,7 +255,7 @@ pub(crate) struct Directory {
 
 /// The module specifiers computed for an importing file, by target path
 /// (tsgo's `specifierCache` entry; empty for none).
-pub(crate) type SpecifierCache = Mutex<HashMap<String, String>>;
+pub(crate) type SpecifierCache = Mutex<FxHashMap<String, String>>;
 
 /// tsgo `Registry`.
 #[derive(Clone, Debug, Default)]

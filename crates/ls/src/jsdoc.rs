@@ -1088,7 +1088,7 @@ impl crate::language_service::LanguageService<'_> {
     ) -> Result<String, crate::language_service::LsError> {
         let documentation = self.with_program_request(false, |request| {
             let mut parts: Vec<String> = Vec::new();
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = rustc_hash::FxHashSet::default();
             let declarations = request.state.binder.symbol(symbol).declaration_list();
             for declaration in declarations {
                 if !seen.insert(declaration) {
@@ -1121,7 +1121,7 @@ impl crate::language_service::LanguageService<'_> {
         let tags = self.with_program_request(false, |request| {
             let state = &*request.state;
             let mut infos = Vec::new();
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = rustc_hash::FxHashSet::default();
             for &declaration in state.binder.symbol(symbol).declarations() {
                 if !seen.insert(declaration) {
                     continue;

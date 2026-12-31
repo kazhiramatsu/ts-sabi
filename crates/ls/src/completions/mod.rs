@@ -384,7 +384,7 @@ impl Completions<'_, '_, '_> {
         statement: tsc_syntax::NodeId,
         optional_replacement_span: Option<tsc_lsproto::Range>,
     ) -> Option<CompletionList> {
-        let mut names = std::collections::HashSet::new();
+        let mut names = rustc_hash::FxHashSet::default();
         let mut items = Vec::new();
         let data_file = self.data_file();
         let mut current = Some(statement);

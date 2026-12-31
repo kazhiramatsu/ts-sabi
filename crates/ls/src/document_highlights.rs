@@ -7,7 +7,7 @@
 //! `textDocument/documentHighlight` and
 //! `custom/textDocument/multiDocumentHighlight`.
 
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 use tsc_diagnostics::spanmap::FEATURE_DOCUMENT_HIGHLIGHTS;
 
 use tsc_binder::node_util;
@@ -72,7 +72,7 @@ impl LanguageService<'_> {
     ) -> Result<Vec<MultiDocumentHighlight>, LsError> {
         let file = self.file(uri);
         // Resolve the source files to search, deduplicating by file name.
-        let mut seen_files = HashSet::new();
+        let mut seen_files = FxHashSet::default();
         let mut files = Vec::new();
         for uri in files_to_search {
             let file_name = uri_to_file_name(uri.as_str()).unwrap_or_default();
@@ -111,8 +111,8 @@ fn combine_multi_document_highlights(
     results: Vec<Vec<MultiDocumentHighlight>>,
 ) -> Vec<MultiDocumentHighlight> {
     let mut combined: Vec<MultiDocumentHighlight> = Vec::new();
-    let mut by_uri: HashMap<String, usize> = HashMap::new();
-    let mut seen: HashMap<String, HashSet<(u32, u32, u32, u32)>> = HashMap::new();
+    let mut by_uri: FxHashMap<String, usize> = FxHashMap::default();
+    let mut seen: FxHashMap<String, FxHashSet<(u32, u32, u32, u32)>> = FxHashMap::default();
     for result in results {
         for document in result {
             let index = *by_uri.entry(document.uri.0.clone()).or_insert_with(|| {
@@ -238,7 +238,7 @@ impl Request<'_, '_> {
             let script = crate::utilities::script_of(request.state.binder.source(file));
             crate::lsconv::Script::original_file_name(&script).to_owned()
         };
-        let mut by_file: HashMap<String, Vec<DocumentHighlight>> = HashMap::new();
+        let mut by_file: FxHashMap<String, Vec<DocumentHighlight>> = FxHashMap::default();
         for entry in &entries {
             for reference in &entry.references {
                 let Some(highlight) = self.to_document_highlight(reference) else {
