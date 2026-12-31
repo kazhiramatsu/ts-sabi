@@ -187,7 +187,7 @@ fn a_changed_identity_still_validates_the_original_notification_and_keeps_its_pr
         .print(&mut result, PrintRequest::SourceFile(source), None)
         .unwrap_err();
     assert!(
-        matches!(error, PrinterError::Transform(TransformError::UnknownSource(missing)) if missing == source)
+        matches!(error, PrinterError::Transform(error) if *error == TransformError::UnknownSource(source))
     );
     assert_eq!(printer.own_writer.as_ref().unwrap().text(), "const old = ");
 }

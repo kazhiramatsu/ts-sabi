@@ -490,7 +490,7 @@ fn create_test_call(
 use super::comment_cursor::{
     CommentCursor, CommentEmissionScope, CommentResume, CommentResumeError,
 };
-use super::{CommentRange, SourceBytePosition, SourceByteRange, SourceRange, SourceUtf16Position};
+use super::{CommentRange, SourceBytePosition, SourceByteRange, SourceRange};
 use tsc_syntax::SourceFile;
 
 #[test]
@@ -596,12 +596,8 @@ fn ranged_fixture(file_name: &str) -> ScopeFixture {
 }
 
 impl ScopeFixture {
-    fn position(&self, value: u32) -> SourceUtf16Position {
-        SourceUtf16Position::from_byte(
-            SourceBytePosition::new(value, self.parsed.positions()).expect("source position"),
-            self.parsed.positions(),
-        )
-        .unwrap()
+    fn position(&self, value: u32) -> SourceBytePosition {
+        SourceBytePosition::new(value, self.parsed.positions()).expect("source position")
     }
 
     fn range(&self, start: u32, end: u32) -> CommentRange {
@@ -676,30 +672,24 @@ fn range_views_reject_synthesized_and_zero_width_ranges() {
     let synthesized = CommentRange::new(fixture.source, SourceRange::Synthesized);
     let zero_width = fixture.range(14, 14);
     for container in [synthesized, zero_width] {
-        assert_eq!(
-            CommentEmissionScope::container_pos_of(container, fixture.parsed.positions()).unwrap(),
-            None
-        );
-        assert_eq!(
-            CommentEmissionScope::container_end_of(container, fixture.parsed.positions()).unwrap(),
-            None
-        );
+        assert_eq!(CommentEmissionScope::container_pos_of(container), None);
+        assert_eq!(CommentEmissionScope::container_end_of(container), None);
     }
     // An at-zero start with a positive end is a real claimable pair: the
     // upstream outer gate passes through the end side.
     let at_zero = fixture.range(0, 14);
     assert_eq!(
-        CommentEmissionScope::container_pos_of(at_zero, fixture.parsed.positions()).unwrap(),
+        CommentEmissionScope::container_pos_of(at_zero),
         Some(fixture.position(0)),
     );
     assert_eq!(
-        CommentEmissionScope::container_end_of(at_zero, fixture.parsed.positions()).unwrap(),
+        CommentEmissionScope::container_end_of(at_zero),
         Some(fixture.position(14)),
     );
 }
 
 #[test]
-fn container_guards_match_utf16_across_sources_but_resumes_keep_source_identity() {
+fn container_guards_match_across_sources_but_resumes_keep_source_identity() {
     let first = parse_source_file(
         "scope.ts",
         "/* a */ value; other;\n",
@@ -728,13 +718,8 @@ fn container_guards_match_utf16_across_sources_but_resumes_keep_source_identity(
         CommentResume::new(first_end, second_end),
         Err(CommentResumeError::SourceMismatch { .. })
     ));
-    let scope = CommentEmissionScope::empty().claim_sides(
-        None,
-        Some(SourceUtf16Position::from_byte(first_end.position(), first.positions()).unwrap()),
-    );
-    assert!(scope.retains_end(
-        SourceUtf16Position::from_byte(second_end.position(), second.positions()).unwrap()
-    ));
+    let scope = CommentEmissionScope::empty().claim_sides(None, Some(first_end.position()));
+    assert!(scope.retains_end(second_end.position()));
 }
 
 #[test]
@@ -764,33 +749,31 @@ fn declaration_list_end_guards_without_a_claimed_container() {
     assert!(!scope.retains_end(fixture.position(13)));
 }
 
+/// tsgo's `containerEnd` is a byte position (printer/printer.go:137), so ends
+/// of different sources match by their bytes, not by their UTF-16 units.
 #[test]
-fn container_end_guards_compare_utf16_across_different_byte_layouts() {
+fn container_end_guards_compare_bytes_across_different_utf16_layouts() {
     let files = ["\"😀\"; value;", "\"ab\"; value;", "\"abcd\"; value;"]
         .map(|text| parse_source_file("scope.ts", text, Default::default(), None));
     let ends = files.each_ref().map(|file| {
-        SourceUtf16Position::from_byte(
-            SourceBytePosition::new(file.positions().byte_len(), file.positions()).unwrap(),
-            file.positions(),
-        )
-        .unwrap()
+        SourceBytePosition::new(file.positions().byte_len(), file.positions()).unwrap()
     });
-    assert_ne!(
-        files[0].positions().byte_len(),
-        files[1].positions().byte_len()
-    );
     assert_eq!(
-        files[0].positions().byte_len(),
-        files[2].positions().byte_len()
+        files[0].positions().utf16_len(),
+        files[1].positions().utf16_len()
+    );
+    assert_ne!(
+        files[0].positions().utf16_len(),
+        files[2].positions().utf16_len()
     );
     let scope = CommentEmissionScope::empty().claim_sides(None, Some(ends[0]));
-    assert!(scope.retains_end(ends[1]));
-    assert!(!scope.retains_end(ends[2]));
+    assert!(scope.retains_end(ends[2]));
+    assert!(!scope.retains_end(ends[1]));
     // Restore a different containerEnd while keeping the declaration-list end.
     let list = CommentEmissionScope::empty()
         .claim_declaration_list_sides(None, Some(ends[0]))
-        .claim_sides(None, Some(ends[2]));
-    assert!(list.retains_end(ends[1]));
+        .claim_sides(None, Some(ends[1]));
+    assert!(list.retains_end(ends[2]));
 }
 
 #[test]
@@ -850,17 +833,26 @@ fn paired_byte_ranges_preserve_endpoint_error_precedence_and_detached_positions(
     let detached = tsc_diagnostics::PositionIndex::detached();
     for _ in 0..2 {
         assert_eq!(
-            SourceByteRange::new(u32::MAX - 1, u32::MAX, &detached)
+            SourceByteRange::new(u32::MAX - 2, u32::MAX - 1, &detached)
                 .unwrap()
                 .end()
                 .value(),
-            u32::MAX
+            u32::MAX - 1
         );
         assert_eq!(
-            SourceByteRange::new(u32::MAX, u32::MAX - 1, &detached),
+            SourceByteRange::new(u32::MAX - 1, u32::MAX - 2, &detached),
             Err(SourcePositionError::InvertedRange {
-                start: u32::MAX,
-                end: u32::MAX - 1
+                start: u32::MAX - 1,
+                end: u32::MAX - 2
+            })
+        );
+        // The synthesized position is no offset, with or without a text.
+        assert_eq!(
+            SourceByteRange::new(0, u32::MAX, &detached),
+            Err(SourcePositionError::OutOfBounds {
+                domain: PositionDomain::SourceByte,
+                position: u32::MAX,
+                length: 0
             })
         );
     }

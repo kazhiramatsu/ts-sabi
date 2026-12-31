@@ -166,6 +166,25 @@ enum TrailingSourceCommentOwnership {
 }
 
 impl ExpressionSourceCommentsOutcome {
+    /// What a node's comments phase reports to the parent that deferred its
+    /// comments to it.
+    fn of(
+        deferred: Option<&DeferredExpressionSourceComments>,
+        trailing: Option<TrailingSourceCommentOwnership>,
+    ) -> Self {
+        match deferred {
+            Some(deferred) if deferred.owns_trailing() => Self::Complete {
+                trailing: trailing
+                    .expect("a complete expression comments phase returns trailing ownership"),
+            },
+            Some(_) => {
+                debug_assert!(trailing.is_none());
+                Self::LeadingConsumed
+            }
+            None => Self::None,
+        }
+    }
+
     const fn visited_trailing_anchor(self) -> Option<TokenAnchor> {
         match self {
             Self::Complete {
@@ -191,6 +210,14 @@ struct ExpressionCommentPhaseOwner {
     range: CommentRange,
     flags: EmitFlags,
     kind: SyntaxKind,
+}
+
+/// tsgo's `sourceMapState` of one node: the range and the flags both of its
+/// boundaries are recorded by.
+#[derive(Clone, Copy)]
+struct NodeMapState {
+    range: SourceMapRange,
+    flags: EmitFlags,
 }
 
 /// Flags and absence observations for one node event. A readonly leading phase
@@ -256,7 +283,7 @@ impl SourceLeadingCommentPhaseVisit {
 /// trailing boundary so it cannot be emitted again after a generated `)`.
 #[derive(Debug)]
 struct DeferredExpressionSourceComments {
-    container: Option<ExpressionCommentContainer>,
+    container: ExpressionCommentContainer,
     preceding_token: Option<TokenEmission>,
     extent: DeferredSourceCommentExtent,
 }
@@ -313,11 +340,11 @@ impl DeferredExpressionSourceComments {
     const fn container_for_parent(
         parent: TransformNode,
         inherited: CommentEmissionScope,
-    ) -> Option<ExpressionCommentContainer> {
+    ) -> ExpressionCommentContainer {
         if inherited.container_pos().is_some() || inherited.container_end().is_some() {
-            Some(ExpressionCommentContainer::Scope(inherited))
+            ExpressionCommentContainer::Scope(inherited)
         } else {
-            Some(ExpressionCommentContainer::Node(parent))
+            ExpressionCommentContainer::Node(parent)
         }
     }
 
@@ -359,7 +386,7 @@ impl DeferredExpressionSourceComments {
 
     const fn nested(scope: CommentEmissionScope, extent: DeferredSourceCommentExtent) -> Self {
         Self {
-            container: Some(ExpressionCommentContainer::Scope(scope)),
+            container: ExpressionCommentContainer::Scope(scope),
             preceding_token: None,
             extent,
         }
@@ -860,6 +887,9 @@ struct EmitContext {
     nested_comments_suppressed: bool,
 }
 
+// It is handed to every node.
+const _: () = assert!(std::mem::size_of::<EmitContext>() == 16);
+
 impl EmitContext {
     /// The printer root: normal syntax obligations and the initial
     /// `-1/-1/-1` comment scope. This is tsc's `createPrinter` state and is
@@ -1330,12 +1360,12 @@ struct NameGenerationScope {
     reserved: BTreeSet<String>,
 }
 
-/// The printer cursor compares UTF16 position values, including across source
+/// The printer cursor compares byte position values, including across source
 /// files. Synthesized is a semantic state distinct from an uninitialized cursor.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ListElementPosition {
     Synthesized,
-    Source(crate::SourceUtf16Position),
+    Source(SourceBytePosition),
     /// A position of a tree without text, compared as it is (tsgo's
     /// `nextListElementPos` of a node of no source file).
     Detached(u32),
@@ -1452,11 +1482,11 @@ impl Printer {
 /// tsgo `RangeIsOnSingleLine`: the range's first token and its end are on
 /// one line of `source` (positions `u32::MAX` for none).
 pub fn range_is_on_single_line(source: &tsc_syntax::SourceFile, pos: u32, end: u32) -> bool {
-    Printer::lines_between_positions(
+    Printer::positions_are_on_same_line(
         source,
         Printer::start_position_of_range(source, pos, false),
         Printer::raw_position(end),
-    ) == 0
+    )
 }
 
 /// tsgo `RangeStartPositionsAreOnSameLine`: the first tokens of two ranges
@@ -1466,11 +1496,11 @@ pub fn range_start_positions_are_on_same_line(
     first_pos: u32,
     second_pos: u32,
 ) -> bool {
-    Printer::lines_between_positions(
+    Printer::positions_are_on_same_line(
         source,
         Printer::start_position_of_range(source, first_pos, false),
         Printer::start_position_of_range(source, second_pos, false),
-    ) == 0
+    )
 }
 
 pub fn create_printer(options: PrinterOptions) -> Printer {
@@ -1874,9 +1904,7 @@ impl Printer {
             return Ok(ListElementPosition::Detached(position));
         }
         let position = SourceBytePosition::new(position, syntax.positions())?;
-        Ok(ListElementPosition::Source(
-            crate::SourceUtf16Position::from_byte(position, syntax.positions())?,
-        ))
+        Ok(ListElementPosition::Source(position))
     }
 
     /// The assignment precedes item emission and is not restored by nested
@@ -3316,9 +3344,13 @@ impl Printer {
         // the subtree while the node's own boundaries stay live
         // (upstream emitSourceMapsBeforeNode order: record, then
         // disable; AfterNode: enable, then record).
-        let records_maps = writer.has_source_map_recording();
-        if records_maps {
-            self.record_node_map_boundary(transformation, MapBoundary::Before, node, writer)?;
+        let maps = if writer.has_source_map_recording() {
+            self.node_map_state(transformation, node, record, function_body_comments)?
+        } else {
+            None
+        };
+        if let Some(maps) = maps {
+            self.record_node_map_boundary(transformation, MapBoundary::Before, maps, writer)?;
         }
         let suppress_nested_maps = node_flags.intersects(EmitFlags::NO_NESTED_SOURCE_MAPS);
         if suppress_nested_maps {
@@ -3369,8 +3401,8 @@ impl Printer {
             }
         }
         worker_result?;
-        if records_maps {
-            self.record_node_map_boundary(transformation, MapBoundary::After, node, writer)?;
+        if let Some(maps) = maps {
+            self.record_node_map_boundary(transformation, MapBoundary::After, maps, writer)?;
         }
         debug_assert!(matches!(
             deferred_source_comments,
@@ -3445,8 +3477,6 @@ impl Printer {
         deferred_source_comments: &mut DeferredExpressionSourceCommentsState,
         writer: &mut TextWriter,
     ) -> Result<(), PrinterError> {
-        // Retain this validated record across the scope bracket and kind dispatch.
-
         // A parsed identifier prints its source text (no identifier is
         // restructured: `literal_is_restructured`).
         if matches!(
@@ -3465,7 +3495,6 @@ impl Printer {
             return Ok(());
         }
 
-        let record = *record;
         let pushed = self.push_name_generation_scope(transformation.arena(), node, record.kind);
         let worker_result = if !self.options.declaration_syntax
             && is_dormant_declaration_syntax_kind(record.kind)
@@ -3906,7 +3935,7 @@ impl Printer {
                     self.emit_node_regular_expression_literal(
                         transformation,
                         node,
-                        &record,
+                        record,
                         data,
                         writer,
                     )
@@ -3970,7 +3999,7 @@ impl Printer {
                     self.emit_node_decorator(
                         transformation,
                         node,
-                        &record,
+                        record,
                         data,
                         expression_context,
                         writer,
@@ -4024,7 +4053,7 @@ impl Printer {
                     let data = record
                         .as_string_literal()
                         .expect("kind dispatcher selected StringLiteral");
-                    self.emit_node_string_literal(transformation, node, &record, data, writer)
+                    self.emit_node_string_literal(transformation, node, record, data, writer)
                 }
                 SyntaxKind::JsxElement => {
                     let data = record
@@ -4389,7 +4418,7 @@ impl Printer {
                     self.emit_node_variable_declaration_list(
                         transformation,
                         node,
-                        &record,
+                        record,
                         data,
                         expression_context,
                         writer,
@@ -4605,7 +4634,7 @@ impl Printer {
                     self.emit_node_expression_with_type_arguments(
                         transformation,
                         node,
-                        &record,
+                        record,
                         data,
                         expression_context,
                         writer,
@@ -5074,7 +5103,7 @@ impl Printer {
                     self.emit_node_call_expression(
                         transformation,
                         node,
-                        &record,
+                        record,
                         data,
                         expression_context,
                         deferred_source_comments,
@@ -5138,7 +5167,7 @@ impl Printer {
                     self.emit_node_property_access_expression(
                         transformation,
                         node,
-                        &record,
+                        record,
                         data,
                         expression_context,
                         deferred_source_comments,
@@ -5152,7 +5181,7 @@ impl Printer {
                     self.emit_node_element_access_expression(
                         transformation,
                         node,
-                        &record,
+                        record,
                         data,
                         expression_context,
                         deferred_source_comments,
@@ -7352,14 +7381,7 @@ impl Printer {
         // Thread that ownership explicitly so a ranged initializer
         // cannot claim the statement's trailing boundary first.
         let owner = self.expression_comment_phase_owner_for_node(transformation, node)?;
-        let (pos, end) = Self::established_container_sides(
-            owner,
-            transformation
-                .arena()
-                .source(owner.range.source())?
-                .syntax()
-                .positions(),
-        )?;
+        let (pos, end) = Self::established_container_sides(owner);
         let declaration_context =
             expression_context.with_comments(expression_context.comments().claim_sides(pos, end));
         if self.emit_modifiers(
@@ -7413,14 +7435,7 @@ impl Printer {
         // list is tsc's single `declarationListContainerEnd`
         // producer: its claimed end also arms the trailing dedupe.
         let owner = self.expression_comment_phase_owner_for_node(transformation, node)?;
-        let (pos, end) = Self::established_container_sides(
-            owner,
-            transformation
-                .arena()
-                .source(owner.range.source())?
-                .syntax()
-                .positions(),
-        )?;
+        let (pos, end) = Self::established_container_sides(owner);
         let declaration_context = expression_context.with_comments(
             expression_context
                 .comments()
@@ -7503,14 +7518,7 @@ impl Printer {
         // As above, only a declaration with its own source range
         // replaces the ambient variable-statement container.
         let owner = self.expression_comment_phase_owner_for_node(transformation, node)?;
-        let (pos, end) = Self::established_container_sides(
-            owner,
-            transformation
-                .arena()
-                .source(owner.range.source())?
-                .syntax()
-                .positions(),
-        )?;
+        let (pos, end) = Self::established_container_sides(owner);
         let initializer_context =
             expression_context.with_comments(expression_context.comments().claim_sides(pos, end));
         let name = data
@@ -12531,21 +12539,50 @@ impl Printer {
         Ok(())
     }
 
-    /// Compare already validated byte endpoints using the source line map.
+    /// tsgo `PositionsAreOnSameLine` of two positions inside the text: no
+    /// line starts after the first and up to the second. The text itself
+    /// answers when the second position or a line break is near, which is
+    /// nearly always, and the line table answers otherwise.
     /// Layout counts Unicode line separators as well as CR/LF; comment
     /// collection has a different boundary contract and does not use this.
     fn source_positions_are_on_same_line(
-        positions: &PositionIndex,
-        start: usize,
-        end: usize,
+        source: &tsc_syntax::SourceFile,
+        pos1: usize,
+        pos2: usize,
     ) -> bool {
-        let line = |position| {
-            positions
-                .line_and_character_byte(u32::try_from(position).expect("source position fits u32"))
-                .expect("validated source endpoint")
-                .line
-        };
-        line(start) == line(end)
+        const NEAR: usize = 256;
+        let (start, end) = (pos1.min(pos2), pos1.max(pos2));
+        let bytes = source.text().as_bytes();
+        let near = end.min(start + NEAR);
+        let mut position = start;
+        while let Some(found) = memchr::memchr3(b'\n', b'\r', 0xE2, &bytes[position..near]) {
+            position += found;
+            match bytes[position] {
+                b'\n' => return false,
+                // A `\r\n` ends the line after its `\n`.
+                b'\r' if bytes.get(position + 1) != Some(&b'\n') => return false,
+                0xE2 if matches!(bytes[position + 1..end], [0x80, 0xA8 | 0xA9, ..]) => {
+                    return false;
+                }
+                _ => position += 1,
+            }
+        }
+        near == end || {
+            let line = |position| {
+                source
+                    .positions()
+                    .line_of_byte(u32::try_from(position).expect("source position fits u32"))
+            };
+            line(start) == line(end)
+        }
+    }
+
+    /// tsgo `GetLinesBetweenPositions` against zero, for positions that may
+    /// lie before the text or after it (see `lines_between_positions`).
+    fn positions_are_on_same_line(source: &tsc_syntax::SourceFile, pos1: i64, pos2: i64) -> bool {
+        let length = source.text().len() as i64;
+        let inside = |position: i64| position.clamp(0, length) as usize;
+        Self::source_positions_are_on_same_line(source, inside(pos1), inside(pos2))
     }
 
     /// tsgo `p.currentSourceFile` for `node`: its source, when it has text
@@ -12882,13 +12919,11 @@ impl Printer {
                             })
                             .max(0) as u32);
                         }
-                        return Ok(u32::from(
-                            Self::lines_between_positions(
-                                source,
-                                Self::start_position_of_range(source, parent_record.pos, false),
-                                Self::start_position_of_range(source, child.pos, false),
-                            ) != 0,
-                        ));
+                        return Ok(u32::from(!Self::positions_are_on_same_line(
+                            source,
+                            Self::start_position_of_range(source, parent_record.pos, false),
+                            Self::start_position_of_range(source, child.pos, false),
+                        )));
                     }
                 }
             }
@@ -12938,14 +12973,11 @@ impl Printer {
                 if !self.options.preserve_source_newlines
                     && Self::original_nodes_have_same_parent(transformation, previous, next)?
                 {
-                    return Ok(u32::from(
-                        Self::lines_between_range_end_and_range_start(
-                            source,
-                            previous_end,
-                            next_pos,
-                            false,
-                        ) != 0,
-                    ));
+                    return Ok(u32::from(!Self::positions_are_on_same_line(
+                        source,
+                        Self::raw_position(previous_end),
+                        Self::start_position_of_range(source, next_pos, false),
+                    )));
                 }
                 return Ok(u32::from(format.prefer_new_line));
             }
@@ -13023,13 +13055,11 @@ impl Printer {
                             })
                             .max(0) as u32);
                         }
-                        return Ok(u32::from(
-                            Self::lines_between_positions(
-                                source,
-                                Self::raw_position(parent_record.end),
-                                Self::raw_position(child.end),
-                            ) != 0,
-                        ));
+                        return Ok(u32::from(!Self::positions_are_on_same_line(
+                            source,
+                            Self::raw_position(parent_record.end),
+                            Self::raw_position(child.end),
+                        )));
                     }
                 }
             }
@@ -13067,7 +13097,7 @@ impl Printer {
             return Ok(false);
         }
         Ok(Self::source_positions_are_on_same_line(
-            source.positions(),
+            source,
             left_start,
             right_start,
         ))
@@ -13125,10 +13155,7 @@ impl Printer {
         let Some(start) = range.range().start() else {
             return Ok(false);
         };
-        Ok(active_scope.retains_end(Self::comment_container_position(
-            transformation,
-            CommentCursor::new(range.source(), start),
-        )?))
+        Ok(active_scope.retains_end(start))
     }
 
     fn child_trailing_comments_escape_active_container(
@@ -13141,10 +13168,7 @@ impl Printer {
         if active_scope.container_end().is_some() {
             let child_range = self.comment_range_for_node(transformation, child)?;
             if let Some(end) = child_range.range().end() {
-                return Ok(!active_scope.retains_end(Self::comment_container_position(
-                    transformation,
-                    CommentCursor::new(child_range.source(), end),
-                )?));
+                return Ok(!active_scope.retains_end(end));
             }
         }
         self.child_trailing_comments_escape_parent_container(transformation, parent, child)
@@ -13192,11 +13216,7 @@ impl Printer {
         if start > end || end > source.text().len() {
             return Ok(true);
         }
-        Ok(Self::source_positions_are_on_same_line(
-            source.positions(),
-            start,
-            end,
-        ))
+        Ok(Self::source_positions_are_on_same_line(source, start, end))
     }
 
     /// For a missing block (an empty source range), the position one byte
@@ -13241,7 +13261,7 @@ impl Printer {
         };
         let start = skip_trivia(source.text(), range.start().value() as usize);
         Ok(Self::source_positions_are_on_same_line(
-            source.positions(),
+            source,
             start,
             range.end().value() as usize,
         ))
@@ -13308,8 +13328,7 @@ impl Printer {
         if left_end > right_start || right_start > source.text().len() {
             return Ok(0);
         }
-        let same_line =
-            Self::source_positions_are_on_same_line(source.positions(), left_end, right_start);
+        let same_line = Self::source_positions_are_on_same_line(source, left_end, right_start);
         Ok((!same_line) as u32)
     }
 
@@ -13644,12 +13663,7 @@ impl Printer {
             if position != u32::MAX {
                 let source = arena.source(parent.source())?.syntax();
                 let position = SourceBytePosition::new(position, source.positions())?;
-                if expression_context.comments().container_pos()
-                    != Some(SourceUtf16Position::from_byte(
-                        position,
-                        source.positions(),
-                    )?)
-                {
+                if expression_context.comments().container_pos() != Some(position) {
                     self.emit_comments_at_cursor_with_phase(
                         transformation,
                         TokenCursor::source(parent.source(), position),
@@ -16929,12 +16943,7 @@ impl Printer {
         }
         let source = arena.source(previous.source())?.syntax();
         let position = SourceBytePosition::new(end, source.positions())?;
-        if expression_context.comments().container_pos()
-            != Some(SourceUtf16Position::from_byte(
-                position,
-                source.positions(),
-            )?)
-        {
+        if expression_context.comments().container_pos() != Some(position) {
             self.emit_comments_at_cursor_with_phase(
                 transformation,
                 TokenCursor::source(previous.source(), position),
@@ -16962,13 +16971,7 @@ impl Printer {
         let Some(start) = range.range().start() else {
             return Ok(());
         };
-        if expression_context
-            .comments()
-            .retains_end(Self::comment_container_position(
-                transformation,
-                CommentCursor::new(range.source(), start),
-            )?)
-        {
+        if expression_context.comments().retains_end(start) {
             return Ok(());
         }
         let source = transformation.arena().source(range.source())?.syntax();
@@ -18030,11 +18033,7 @@ impl Printer {
         if start > end || end > syntax.text().len() {
             return Ok(false);
         }
-        Ok(!Self::source_positions_are_on_same_line(
-            syntax.positions(),
-            start,
-            end,
-        ))
+        Ok(!Self::source_positions_are_on_same_line(syntax, start, end))
     }
 
     fn source_node_leading_trivia_has_line_break(
@@ -18061,9 +18060,7 @@ impl Printer {
             return Ok(false);
         }
         Ok(!Self::source_positions_are_on_same_line(
-            syntax.positions(),
-            start,
-            code_start,
+            syntax, start, code_start,
         ))
     }
 
@@ -19330,15 +19327,10 @@ impl Printer {
         }
         let syntax = transformation.arena().source(source)?.syntax();
         let positions = syntax.positions();
-        let utf16 = |raw: u32| -> Result<SourceUtf16Position, PrinterError> {
-            Ok(SourceUtf16Position::from_byte(
-                SourceBytePosition::new(raw, positions)?,
-                positions,
-            )?)
-        };
-        let emit_trailing =
-            !(scope.container_end().is_some() && scope.retains_end(utf16(array.pos)?));
-        let emit_leading = scope.container_pos() != Some(utf16(array.end)?);
+        let pos = SourceBytePosition::new(array.pos, positions)?;
+        let end = SourceBytePosition::new(array.end, positions)?;
+        let emit_trailing = !(scope.container_end().is_some() && scope.retains_end(pos));
+        let emit_leading = scope.container_pos() != Some(end);
         emit_empty_node_array_boundary_comments(
             syntax.text(),
             emit_trailing.then_some(array.pos as usize),
@@ -19513,14 +19505,7 @@ impl Printer {
                         self.expression_comment_phase_owner_for_node(transformation, parent)?;
                     let owner =
                         self.expression_comment_phase_owner_for_node(transformation, node)?;
-                    let (parent_pos, _) = Self::established_container_sides(
-                        parent_owner,
-                        transformation
-                            .arena()
-                            .source(parent_owner.range.source())?
-                            .syntax()
-                            .positions(),
-                    )?;
+                    let (parent_pos, _) = Self::established_container_sides(parent_owner);
                     let container_owned = self.parent_comment_container_owned_prefix_for_owner(
                         transformation,
                         parent_pos,
@@ -20473,7 +20458,7 @@ impl Printer {
         }
         let outcome = self.emit_node_with_hint_and_source_comments_worker(
             transformation,
-            node.into(),
+            &node.into(),
             hint,
             expression_context,
             deferred_source_comments,
@@ -20627,7 +20612,7 @@ impl Printer {
     fn emit_node_with_hint_and_source_comments_worker(
         &mut self,
         transformation: &mut TransformationResult<'_>,
-        input: PrintNodeInput,
+        input: &PrintNodeInput,
         hint: EmitHint,
         expression_context: EmitContext,
         mut deferred_source_comments: Option<DeferredExpressionSourceComments>,
@@ -20635,15 +20620,17 @@ impl Printer {
     ) -> Result<ExpressionSourceCommentsOutcome, PrinterError> {
         let node = input.node();
         let inert_print_hooks = self.inert_print_hooks;
-        let printed = if inert_print_hooks {
-            match input {
-                PrintNodeInput::Handle(node) => {
+        let resolved;
+        let printed = match input {
+            PrintNodeInput::Validated(printed) if inert_print_hooks => printed,
+            _ => {
+                resolved = if inert_print_hooks {
                     PrintNode::from_record(node, *transformation.arena().node(node)?)
-                }
-                PrintNodeInput::Validated(printed) => printed,
+                } else {
+                    transformation.substitute_node_for_print(hint, input)?
+                };
+                &resolved
             }
-        } else {
-            transformation.substitute_node_for_print(hint, input)?
         };
         let substituted = printed.node();
         let was_substituted = substituted != node;
@@ -20655,7 +20642,7 @@ impl Printer {
         let grammar_parentheses = if grammar == ExpressionGrammarContext::ExpressionStatement {
             self.expression_statement_requires_parentheses(
                 transformation,
-                ResolvedNode::from_print_node(&printed),
+                ResolvedNode::from_print_node(printed),
             )?
             .then_some(GrammarParentheses::SourceRanged)
         } else if matches!(
@@ -20682,7 +20669,7 @@ impl Printer {
         {
             self.context_parentheses(
                 transformation,
-                ResolvedNode::from_print_node(&printed),
+                ResolvedNode::from_print_node(printed),
                 grammar,
             )?
         } else {
@@ -20691,119 +20678,76 @@ impl Printer {
 
         if !inert_print_hooks {
             if substituted == node {
-                transformation.before_emit_print_node(hint, &printed)?;
+                transformation.before_emit_print_node(hint, printed)?;
             } else {
                 transformation.before_emit_node(hint, node)?;
             }
         }
-        let emitted = (|| {
-            let trailing = if let Some(parentheses) = grammar_parentheses {
-                self.emit_grammar_parenthesized_node(
+        let no_asi = expression_context.carries_no_asi_left_edge();
+        let parenthesized = if no_asi && grammar_parentheses.is_none() {
+            self.parenthesized_no_asi_expression(transformation, substituted)?
+        } else {
+            None
+        };
+        // tsc's pipelineEmitWithNotification has no `finally`: when the
+        // worker fails, the transformer's after-half never runs for this
+        // node or for any ancestor (observe-printer-failures.mjs, every
+        // `#events` row). The transformer's own state stays wherever its
+        // before-half left it, exactly like an upstream onEmitNode wrapper's
+        // closure state.
+        let outcome = if let Some(parentheses) = grammar_parentheses {
+            let trailing = self.emit_grammar_parenthesized_node(
+                transformation,
+                printed,
+                hint,
+                expression_context,
+                parentheses,
+                deferred_source_comments.as_ref(),
+                writer,
+            )?;
+            ExpressionSourceCommentsOutcome::of(deferred_source_comments.as_ref(), trailing)
+        } else if let Some(parenthesized) = parenthesized {
+            let trailing = self.emit_parenthesized_no_asi_expression(
+                transformation,
+                parenthesized,
+                printed,
+                hint,
+                expression_context,
+                deferred_source_comments.as_ref(),
+                writer,
+            )?;
+            ExpressionSourceCommentsOutcome::of(deferred_source_comments.as_ref(), trailing)
+        } else if no_asi
+            && deferred_source_comments.is_some()
+            && self.no_asi_left_edge_will_parenthesize(transformation, substituted)?
+        {
+            self.emit_substituted_node_with_forwarded_source_comments(
+                transformation,
+                substituted,
+                expression_context,
+                deferred_source_comments
+                    .take()
+                    .expect("checked deferred source comments"),
+                writer,
+            )?
+        } else {
+            let (owner, metadata_present) = self
+                .expression_comment_phase_owner_metadata_for_record(
                     transformation,
-                    printed,
-                    hint,
+                    substituted,
+                    printed.record(),
+                )?;
+            let facts = NodePrintFacts::fresh(owner.flags, metadata_present, inert_print_hooks);
+            if let Some(deferred) = &deferred_source_comments {
+                let active_scope = self.active_expression_comment_scope(
+                    transformation,
+                    Some(deferred),
                     expression_context,
-                    parentheses,
-                    deferred_source_comments.as_ref(),
-                    writer,
-                )?
-            } else if expression_context.carries_no_asi_left_edge() {
-                if let Some(parenthesized) =
-                    self.parenthesized_no_asi_expression(transformation, substituted)?
-                {
-                    self.emit_parenthesized_no_asi_expression(
-                        transformation,
-                        parenthesized,
-                        printed,
-                        hint,
-                        expression_context,
-                        deferred_source_comments.as_ref(),
-                        writer,
-                    )?
-                } else if deferred_source_comments.is_some()
-                    && self.no_asi_left_edge_will_parenthesize(transformation, substituted)?
-                {
-                    return self.emit_substituted_node_with_forwarded_source_comments(
-                        transformation,
-                        substituted,
-                        expression_context,
-                        deferred_source_comments
-                            .take()
-                            .expect("checked deferred source comments"),
-                        writer,
-                    );
-                } else {
-                    let (owner, metadata_present) = self
-                        .expression_comment_phase_owner_metadata_for_record(
-                            transformation,
-                            substituted,
-                            printed.record(),
-                        )?;
-                    let active_scope = self.active_expression_comment_scope(
-                        transformation,
-                        deferred_source_comments.as_ref(),
-                        expression_context,
-                        owner,
-                    )?;
-                    let source_leading_phase = self.emit_deferred_expression_leading_comments(
-                        transformation,
-                        deferred_source_comments.as_ref(),
-                        owner,
-                        writer,
-                    )?;
-                    self.emit_substituted_node_with_comments(
-                        transformation,
-                        printed,
-                        hint,
-                        expression_context.with_comments(active_scope),
-                        source_leading_phase,
-                        NodePrintFacts::fresh(owner.flags, metadata_present, inert_print_hooks),
-                        writer,
-                    )?;
-                    let trailing = self.emit_deferred_expression_trailing_comments(
-                        transformation,
-                        deferred_source_comments.as_ref(),
-                        owner,
-                        writer,
-                    )?;
-                    self.emit_parsed_variable_type_trailing_comments(
-                        transformation,
-                        substituted,
-                        deferred_source_comments.as_ref(),
-                        owner,
-                        writer,
-                    )?;
-                    trailing
-                }
-            } else {
-                let (owner, metadata_present) = self
-                    .expression_comment_phase_owner_metadata_for_record(
-                        transformation,
-                        substituted,
-                        printed.record(),
-                    )?;
-                let active_scope = if owner.kind == SyntaxKind::Block
-                    && deferred_source_comments.is_none()
-                    && self.is_function_body_block(transformation, substituted)?
-                {
-                    // emitBlockFunctionBody is called directly, outside the
-                    // node comments pipeline (_tsc.js:119021-119031). Its
-                    // detached-list phase does not claim the body's range.
-                    // A concise arrow's rebuilt block shares its expression
-                    // range with the new return statement; claiming it here
-                    // would suppress that statement's leading comment.
-                    expression_context.comments()
-                } else {
-                    self.active_expression_comment_scope(
-                        transformation,
-                        deferred_source_comments.as_ref(),
-                        expression_context,
-                        owner,
-                    )?
-                };
+                    owner,
+                )?;
                 let source_leading_phase = self.emit_deferred_expression_leading_comments(
                     transformation,
-                    deferred_source_comments.as_ref(),
+                    Some(deferred),
                     owner,
                     writer,
                 )?;
@@ -20813,48 +20757,52 @@ impl Printer {
                     hint,
                     expression_context.with_comments(active_scope),
                     source_leading_phase,
-                    NodePrintFacts::fresh(owner.flags, metadata_present, inert_print_hooks),
+                    facts,
                     writer,
                 )?;
                 let trailing = self.emit_deferred_expression_trailing_comments(
                     transformation,
-                    deferred_source_comments.as_ref(),
+                    Some(deferred),
                     owner,
                     writer,
                 )?;
                 self.emit_parsed_variable_type_trailing_comments(
                     transformation,
                     substituted,
-                    deferred_source_comments.as_ref(),
+                    Some(deferred),
                     owner,
                     writer,
                 )?;
-                trailing
-            };
-            let outcome = deferred_source_comments.as_ref().map_or(
-                ExpressionSourceCommentsOutcome::None,
-                |deferred| {
-                    if deferred.owns_trailing() {
-                        ExpressionSourceCommentsOutcome::Complete {
-                            trailing: trailing.expect(
-                                "a complete expression comments phase returns trailing ownership",
-                            ),
-                        }
-                    } else {
-                        debug_assert!(trailing.is_none());
-                        ExpressionSourceCommentsOutcome::LeadingConsumed
-                    }
-                },
-            );
-            Ok(outcome)
-        })();
-        // tsc's pipelineEmitWithNotification has no `finally`: when the
-        // worker fails, the transformer's after-half never runs for this
-        // node or for any ancestor (observe-printer-failures.mjs, every
-        // `#events` row). The transformer's own state stays wherever its
-        // before-half left it, exactly like an upstream onEmitNode wrapper's
-        // closure state.
-        let outcome = emitted?;
+                ExpressionSourceCommentsOutcome::of(Some(deferred), trailing)
+            } else {
+                let ambient = expression_context.comments();
+                let active_scope = if !no_asi
+                    && owner.kind == SyntaxKind::Block
+                    && self.is_function_body_block(transformation, substituted)?
+                {
+                    // emitBlockFunctionBody is called directly, outside the
+                    // node comments pipeline (_tsc.js:119021-119031). Its
+                    // detached-list phase does not claim the body's range.
+                    // A concise arrow's rebuilt block shares its expression
+                    // range with the new return statement; claiming it here
+                    // would suppress that statement's leading comment.
+                    ambient
+                } else {
+                    let (pos, end) = Self::established_container_sides(owner);
+                    ambient.claim_sides(pos, end)
+                };
+                self.emit_substituted_node_with_comments(
+                    transformation,
+                    printed,
+                    hint,
+                    expression_context.with_comments(active_scope),
+                    SourceLeadingCommentPhaseVisit::NotVisited,
+                    facts,
+                    writer,
+                )?;
+                ExpressionSourceCommentsOutcome::None
+            }
+        };
         if !inert_print_hooks {
             transformation.after_emit_node(hint, node)?;
         }
@@ -20866,7 +20814,7 @@ impl Printer {
     fn emit_grammar_parenthesized_node(
         &mut self,
         transformation: &mut TransformationResult<'_>,
-        printed: PrintNode,
+        printed: &PrintNode,
         hint: EmitHint,
         expression_context: EmitContext,
         parentheses: GrammarParentheses,
@@ -21037,7 +20985,7 @@ impl Printer {
         &mut self,
         transformation: &mut TransformationResult<'_>,
         parenthesized: ParenthesizedNoAsiExpression,
-        printed: PrintNode,
+        printed: &PrintNode,
         hint: EmitHint,
         expression_context: EmitContext,
         deferred_source_comments: Option<&DeferredExpressionSourceComments>,
@@ -21045,10 +20993,13 @@ impl Printer {
     ) -> Result<Option<TrailingSourceCommentOwnership>, PrinterError> {
         let trailing = match parenthesized {
             ParenthesizedNoAsiExpression::SyntheticWhole { wrapper } => {
+                let resolved;
                 let printed = if wrapper == printed.node() {
                     printed
                 } else {
-                    PrintNode::from_record(wrapper, *transformation.arena().node(wrapper)?)
+                    resolved =
+                        PrintNode::from_record(wrapper, *transformation.arena().node(wrapper)?);
+                    &resolved
                 };
                 let owner = self.expression_comment_phase_owner_for_record(
                     transformation,
@@ -21118,12 +21069,15 @@ impl Printer {
                 // bypasses both node brackets; upstream pipelines the
                 // parsed parenthesized expression, so its boundary maps
                 // bracket the whole `( child )` extent.
-                self.record_node_map_boundary(
-                    transformation,
-                    MapBoundary::Before,
-                    metadata_owner,
-                    writer,
-                )?;
+                let maps = self.expression_map_state(transformation, metadata_owner, writer)?;
+                if let Some(maps) = maps {
+                    self.record_node_map_boundary(
+                        transformation,
+                        MapBoundary::Before,
+                        maps,
+                        writer,
+                    )?;
+                }
                 writer.set_pos(PositionKey::Node(metadata_owner));
                 let open = self.emit_token_with_comments(
                     transformation,
@@ -21150,12 +21104,14 @@ impl Printer {
                     writer,
                 )?;
                 writer.set_end(PositionKey::Node(metadata_owner));
-                self.record_node_map_boundary(
-                    transformation,
-                    MapBoundary::After,
-                    metadata_owner,
-                    writer,
-                )?;
+                if let Some(maps) = maps {
+                    self.record_node_map_boundary(
+                        transformation,
+                        MapBoundary::After,
+                        maps,
+                        writer,
+                    )?;
+                }
                 self.emit_synthetic_trailing_comments_for_node(
                     transformation,
                     metadata_owner,
@@ -21177,10 +21133,11 @@ impl Printer {
     /// for a grammar parenthesis selected above to strand the substituted
     /// node's synthetic comments outside its container.
     #[allow(clippy::too_many_arguments)]
+    #[inline(always)]
     fn emit_substituted_node_with_comments(
         &mut self,
         transformation: &mut TransformationResult<'_>,
-        printed: PrintNode,
+        printed: &PrintNode,
         hint: EmitHint,
         expression_context: EmitContext,
         source_leading_phase: SourceLeadingCommentPhaseVisit,
@@ -21198,7 +21155,7 @@ impl Printer {
         }
         self.emit_transformed_node_record(
             transformation,
-            &printed,
+            printed,
             hint,
             expression_context,
             facts.flags(),
@@ -21233,7 +21190,10 @@ impl Printer {
         // h2-6a-m-2 §4: the no-ASI forwarding lane bypasses
         // emit_transformed_node, so it carries the same node-boundary
         // map bracket and NO_NESTED_SOURCE_MAPS extent.
-        self.record_node_map_boundary(transformation, MapBoundary::Before, substituted, writer)?;
+        let maps = self.expression_map_state(transformation, substituted, writer)?;
+        if let Some(maps) = maps {
+            self.record_node_map_boundary(transformation, MapBoundary::Before, maps, writer)?;
+        }
         let own_parentheses =
             self.writes_own_parentheses(transformation, substituted, expression_context)?;
         if own_parentheses {
@@ -21274,7 +21234,9 @@ impl Printer {
         if own_parentheses {
             writer.write_ascii_punctuation(ascii_text!(")"));
         }
-        self.record_node_map_boundary(transformation, MapBoundary::After, substituted, writer)?;
+        if let Some(maps) = maps {
+            self.record_node_map_boundary(transformation, MapBoundary::After, maps, writer)?;
+        }
         self.emit_synthetic_trailing_comments_for_node(transformation, substituted, writer);
         match state {
             DeferredExpressionSourceCommentsState::Consumed(outcome) => Ok(outcome),
@@ -21899,14 +21861,7 @@ impl Printer {
         // where the same source comment is intentionally printed at both the
         // parent boundary and the synthesized argument-list boundary.
         let parent_owner = self.expression_comment_phase_owner_for_node(transformation, parent)?;
-        let (pos, end) = Self::established_container_sides(
-            parent_owner,
-            transformation
-                .arena()
-                .source(parent_owner.range.source())?
-                .syntax()
-                .positions(),
-        )?;
+        let (pos, end) = Self::established_container_sides(parent_owner);
         self.emit_leading_comments_for_delimited_list_start_in_container(
             transformation,
             node,
@@ -22064,7 +22019,7 @@ impl Printer {
     fn parent_comment_container_owned_prefix_for_owner(
         &self,
         transformation: &TransformationResult<'_>,
-        container_pos: Option<SourceUtf16Position>,
+        container_pos: Option<SourceBytePosition>,
         owner: ExpressionCommentPhaseOwner,
     ) -> Result<Option<CommentResume>, PrinterError> {
         let source_id = owner.range.source();
@@ -22078,15 +22033,10 @@ impl Printer {
         //
         // tsc-port: forEachLeadingCommentToEmit @6.0.3
         // tsc-span: _tsc.js:121219-121233
-        let source = transformation.arena().source(source_id)?.syntax();
-        if container_pos
-            != Some(SourceUtf16Position::from_byte(
-                owner_start,
-                source.positions(),
-            )?)
-        {
+        if container_pos != Some(owner_start) {
             return Ok(None);
         }
+        let source = transformation.arena().source(source_id)?.syntax();
         let next = self
             .comment_range_code_start(owner_range, source)?
             .expect("comment range has a source start");
@@ -22114,19 +22064,12 @@ impl Printer {
             .map(|token| self.token_owned_comment_phase_prefix(transformation, token, owner))
             .transpose()?
             .flatten();
-        let container_owned = deferred
-            .container
-            .map(|container| self.deferred_container_scope(transformation, container))
-            .transpose()?
-            .map(|scope| {
-                self.parent_comment_container_owned_prefix_for_owner(
-                    transformation,
-                    scope.container_pos(),
-                    owner,
-                )
-            })
-            .transpose()?
-            .flatten();
+        let container = self.deferred_container_scope(transformation, deferred.container)?;
+        let container_owned = self.parent_comment_container_owned_prefix_for_owner(
+            transformation,
+            container.container_pos(),
+            owner,
+        )?;
         self.emit_leading_comments_for_comment_phase_owner(
             transformation,
             owner,
@@ -22219,15 +22162,9 @@ impl Printer {
         if !owner_range.has_nonempty_extent() {
             return Ok(Some(TrailingSourceCommentOwnership::EmptySourceRange));
         }
-        let container_end = Self::comment_container_position(
-            transformation,
-            CommentCursor::new(owner.range.source(), owner_end),
-        )?;
-        if deferred
-            .container
-            .map(|container| self.deferred_container_scope(transformation, container))
-            .transpose()?
-            .is_some_and(|scope| scope.retains_end(container_end))
+        if self
+            .deferred_container_scope(transformation, deferred.container)?
+            .retains_end(owner_end)
         {
             return Ok(Some(TrailingSourceCommentOwnership::RetainedByParent));
         }
@@ -22267,14 +22204,7 @@ impl Printer {
         let owner = self.expression_comment_phase_owner_for_node(transformation, child)?;
         self.parent_comment_container_owned_prefix_for_owner(
             transformation,
-            CommentEmissionScope::container_pos_of(
-                parent_range,
-                transformation
-                    .arena()
-                    .source(parent_range.source())?
-                    .syntax()
-                    .positions(),
-            )?,
+            CommentEmissionScope::container_pos_of(parent_range),
             owner,
         )
     }
@@ -22709,10 +22639,7 @@ impl Printer {
     ) -> Result<(), PrinterError> {
         let comment_range = self.comment_range_for_node(transformation, node)?;
         if let Some(end) = comment_range.range().end() {
-            if active_scope.retains_end(Self::comment_container_position(
-                transformation,
-                CommentCursor::new(comment_range.source(), end),
-            )?) {
+            if active_scope.retains_end(end) {
                 return Ok(());
             }
         }
@@ -23048,10 +22975,7 @@ impl Printer {
                 };
                 if expression_context
                     .comments()
-                    .retains_end(Self::comment_container_position(
-                        transformation,
-                        CommentCursor::new(expression.source(), expression_range.start()),
-                    )?)
+                    .retains_end(expression_range.start())
                 {
                     return Ok(());
                 }
@@ -23065,12 +22989,7 @@ impl Printer {
             let SourceRange::Original(expression_range) = expression_range else {
                 return Ok(());
             };
-            if expression_context.comments().container_pos()
-                == Some(Self::comment_container_position(
-                    transformation,
-                    CommentCursor::new(expression.source(), expression_range.end()),
-                )?)
-            {
+            if expression_context.comments().container_pos() == Some(expression_range.end()) {
                 return Ok(());
             }
             emit_source_leading_comments_of_position(
@@ -23230,11 +23149,9 @@ impl Printer {
     /// tsc-span: _tsc.js:121007-121032
     fn established_container_sides(
         owner: ExpressionCommentPhaseOwner,
-        positions: &PositionIndex,
-    ) -> Result<(Option<SourceUtf16Position>, Option<SourceUtf16Position>), SourcePositionError>
-    {
-        let pos = CommentEmissionScope::container_pos_of(owner.range, positions)?;
-        let end = CommentEmissionScope::container_end_of(owner.range, positions)?;
+    ) -> (Option<SourceBytePosition>, Option<SourceBytePosition>) {
+        let pos = CommentEmissionScope::container_pos_of(owner.range);
+        let end = CommentEmissionScope::container_end_of(owner.range);
         let jsx_text = owner.kind == SyntaxKind::JsxText;
         let claim_pos = if jsx_text && !owner.flags.intersects(EmitFlags::NO_LEADING_COMMENTS) {
             None
@@ -23246,47 +23163,36 @@ impl Printer {
         } else {
             end
         };
-        Ok((claim_pos, claim_end))
-    }
-
-    /// Convert with the cursor's own source before retaining a portable
-    /// UTF-16 comparison value. Retained scopes never resolve an old arena ID.
-    fn comment_container_position(
-        transformation: &TransformationResult<'_>,
-        cursor: CommentCursor,
-    ) -> Result<SourceUtf16Position, PrinterError> {
-        let source = transformation.arena().source(cursor.source())?.syntax();
-        Ok(SourceUtf16Position::from_byte(
-            cursor.position(),
-            source.positions(),
-        )?)
+        (claim_pos, claim_end)
     }
 
     /// The enclosing scope one deferred container denotes: the scope the
     /// parent captured, or the parent itself claimed lazily — through the
     /// same per-side producer as every eager claim — when no container
     /// was active at capture time.
+    #[inline(always)]
     fn deferred_container_scope(
         &self,
         transformation: &TransformationResult<'_>,
         container: ExpressionCommentContainer,
     ) -> Result<CommentEmissionScope, PrinterError> {
-        Ok(match container {
-            ExpressionCommentContainer::Scope(scope) => scope,
+        match container {
+            ExpressionCommentContainer::Scope(scope) => Ok(scope),
             ExpressionCommentContainer::Node(parent) => {
-                let parent_owner =
-                    self.expression_comment_phase_owner_for_node(transformation, parent)?;
-                let (pos, end) = Self::established_container_sides(
-                    parent_owner,
-                    transformation
-                        .arena()
-                        .source(parent_owner.range.source())?
-                        .syntax()
-                        .positions(),
-                )?;
-                CommentEmissionScope::empty().claim_sides(pos, end)
+                self.claimed_container_scope(transformation, parent)
             }
-        })
+        }
+    }
+
+    #[cold]
+    fn claimed_container_scope(
+        &self,
+        transformation: &TransformationResult<'_>,
+        parent: TransformNode,
+    ) -> Result<CommentEmissionScope, PrinterError> {
+        let owner = self.expression_comment_phase_owner_for_node(transformation, parent)?;
+        let (pos, end) = Self::established_container_sides(owner);
+        Ok(CommentEmissionScope::empty().claim_sides(pos, end))
     }
 
     /// The active scope for one expression comment phase: the inherited
@@ -23299,18 +23205,11 @@ impl Printer {
         expression_context: EmitContext,
         owner: ExpressionCommentPhaseOwner,
     ) -> Result<CommentEmissionScope, PrinterError> {
-        let inherited = match deferred.and_then(|deferred| deferred.container) {
-            Some(container) => self.deferred_container_scope(transformation, container)?,
+        let inherited = match deferred {
+            Some(deferred) => self.deferred_container_scope(transformation, deferred.container)?,
             None => expression_context.comments(),
         };
-        let (pos, end) = Self::established_container_sides(
-            owner,
-            transformation
-                .arena()
-                .source(owner.range.source())?
-                .syntax()
-                .positions(),
-        )?;
+        let (pos, end) = Self::established_container_sides(owner);
         Ok(inherited.claim_sides(pos, end))
     }
 
@@ -23785,9 +23684,7 @@ impl Printer {
         // through emitTrailingComments, which leaves them to the enclosing
         // container ending there (printer.go:5371-5380, 5604-5611).
         let container_retains_end = match trailing_scope {
-            Some(scope) if scope.container_end().is_some() => scope.retains_end(
-                SourceUtf16Position::from_byte(token_end_position, source.positions())?,
-            ),
+            Some(scope) if scope.container_end().is_some() => scope.retains_end(token_end_position),
             _ => false,
         };
         let mut comment_resume = None;
@@ -23942,6 +23839,16 @@ impl Printer {
         }
         let source = transformation.arena().source(source_id)?.syntax();
         let start = position.value() as usize;
+        let trailing = match phase {
+            PositionCommentPhase::BoundaryUnion => {
+                collect_source_comment_ranges(source.text(), start, true)
+            }
+            PositionCommentPhase::SourceLeading => Vec::new(),
+        };
+        let leading = collect_source_comment_ranges(source.text(), start, false);
+        if comment_resume.is_none() && trailing.is_empty() && leading.is_empty() {
+            return Ok(cursor.into());
+        }
         let code_start = skip_trivia(source.text(), start);
         let needs_indent = indent_leading
             && source
@@ -23951,12 +23858,6 @@ impl Printer {
         if needs_indent {
             writer.increase_indent();
         }
-        let trailing = match phase {
-            PositionCommentPhase::BoundaryUnion => {
-                collect_source_comment_ranges(source.text(), start, true)
-            }
-            PositionCommentPhase::SourceLeading => Vec::new(),
-        };
         let mut excluded = trailing
             .iter()
             .map(|comment| (comment.start, comment.end))
@@ -23965,8 +23866,8 @@ impl Printer {
         if let Some(resume) = comment_resume {
             let emitted_through = resume.next().position().value() as usize;
             excluded.extend(
-                collect_source_comment_ranges(source.text(), start, false)
-                    .into_iter()
+                leading
+                    .iter()
                     .filter(|comment| comment.end <= emitted_through)
                     .map(|comment| (comment.start, comment.end)),
             );
@@ -23983,7 +23884,6 @@ impl Printer {
                 .map(|comment| u32::try_from(comment.end).unwrap_or(u32::MAX))
                 .max();
         }
-        let leading = collect_source_comment_ranges(source.text(), start, false);
         emitted_through = leading
             .iter()
             .filter(|comment| !excluded.contains(&(comment.start, comment.end)))
@@ -24549,13 +24449,7 @@ impl Printer {
             source.positions(),
         )?;
         let owner_cursor = CommentCursor::new(comment_source, owner);
-        if expression_context
-            .comments()
-            .retains_end(Self::comment_container_position(
-                transformation,
-                owner_cursor,
-            )?)
-        {
+        if expression_context.comments().retains_end(owner) {
             return Ok(None);
         }
         let comments = collect_source_comment_ranges(source.text(), owner.value() as usize, true);
@@ -24668,10 +24562,7 @@ impl Printer {
             return Ok(());
         };
         let position = range.end().value() as usize;
-        if !ambient_scope.retains_end(Self::comment_container_position(
-            transformation,
-            CommentCursor::new(node.source(), range.end()),
-        )?) {
+        if !ambient_scope.retains_end(range.end()) {
             emit_same_line_trailing_comments(
                 SourceTrivia::from_start(source.text(), position),
                 self.options.only_print_js_doc_style,
@@ -24731,10 +24622,7 @@ impl Printer {
             .iter()
             .map(|comment| (comment.start, comment.end))
             .collect::<BTreeSet<_>>();
-        if !ambient_scope.retains_end(Self::comment_container_position(
-            transformation,
-            CommentCursor::new(original.source(), range.end()),
-        )?) {
+        if !ambient_scope.retains_end(range.end()) {
             emit_source_trailing_comments_of_position(source.text(), start, writer);
         }
         emit_source_leading_comments_of_position(
@@ -24775,49 +24663,74 @@ impl Printer {
             original.range.end().value(),
         )
     }
-    fn record_node_map_boundary(
+
+    /// tsgo-port: Printer.emitSourceMapsBeforeNode @7.1 (printer.go:5933-5955):
+    /// what both boundaries of a node are recorded by, read once before the
+    /// node prints. `None` for a node without boundary maps.
+    fn node_map_state(
         &self,
         transformation: &TransformationResult<'_>,
-        boundary: MapBoundary,
         node: TransformNode,
-        writer: &mut TextWriter,
-    ) -> Result<(), PrinterError> {
-        if !writer.has_source_map_recording() {
-            return Ok(());
-        }
-        let arena = transformation.arena();
-        if arena.node(node)?.kind == SyntaxKind::NotEmittedStatement {
-            return Ok(());
-        }
+        record: &tsc_syntax::nodes::Node,
+        function_body: bool,
+    ) -> Result<Option<NodeMapState>, PrinterError> {
         // Upstream emitSignatureAndBody calls emitBlockFunctionBody
         // DIRECTLY — a function body block is never pipeline-emitted and
         // carries no node-boundary maps (its close brace maps through the
         // token lane); the Rust funnel pipelines every child, so the
         // asymmetry is restored here.
-        if arena.node(node)?.kind == SyntaxKind::Block
-            && self.is_function_body_block(transformation, node)?
-        {
-            return Ok(());
+        if function_body || record.kind == SyntaxKind::NotEmittedStatement {
+            return Ok(None);
         }
+        let arena = transformation.arena();
         let metadata = arena.metadata(node);
-        let flags = metadata.map_or(EmitFlags::NONE, |metadata| metadata.flags());
-        if boundary == MapBoundary::Before && flags.intersects(EmitFlags::NO_LEADING_SOURCE_MAP)
-            || boundary == MapBoundary::After && flags.intersects(EmitFlags::NO_TRAILING_SOURCE_MAP)
-        {
+        let range = match metadata.and_then(crate::EmitMetadata::source_map_range) {
+            Some(range) => range,
+            None => SourceMapRange::new(
+                node.source(),
+                SourceRange::from_raw(
+                    record.pos,
+                    record.end,
+                    arena.source(node.source())?.syntax().positions(),
+                )?,
+            ),
+        };
+        Ok(Some(NodeMapState {
+            range,
+            flags: metadata.map_or(EmitFlags::NONE, crate::EmitMetadata::flags),
+        }))
+    }
+
+    /// The map state of an expression whose route bypasses
+    /// `emit_transformed_node_record`.
+    fn expression_map_state(
+        &self,
+        transformation: &TransformationResult<'_>,
+        node: TransformNode,
+        writer: &TextWriter,
+    ) -> Result<Option<NodeMapState>, PrinterError> {
+        if !writer.has_source_map_recording() {
+            return Ok(None);
+        }
+        let record = transformation.arena().node(node)?;
+        self.node_map_state(transformation, node, record, false)
+    }
+
+    fn record_node_map_boundary(
+        &self,
+        transformation: &TransformationResult<'_>,
+        boundary: MapBoundary,
+        state: NodeMapState,
+        writer: &mut TextWriter,
+    ) -> Result<(), PrinterError> {
+        let suppressed = match boundary {
+            MapBoundary::Before => EmitFlags::NO_LEADING_SOURCE_MAP,
+            MapBoundary::After => EmitFlags::NO_TRAILING_SOURCE_MAP,
+        };
+        if state.flags.intersects(suppressed) {
             return Ok(());
         }
-        let default_range = {
-            let source = arena.source(node.source())?.syntax();
-            let record = arena.node(node)?;
-            SourceMapRange::new(
-                node.source(),
-                SourceRange::from_raw(record.pos, record.end, source.positions())?,
-            )
-        };
-        let range = metadata
-            .and_then(|metadata| metadata.source_map_range())
-            .unwrap_or(default_range);
-        self.record_map_range_side(transformation, boundary, range, writer)
+        self.record_map_range_side(transformation, boundary, state.range, writer)
     }
 
     /// The shared range-side record: resolves the effective side
@@ -24854,22 +24767,20 @@ impl Printer {
                 .record_source_map_utf16_offset_in_current(offset, boundary == MapBoundary::Before);
             return Ok(());
         }
-        let raw = match boundary {
-            MapBoundary::Before => {
-                self.token_start(mapped_source.text(), range_value.start().value())
-            }
-            MapBoundary::After => range_value.end().value(),
+        let positions = mapped_source.positions();
+        let byte = match boundary {
+            MapBoundary::Before => SourceBytePosition::new(
+                self.token_start(mapped_source.text(), range_value.start().value()),
+                positions,
+            )?,
+            MapBoundary::After => range_value.end(),
         };
-        let byte = SourceBytePosition::new(raw, mapped_source.positions())?;
-        let location = SourceUtf16Location::from_byte(byte, mapped_source.positions())?;
-        let offset = mapped_source
-            .positions()
-            .byte_to_utf16(raw)
-            .unwrap_or_default();
+        let offset = SourceUtf16Position::from_byte(byte, positions)?;
+        let location = SourceUtf16Location::at(offset, positions)?;
         writer.record_source_map_position_for(
             range.source(),
             mapped_source.file_name.as_js(),
-            offset,
+            offset.value(),
             location.line(),
             location.column(),
         );
@@ -26333,7 +26244,9 @@ fn raw_write_range(
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PrinterError {
     Unsupported(UnsupportedEmitFeature),
-    Transform(TransformError),
+    /// Boxed: every function of the printer returns room for its error, and
+    /// this one is three times the size of the others.
+    Transform(Box<TransformError>),
     Position(SourcePositionError),
     SourceIsNotATransformedRoot(TransformSourceId),
     RootIsNotSourceFile(TransformNode),
@@ -26389,9 +26302,11 @@ pub enum PrinterError {
     EmitHelperTextUnavailable(Box<str>),
 }
 
+const _: () = assert!(std::mem::size_of::<PrinterError>() <= 24);
+
 impl From<TransformError> for PrinterError {
     fn from(value: TransformError) -> Self {
-        Self::Transform(value)
+        Self::Transform(Box::new(value))
     }
 }
 
@@ -26518,6 +26433,10 @@ mod comment_front_tests;
 #[cfg(test)]
 #[path = "../tests/unit/comment_scope_predicate/tests.rs"]
 mod comment_scope_predicate_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/same_line.rs"]
+mod same_line_tests;
 
 #[cfg(test)]
 #[path = "../tests/unit/node_views.rs"]
