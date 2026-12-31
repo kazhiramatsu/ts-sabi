@@ -67,8 +67,8 @@ def main(name, root, compilers, out, rounds):
         event = "cycles" if probe.returncode == 0 else "cpu-clock"
         print("event:", event, flush=True)
         for number in range(rounds + 1):
-            sides = ["head", "tsrs", "tsgo"]
-            for side in sides[number % 3:] + sides[:number % 3]:
+            sides = ["head", "tsrs"]
+            for side in sides[number % 2:] + sides[:number % 2]:
                 data = Path(scratch) / "perf.data"
                 command = ["perf", "record", "-q", "-e", event, "-F", "1999", "-k", "CLOCK_MONOTONIC", "--call-graph", "fp",
                            "-o", str(data), "--", str(compilers / f"compiler-{side}" / "compiler"), *lsp.ARGUMENTS.get(side, lsp.OURS)]

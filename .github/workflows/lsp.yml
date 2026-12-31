@@ -6,8 +6,40 @@ permissions:
   contents: read
   actions: read
 jobs:
+  build:
+    name: build (head)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: "4"
+      CARGO_INCREMENTAL: "0"
+      RUSTC_WRAPPER: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: 9ba0e38f4d5a5cf45df448dc2b44df686a8d03c8
+          persist-credentials: false
+      - name: Build with symbols and frame pointers
+        env:
+          RUSTFLAGS: -Cforce-frame-pointers=yes
+          CFLAGS: -fno-omit-frame-pointer
+          CARGO_PROFILE_RELEASE_STRIP: none
+        run: |
+          set -euo pipefail
+          cargo build --release --locked -p tsc-rs-cli --bin tsc-rs
+          mkdir compiler
+          cp target/release/tsc-rs compiler/compiler
+          git rev-parse HEAD > compiler/revision
+          sha256sum compiler/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: compiler-head
+          path: compiler
+          retention-days: 7
+          if-no-files-found: error
   account:
     name: ${{ matrix.project }}
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -31,18 +63,16 @@ jobs:
           perf --version
       - name: Fetch the pinned project and its locked dependencies
         run: python3 .github/ci/compare.py prepare "${{ matrix.project }}" "$RUNNER_TEMP/project"
-      # Builds with symbols and frame pointers, of an earlier run.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: compiler-*
-          path: ${{ runner.temp }}/compilers
+          name: compiler-head
+          path: ${{ runner.temp }}/compilers/compiler-head
+      # tsrs's build with symbols and frame pointers, of an earlier run.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: compiler-tsrs
+          path: ${{ runner.temp }}/compilers/compiler-tsrs
           run-id: 52982420255
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: compiler-tsgo
-          path: ${{ runner.temp }}/compilers/compiler-tsgo
-          run-id: 52988762350
           github-token: ${{ github.token }}
       - name: Record
         run: |
