@@ -1865,19 +1865,18 @@ impl ProgramSession {
                     snapshot,
                     prepared_sources: None,
                 };
-                diagnostic_result = Some((|| {
-                    let mut diagnostics =
-                        DeclarationSession::new(&prepared, &checked_host, Some(checker), checked);
-                    pending_operation
-                        .take()
-                        .expect("checked callback runs once")(
-                        &mut diagnostics,
-                        checked
-                            .program_semantic_diagnostics
-                            .as_deref()
-                            .expect("authoritative sessions publish whole-Program semantics"),
-                    )
-                })());
+                let mut diagnostics =
+                    DeclarationSession::new(&prepared, &checked_host, Some(checker), checked);
+                let operation = pending_operation
+                    .take()
+                    .expect("checked callback runs once");
+                diagnostic_result = Some(operation(
+                    &mut diagnostics,
+                    checked
+                        .program_semantic_diagnostics
+                        .as_deref()
+                        .expect("authoritative sessions publish whole-Program semantics"),
+                ));
             };
         let checked = if check_semantics {
             check_program_with_authoritative_modules_at_for_emit_with_workers(
