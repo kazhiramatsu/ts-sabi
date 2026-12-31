@@ -384,6 +384,22 @@ fn workers_read_files_at_the_same_time() {
 }
 
 #[test]
+fn a_files_size_is_known_without_reading_it() {
+    // The loader orders its reads by the sizes of a project's files.
+    let fs = memory(&[("/p/a.ts", Seed::file("export const a = 1;"))]);
+    let build = builder(&fs, &empty(&fs));
+    let source = SourceFs::tracking(&build);
+    let size = || source.metadata("/p/a.ts").map(|file| file.len());
+    assert_eq!(size().unwrap(), 19);
+    assert!(build.cached_file("/p/a.ts").is_none());
+    assert!(source.metadata("/p").unwrap().is_dir());
+    // What the build has read keeps its size.
+    build.get("/p/a.ts").expect("the file");
+    fs.write("/p/a.ts", b"").expect("empty the file");
+    assert_eq!(size().unwrap(), 19);
+}
+
+#[test]
 fn a_snapshot_reads_a_file_it_did_not_cache_once() {
     // TestSnapshotFS "GetFile reads from fs when not cached": a snapshot
     // reads such a file once (tsgo readFiles), whatever the disk holds later.

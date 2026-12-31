@@ -78,11 +78,14 @@ impl<F: FileSystem> VfsCompilerHost<F> {
         operation: HostOperation,
     ) -> Result<Vec<DirectoryListingEntry>, HostError> {
         let directory = self.query(path, operation)?;
-        if let Err(error) = self.fs.read_dir(&directory) {
-            self.error(operation, &directory, error)?;
+        let entries = self.fs.accessible_entries(&directory);
+        if entries.files.is_empty() && entries.directories.is_empty() {
+            // A directory that cannot be read has no entries: ask why.
+            if let Err(error) = self.fs.read_dir(&directory) {
+                self.error(operation, &directory, error)?;
+            }
             return Ok(Vec::new());
         }
-        let entries = self.fs.accessible_entries(&directory);
         Ok(entries
             .files
             .iter()

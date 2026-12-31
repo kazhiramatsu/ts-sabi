@@ -2032,6 +2032,9 @@ struct PrefetchedSource {
 /// themselves (see `StagedGraph::prefetch_roots`).
 pub const PARALLEL_READ_AHEAD_MIN_ROOTS: usize = 64;
 
+/// The roots whose sizes one worker asks for at a time.
+const SIZE_HINT_CHUNK: usize = 256;
+
 enum PrefetchedRead {
     /// `read_file_js` answered `Ok(None)`; the visit records the miss.
     Missing,
@@ -3460,10 +3463,20 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
         // project, which blocks the worker that makes it: one mapped root
         // goes first to start that while the other roots are read, and the
         // other mapped roots go last, so the workers do not all wait for it.
-        let sizes: Vec<Option<u64>> = seeds
-            .iter()
-            .map(|(path, _)| self.host.file_size_hint_js(path.display()).ok().flatten())
-            .collect();
+        // A project's thousands of roots are a system call each: the workers
+        // share them.
+        let sizes: Vec<Option<u64>> = workers
+            .map_ordered(
+                seeds.chunks(SIZE_HINT_CHUNK).collect(),
+                |chunk| chunk.len(),
+                |chunk| {
+                    let size = |(path, _): &(ProgramPath, usize)| {
+                        host.file_size_hint_js(path.display()).ok().flatten()
+                    };
+                    chunk.iter().map(size).collect::<Vec<_>>()
+                },
+            )
+            .concat();
         let first_mapped = seeds
             .iter()
             .position(|(path, _)| pass.mapper_for(path).is_some());

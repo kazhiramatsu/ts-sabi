@@ -1067,12 +1067,25 @@ impl FileSystem for SourceFs<'_> {
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
     }
 
+    /// A file nothing has read stays unread: its size is the file system's
+    /// (the loader asks for the sizes of a project's files to order its
+    /// reads).
     fn metadata(&self, path: &str) -> io::Result<Metadata> {
-        if self.builder.file_exists(path) {
-            let len = self.builder.get(path).map_or(0, |file| file.content.len());
-            return Ok(Metadata::new(FileType::File, len as u64, None));
-        }
-        self.builder.base.metadata(path)
+        let key = self.builder.paths.to_path(path);
+        let len = if self.builder.cached_file(&key).is_some() || self.builder.is_open_file(&key) {
+            let file = self.builder.get_by_path(path, &key);
+            file.map(|file| file.content.len() as u64)
+        } else {
+            None
+        };
+        let len = match len {
+            Some(len) => len,
+            None => match self.builder.base.metadata(path)? {
+                metadata if metadata.is_file() => metadata.len(),
+                other => return Ok(other),
+            },
+        };
+        Ok(Metadata::new(FileType::File, len, None))
     }
 
     fn read_dir(&self, path: &str) -> io::Result<Vec<DirEntry>> {
