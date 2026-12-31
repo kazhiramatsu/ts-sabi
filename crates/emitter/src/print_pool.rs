@@ -11,8 +11,9 @@ const JOBS_WAITING_PER_WORKER: usize = 2;
 /// Units an owner may retain before their results are published, the unit it
 /// prepares next included. The jobs in flight are bounded by
 /// [`EmitPrintPool::has_room`] and their inputs by the byte limit; this bounds
-/// the output text that waits behind an unfinished print.
-pub(crate) const PENDING_UNITS_PER_OWNER: usize = 8;
+/// the output text that waits behind an unfinished print: far enough that one
+/// long print does not stop its owner's transforms.
+pub(crate) const PENDING_UNITS_PER_OWNER: usize = 32;
 
 type Panic = Box<dyn Any + Send + 'static>;
 type Job = Box<dyn FnOnce(&mut Option<crate::Printer>) + Send + 'static>;
