@@ -2620,6 +2620,7 @@ main の code は結果 83 を含む（`crates/` の tree `46d367417`）。
 | [#1065](https://github.com/kazhiramatsu/tsc-rs/pull/1065) | symbol を export する外部 module の索引（tsgo の `externalModuleContainerIndex`） | `1b8095446` | 52973561108 / 52973561248 |
 | [#1063](https://github.com/kazhiramatsu/tsc-rs/pull/1063) | file ごとの list と解放した page を使い回す（Linux の purge delay は 1,000 ms） | `989510bb9` | 52959670563 / 52959670577 |
 | [#1071](https://github.com/kazhiramatsu/tsc-rs/pull/1071) | 型の record と共有 arena に大きなページ（Linux だけ） | `0263d4832` | 52984964607 / 52984964486 |
+| [#1072](https://github.com/kazhiramatsu/tsc-rs/pull/1072) | `TSRS_FAST=1` の時だけ木の node にも大きなページ（Linux だけ） | `7fac0f62d` | 52987635337 / 52987635343 |
 
 - **emit の wall。** #1068 は自分の base に対して 1 thread 平均 −0.74 %、preset 平均 −0.63 %
   （8 案件、run [52965725970](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52965725970)）。
@@ -2653,9 +2654,16 @@ main の code は結果 83 を含む（`crates/` の tree `46d367417`）。
   （1 thread・preset。peak +0.2 / +1.0 %）。4 案件 13 条件を対で測り直しても、中央値は全部速い（52980388559）。
   symbol の store にも頼む案は差が出ず、使わない部屋の端を返す案は得にならず、どちらも入れない。macOS の `--noEmit`
   （52982104625、hono・playwright・next）は、同じ版どうしの差と区別できない（分解能は 1.5〜2.5 %）。
-- 残り：[#1072](https://github.com/kazhiramatsu/tsc-rs/pull/1072)（`TSRS_FAST=1` の時だけ木の node にも大きなページ）は検査の途中。
+- **#1072（`TSRS_FAST=1` の時だけ木の node にも大きなページ）。** owner の案。hosted Linux の 8 案件平均
+  （run 52981026201、#1071 を含まない base との比較）は、preset の `--noEmit` が −3.06 %（#1071 だけなら −1.06 %、
+  tsrs は +5.65 %）で peak +9.7 %、preset の emit が −2.03 % で peak +8.6 %。VS Code は −5.71 / −1.78 %。
+  通常と 1 thread では頼まないので、動きは変わらない：別の 2 台で測り直した typescript の 1 thread は +0.26 / −0.31 %、
+  命令数 +0.002 %（52980961108）。通常設定でも頼む案は peak が大きすぎるので入れない（owner：速度を優先するのは
+  preset だけ）。
+- **`--noEmit` にまだ残っているもの。** 段階ごとの内訳を取り直したところ、1 行で 1 % を超える行は残っていない。
+  page を 64〜256 KiB ずつまとめて用意する案は、1 thread で得がなく 4 thread で高くつく（52951467783）ので入れない。
 
-main の code は #1071 までを含む（`crates/` の tree `d34f118ef`）。
+main の code は #1072 までを含む（`crates/` の tree `44448a077`）。
 
 ## 構造変更の試作と評価（2026-11-07、採用なし）
 
