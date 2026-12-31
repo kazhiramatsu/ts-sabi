@@ -1,0 +1,93 @@
+//! A load whose Program shares parses with others (an editor's): a source no
+//! Program holds yet is parsed at its final identities in the domain they
+//! share, so the checker relocates no tree; one that is held is taken from
+//! the cache and parsed nowhere.
+use std::{num::NonZeroUsize, path::PathBuf, sync::Arc};
+use tsc_host::MemoryCompilerHost;
+use tsc_program::{
+    load_no_lib_program, CachedParse, CompilerOptions, ParseCache, ParseCacheHandle,
+    PreparedProgram, ProgramLoadLimits, ProgramOptions, WorkerBudget,
+};
+use tsc_syntax::{ParseOptions, SourceFile};
+use tsc_types::{IdentityDomain, IdentitySpace, JsStr};
+
+/// The parses of an earlier Program.
+#[derive(Default)]
+struct Held(Vec<Arc<SourceFile>>);
+
+impl ParseCache for Held {
+    fn find(&self, file_name: JsStr<'_>, text: &str, _: &ParseOptions) -> Option<CachedParse> {
+        let held = self
+            .0
+            .iter()
+            .find(|source| source.file_name.as_js() == file_name && source.text() == text)?;
+        Some(CachedParse::new(Arc::clone(held), Arc::new(())))
+    }
+}
+
+fn load(domain: &IdentityDomain, held: Held, main: &str) -> PreparedProgram {
+    let host = MemoryCompilerHost::builder("/p")
+        .file("/p/main.ts", main.as_bytes().to_vec())
+        .file("/p/a.ts", b"import './b'; export const a = 1;".to_vec())
+        .file("/p/b.ts", b"export const b = 'text';".to_vec())
+        .build()
+        .unwrap();
+    load_no_lib_program(
+        &host,
+        &[PathBuf::from("/p/main.ts")],
+        CompilerOptions {
+            no_emit: Some(true),
+            ..Default::default()
+        },
+        ProgramOptions::default()
+            .with_no_lib(true)
+            .with_types(Vec::new())
+            .with_parse_cache(ParseCacheHandle::new(Arc::new(held)))
+            .with_identity_domain(domain.clone()),
+        ProgramLoadLimits::new(100, 100, 100, 1 << 20, 1 << 20)
+            .with_workers(WorkerBudget::new(NonZeroUsize::new(4).unwrap())),
+    )
+    .unwrap()
+}
+
+/// The trees the load parsed itself, by file name.
+fn parsed(program: &PreparedProgram) -> Vec<SourceFile> {
+    program
+        .source_files()
+        .iter()
+        .filter_map(|source| source.preparsed_syntax().take())
+        .map(|parsed| parsed.into_parts().1)
+        .collect()
+}
+
+#[test]
+fn a_load_that_shares_parses_places_its_own_and_takes_the_held_ones() {
+    let domain = IdentityDomain::new();
+    let program = load(&domain, Held::default(), "import './a'; export const x = 0;");
+    assert_eq!(program.source_files().len(), 3);
+    let first = parsed(&program);
+    assert_eq!(first.len(), 3);
+    for source in &first {
+        assert!(source.arena.is_published(), "{:?}", source.file_name);
+        let leases = source.arena.identity_leases().expect("leased identities");
+        assert!(leases.nodes.belongs_to(&domain));
+        assert_eq!(source.lease_identities(&domain).unwrap().nodes, leases.nodes);
+    }
+
+    // The next Program reads an edited main file; the others are held.
+    let held = Held(first.into_iter().map(Arc::new).collect());
+    let nodes = |domain: &IdentityDomain| {
+        let stats = domain.stats().unwrap();
+        stats.space(IdentitySpace::Node).active_values
+    };
+    let before = nodes(&domain);
+    let program = load(&domain, held, "import './a'; export const y = 0;");
+    assert_eq!(program.source_files().len(), 3);
+    let second = parsed(&program);
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].file_name, "/p/main.ts");
+    assert!(second[0].arena.is_published());
+    // The rooms' unused ends went back.
+    let nodes_of_main = second[0].arena.nodes().len() as u64;
+    assert!(nodes(&domain) <= before + nodes_of_main);
+}

@@ -975,16 +975,18 @@ pub fn plan_source_requests_in_stripe(
     options: &CompilerOptions,
     stripe: &mut tsc_syntax::placement::SyntaxStripe,
 ) -> Result<(SourceRequestPlan, PreparsedSyntax), ResolutionError> {
-    plan_in_stripe(source, options, stripe)
+    plan_in_stripe(source, options, stripe, None)
 }
 
 pub(crate) fn plan_in_stripe<O: OccurrenceDestination>(
     source: &PreparedSourceFile,
     options: &CompilerOptions,
     stripe: &mut tsc_syntax::placement::SyntaxStripe,
+    cache: Option<&dyn ParseCache>,
 ) -> Result<(RequestPlan<O>, PreparsedSyntax), ResolutionError> {
     let mut output = None;
-    let syntax = plan_source_requests_in_stripe_into(source, options, stripe, &mut output)?;
+    let syntax =
+        plan_source_requests_in_stripe_into(source, options, stripe, cache, &mut output)?;
     Ok((
         output.expect("successful planning publishes a complete plan"),
         syntax,
@@ -997,6 +999,7 @@ pub(crate) fn plan_source_requests_in_stripe_into<O: OccurrenceDestination>(
     source: &PreparedSourceFile,
     options: &CompilerOptions,
     stripe: &mut tsc_syntax::placement::SyntaxStripe,
+    cache: Option<&dyn ParseCache>,
     output: &mut Option<RequestPlan<O>>,
 ) -> Result<PreparsedSyntax, ResolutionError> {
     let started = std::time::Instant::now();
@@ -1005,7 +1008,7 @@ pub(crate) fn plan_source_requests_in_stripe_into<O: OccurrenceDestination>(
         options,
         true,
         false,
-        None,
+        cache,
         output,
         |parse_options| {
             if source.content_mapped().is_none() {
@@ -1047,7 +1050,7 @@ pub(crate) fn plan_source_requests_in_stripe_into<O: OccurrenceDestination>(
             PreparsedSyntax::new(parsed, (started, std::time::Instant::now()))
         }
         PlanningParse::Deferred => PreparsedSyntax::default(),
-        PlanningParse::Cached(_) => unreachable!("direct parser has no cache"),
+        PlanningParse::Cached(parse) => PreparsedSyntax::cached(parse),
     };
     Ok(syntax)
 }

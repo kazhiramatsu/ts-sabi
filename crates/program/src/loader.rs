@@ -3021,8 +3021,8 @@ fn parse_root_ahead(
         let plan_started = std::time::Instant::now();
         let planned = match discovered {
             // In the worker's room: at its final identities.
-            Some((rooms, room)) if parse_cache.is_none() => rooms.plan(room, &prepared, options),
-            _ => plan_retaining_syntax(&prepared, options, parse_cache),
+            Some((rooms, room)) => rooms.plan(room, &prepared, options, parse_cache),
+            None => plan_retaining_syntax(&prepared, options, parse_cache),
         };
         if let Some((_, name)) = &traced {
             tsc_types::trace::mark(&format!("load: parse and plan {name}"), plan_started);
@@ -3441,7 +3441,9 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
             path_symbol_count: AtomicUsize::new(0),
             resolutions: Sharded::new(),
             target_resolutions: Sharded::new(),
-            discovered: None,
+            // Rooms when the caller owns the domain the checker reads the
+            // trees in (an editor's Programs share one).
+            discovered: self.discovered_rooms.clone(),
         };
         let mut seeds: Vec<(ProgramPath, usize)> = Vec::new();
         for path in roots {
@@ -3488,24 +3490,23 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
         let finished = workers.map_spawning(
             seeds,
             || {
-                ModuleResolver::new_with_program_options(host, options, program_options)
-                    .ok()
-                    .map(|resolver| match &package_loads {
-                        Some(loads) => resolver.with_shared_package_loads(Arc::clone(loads)),
-                        None => resolver,
-                    })
-            },
-            |resolver, (path, order), spawned| {
-                // This private read-ahead owns no room (`discovered` is none).
-                pass.read_source(
-                    resolver,
-                    &mut level_zero_placement::DiscoveredRoom::default(),
-                    path,
-                    order,
-                    spawned,
+                (
+                    ModuleResolver::new_with_program_options(host, options, program_options)
+                        .ok()
+                        .map(|resolver| match &package_loads {
+                            Some(loads) => resolver.with_shared_package_loads(Arc::clone(loads)),
+                            None => resolver,
+                        }),
+                    level_zero_placement::DiscoveredRoom::default(),
                 )
             },
-            |resolver| {
+            |(resolver, room), (path, order), spawned| {
+                pass.read_source(resolver, room, path, order, spawned)
+            },
+            |(resolver, mut room)| {
+                if let Some(rooms) = &pass.discovered {
+                    rooms.retire(&mut room);
+                }
                 resolver
                     .map(|mut resolver| {
                         (
@@ -6230,16 +6231,18 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
                         options_for_file
                     };
                     // In the walk's room, at its final identities, when
-                    // the roots of this load were placed directly. A load
+                    // the roots of this load were placed directly. In a load
                     // without the direct read-ahead (a host that does not
-                    // permit it, a parse cache, a traced resolution) keeps
-                    // every parse private, as before.
+                    // permit it, a parse cache, a traced resolution) the few
+                    // parses the walk makes itself are private, as before.
                     let rooms = self
                         .discovered_rooms
                         .as_deref()
                         .filter(|_| self.direct_layout);
                     let planned = match rooms {
-                        Some(rooms) => rooms.plan(&mut self.walk_room, &prepared, options_for_plan),
+                        Some(rooms) => {
+                            rooms.plan(&mut self.walk_room, &prepared, options_for_plan, None)
+                        }
                         None => plan_retaining_syntax(
                             &prepared,
                             options_for_plan,

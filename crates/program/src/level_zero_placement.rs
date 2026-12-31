@@ -82,17 +82,19 @@ impl DiscoveredRooms {
     /// source is retired and another leased (a source larger than a room
     /// gets one of its own size). A bundled library keeps its image path and
     /// a mapped file its own; when the domain has no room left the parse is
-    /// private and admission relocates it, as before.
+    /// private and admission relocates it, as before. A parse another Program
+    /// holds is taken from `cache` and needs no room.
     pub(super) fn plan(
         &self,
         room: &mut DiscoveredRoom,
         source: &PreparedSourceFile,
         options: &CompilerOptions,
+        cache: Option<&dyn crate::ParseCache>,
     ) -> Result<(crate::module_requests::LoaderRequestPlan, PreparsedSyntax), ResolutionError> {
         if source.path().display().starts_with("bundled:///libs/")
             || source.content_mapped().is_some()
         {
-            return crate::module_requests::plan_retaining_syntax(source, options, None);
+            return crate::module_requests::plan_retaining_syntax(source, options, cache);
         }
         let counts = |bytes: usize, entries: usize| {
             direct::bounds(bytes, entries).map(|bounds| {
@@ -130,8 +132,10 @@ impl DiscoveredRooms {
             }
         }
         match room.0.as_mut() {
-            Some((_, stripe)) => crate::module_requests::plan_in_stripe(source, options, stripe),
-            None => crate::module_requests::plan_retaining_syntax(source, options, None),
+            Some((_, stripe)) => {
+                crate::module_requests::plan_in_stripe(source, options, stripe, cache)
+            }
+            None => crate::module_requests::plan_retaining_syntax(source, options, cache),
         }
     }
 
@@ -1051,6 +1055,7 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
                                         &prepared,
                                         options,
                                         &mut stripe,
+                                        None,
                                         &mut plan,
                                     );
                                 let parsed = match planned {

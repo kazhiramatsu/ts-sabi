@@ -1879,8 +1879,9 @@ impl PartialEq for ProgramIdentity {
 impl Eq for ProgramIdentity {}
 
 impl ProgramOptions {
-    /// Give a finite load and its checker the same explicit identity owner.
-    /// Cache-backed project and editor callers retain their existing domains.
+    /// Give a load and its checker the same explicit identity owner: a finite
+    /// command's own, or the one an editor's Programs share. The load then
+    /// parses its sources at their final identities.
     pub fn with_identity_domain(mut self, domain: IdentityDomain) -> Self {
         self.identity.domain = Some(domain);
         self
