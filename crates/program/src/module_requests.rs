@@ -985,8 +985,7 @@ pub(crate) fn plan_in_stripe<O: OccurrenceDestination>(
     cache: Option<&dyn ParseCache>,
 ) -> Result<(RequestPlan<O>, PreparsedSyntax), ResolutionError> {
     let mut output = None;
-    let syntax =
-        plan_source_requests_in_stripe_into(source, options, stripe, cache, &mut output)?;
+    let syntax = plan_source_requests_in_stripe_into(source, options, stripe, cache, &mut output)?;
     Ok((
         output.expect("successful planning publishes a complete plan"),
         syntax,

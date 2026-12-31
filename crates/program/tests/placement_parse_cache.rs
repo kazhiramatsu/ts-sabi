@@ -63,7 +63,11 @@ fn parsed(program: &PreparedProgram) -> Vec<SourceFile> {
 #[test]
 fn a_load_that_shares_parses_places_its_own_and_takes_the_held_ones() {
     let domain = IdentityDomain::new();
-    let program = load(&domain, Held::default(), "import './a'; export const x = 0;");
+    let program = load(
+        &domain,
+        Held::default(),
+        "import './a'; export const x = 0;",
+    );
     assert_eq!(program.source_files().len(), 3);
     let first = parsed(&program);
     assert_eq!(first.len(), 3);
@@ -71,7 +75,10 @@ fn a_load_that_shares_parses_places_its_own_and_takes_the_held_ones() {
         assert!(source.arena.is_published(), "{:?}", source.file_name);
         let leases = source.arena.identity_leases().expect("leased identities");
         assert!(leases.nodes.belongs_to(&domain));
-        assert_eq!(source.lease_identities(&domain).unwrap().nodes, leases.nodes);
+        assert_eq!(
+            source.lease_identities(&domain).unwrap().nodes,
+            leases.nodes
+        );
     }
 
     // The next Program reads an edited main file; the others are held.
