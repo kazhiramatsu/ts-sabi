@@ -23839,6 +23839,16 @@ impl Printer {
         }
         let source = transformation.arena().source(source_id)?.syntax();
         let start = position.value() as usize;
+        let trailing = match phase {
+            PositionCommentPhase::BoundaryUnion => {
+                collect_source_comment_ranges(source.text(), start, true)
+            }
+            PositionCommentPhase::SourceLeading => Vec::new(),
+        };
+        let leading = collect_source_comment_ranges(source.text(), start, false);
+        if comment_resume.is_none() && trailing.is_empty() && leading.is_empty() {
+            return Ok(cursor.into());
+        }
         let code_start = skip_trivia(source.text(), start);
         let needs_indent = indent_leading
             && source
@@ -23848,12 +23858,6 @@ impl Printer {
         if needs_indent {
             writer.increase_indent();
         }
-        let trailing = match phase {
-            PositionCommentPhase::BoundaryUnion => {
-                collect_source_comment_ranges(source.text(), start, true)
-            }
-            PositionCommentPhase::SourceLeading => Vec::new(),
-        };
         let mut excluded = trailing
             .iter()
             .map(|comment| (comment.start, comment.end))
@@ -23862,8 +23866,8 @@ impl Printer {
         if let Some(resume) = comment_resume {
             let emitted_through = resume.next().position().value() as usize;
             excluded.extend(
-                collect_source_comment_ranges(source.text(), start, false)
-                    .into_iter()
+                leading
+                    .iter()
                     .filter(|comment| comment.end <= emitted_through)
                     .map(|comment| (comment.start, comment.end)),
             );
@@ -23880,7 +23884,6 @@ impl Printer {
                 .map(|comment| u32::try_from(comment.end).unwrap_or(u32::MAX))
                 .max();
         }
-        let leading = collect_source_comment_ranges(source.text(), start, false);
         emitted_through = leading
             .iter()
             .filter(|comment| !excluded.contains(&(comment.start, comment.end)))
