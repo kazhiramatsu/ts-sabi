@@ -211,7 +211,7 @@ fn declaration_text_and_maps_cross_without_their_owner_resolver() {
             // left this scope. The declaration must keep its own syntax alive.
             let pool = crate::EmitPrintPool::for_budget(2, 1, 16 * 1024 * 1024).unwrap();
             let (release, wait) = std::sync::mpsc::channel();
-            let blocked = pool.submit(pool.acquire(), move |_| wait.recv().unwrap());
+            let blocked = pool.submit(pool.acquire().unwrap(), move |_| wait.recv().unwrap());
             let work = prepare_declaration_unit(
                 &resolver,
                 &host,
@@ -222,7 +222,7 @@ fn declaration_text_and_maps_cross_without_their_owner_resolver() {
                 unit.paths().declaration_map_path(),
                 false,
                 Some(&pool),
-                Some(pool.acquire()),
+                pool.acquire(),
                 None,
                 &[],
             )

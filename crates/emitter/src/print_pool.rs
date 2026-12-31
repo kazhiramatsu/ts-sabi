@@ -5,6 +5,15 @@ use std::collections::VecDeque;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 
+/// Prints that may wait in the queue for each worker the pool may run.
+const JOBS_WAITING_PER_WORKER: usize = 2;
+
+/// Units an owner may retain before their results are published, the unit it
+/// prepares next included. The jobs in flight are bounded by
+/// [`EmitPrintPool::has_room`] and their inputs by the byte limit; this bounds
+/// the output text that waits behind an unfinished print.
+pub(crate) const PENDING_UNITS_PER_OWNER: usize = 8;
+
 type Panic = Box<dyn Any + Send + 'static>;
 type Job = Box<dyn FnOnce(&mut Option<crate::Printer>) + Send + 'static>;
 
@@ -39,7 +48,6 @@ struct WorkQueue {
 struct Credits {
     queue: Arc<WorkQueue>,
     usage: Mutex<Usage>,
-    available: Condvar,
     units: usize,
     bytes: usize,
 }
@@ -87,7 +95,6 @@ impl Drop for CreditState {
     fn drop(&mut self) {
         let mut usage = self.credits.usage.lock().expect("emit credits");
         usage.units -= 1;
-        self.credits.available.notify_all();
         drop(usage);
         // Results were allocated by a print worker and can be freed here
         // by the owner. Wake idle workers so their allocator can collect
@@ -178,12 +185,35 @@ impl EmitPrintPool {
             .min(self.print_limit)
     }
 
-    /// Whether a unit prepared now would find a print worker free: fewer
-    /// jobs are in flight than the pool may run workers. An owner whose unit
-    /// would only wait in the queue (every worker busy, or none allowed yet)
-    /// prints it itself, without preparing the owned print.
+    /// Whether a unit prepared now should print in the pool: fewer jobs are
+    /// in flight than one running and [`JOBS_WAITING_PER_WORKER`] waiting for
+    /// each worker the pool may run. A worker that finishes a print then
+    /// finds its next one there, instead of idling while an owner transforms
+    /// the next unit. An owner whose unit would wait behind more jobs (or for
+    /// which no worker is allowed yet) prints it itself, without preparing
+    /// the owned print.
     pub(crate) fn has_room(&self) -> bool {
-        self.active.load(std::sync::atomic::Ordering::Acquire) < self.worker_limit()
+        self.active.load(std::sync::atomic::Ordering::Acquire)
+            < self.worker_limit() * (1 + JOBS_WAITING_PER_WORKER)
+    }
+
+    /// Run the print that has waited longest, if one waits: what an owner
+    /// does instead of sleeping until its own print is finished.
+    pub(crate) fn run_waiting(&self, printer: &mut Option<crate::Printer>) -> bool {
+        let job = self
+            .queue
+            .state
+            .lock()
+            .expect("emit queue")
+            .jobs
+            .pop_front();
+        match job {
+            Some(job) => {
+                job(printer);
+                true
+            }
+            None => false,
+        }
     }
 
     fn start_workers(&self) -> bool {
@@ -250,16 +280,19 @@ impl EmitPrintPool {
         !workers.handles.is_empty()
     }
 
-    pub(crate) fn acquire(&self) -> PrintCredit {
+    /// A credit for one more unit, unless every unit credit is taken. It
+    /// never waits: the owners that hold the credits may be waiting for each
+    /// other's prints.
+    pub(crate) fn acquire(&self) -> Option<PrintCredit> {
         let mut usage = self.credits.usage.lock().expect("emit credits");
-        while usage.units == self.credits.units {
-            usage = self.credits.available.wait(usage).expect("emit credits");
+        if usage.units == self.credits.units {
+            return None;
         }
         usage.units += 1;
         usage.peak.units = usage.peak.units.max(usage.units);
-        PrintCredit(Arc::new(CreditState {
+        Some(PrintCredit(Arc::new(CreditState {
             credits: Arc::clone(&self.credits),
-        }))
+        })))
     }
 
     pub(crate) fn submit<T: Send + 'static>(
@@ -344,14 +377,13 @@ impl EmitPrintPool {
             return None;
         }
         let spare = workers.saturating_sub(owners);
-        let capacity = workers + owners;
+        let capacity = owners * PENDING_UNITS_PER_OWNER;
         let queue = Arc::new(WorkQueue::default());
         let pool = Self {
             queue: Arc::clone(&queue),
             credits: Arc::new(Credits {
                 queue,
                 usage: Mutex::new(Usage::default()),
-                available: Condvar::new(),
                 units: capacity,
                 bytes: byte_limit,
             }),

@@ -1120,6 +1120,8 @@ impl<'a> PlannedUnitEmitter<'a> {
                 .with_target(options.emit_script_target())
                 .with_source_file_text_mode(SourceFileTextMode::Canonical),
         );
+        // The printer of the waiting prints this owner runs for the pool.
+        let mut others = None;
         let mut emissions = Vec::with_capacity(requests.len());
         let mut pending = std::collections::VecDeque::<PendingUnitEmission>::new();
         let mut failure = None;
@@ -1138,15 +1140,11 @@ impl<'a> PlannedUnitEmitter<'a> {
                         .finish(&mut sink, settings.eager_source_roots)?,
                 );
             }
-            // Each owner retains at most two unit results, including its next
-            // preparation. This also bounds output text awaiting publication.
-            if pending.len() == 2 {
-                emissions.push(
-                    pending
-                        .pop_front()
-                        .expect("oldest pending unit")
-                        .finish(&mut sink, settings.eager_source_roots)?,
-                );
+            // An owner retains a bounded number of unit results, its next
+            // preparation included.
+            if pending.len() == crate::print_pool::PENDING_UNITS_PER_OWNER {
+                let oldest = pending.pop_front().expect("oldest pending unit");
+                emissions.push(self.finish_unit(oldest, &mut others, &mut sink, settings)?);
             }
             match self.prepare_unit(
                 *request,
@@ -1177,12 +1175,28 @@ impl<'a> PlannedUnitEmitter<'a> {
         // Drain in owner/plan order before reporting a later preparation
         // failure. Every earlier successful eager prefix remains published.
         while let Some(unit) = pending.pop_front() {
-            emissions.push(unit.finish(&mut sink, settings.eager_source_roots)?);
+            emissions.push(self.finish_unit(unit, &mut others, &mut sink, settings)?);
         }
         match failure {
             Some(error) => Err(error),
             None => Ok(emissions),
         }
+    }
+
+    /// Finish a unit of this owner. While its prints are not finished, the
+    /// owner runs the prints that wait in the pool, whoever submitted them,
+    /// and sleeps only when none waits.
+    fn finish_unit(
+        &self,
+        mut unit: PendingUnitEmission,
+        others: &mut Option<crate::Printer>,
+        sink: &mut Option<&mut dyn OutputSink>,
+        settings: UnitEmitSettings,
+    ) -> Result<UnitEmission, UnitEmitError> {
+        if let Some(pool) = self.print_pool {
+            while !unit.is_ready() && pool.run_waiting(others) {}
+        }
+        unit.finish(sink, settings.eager_source_roots)
     }
 
     fn prepare_unit(
@@ -1272,13 +1286,13 @@ impl<'a> PlannedUnitEmitter<'a> {
             .map(JsStr::to_owned);
 
         let mut legacy_parameter_map_names = Vec::new();
-        // A unit takes a credit (and may print on a worker) only when a
-        // print worker is free; otherwise its owner prints it, as without a
-        // pool, instead of preparing an owned print to queue behind others.
+        // A unit takes a credit (and may print on a worker) only while the
+        // pool has room; otherwise its owner prints it, as without a pool,
+        // instead of preparing an owned print to queue behind many others.
         let unit_credit = self
             .print_pool
             .filter(|pool| pool.has_room())
-            .map(crate::print_pool::EmitPrintPool::acquire);
+            .and_then(crate::print_pool::EmitPrintPool::acquire);
         if let Some(javascript_path) = javascript_path.as_ref().map(JsString::as_js) {
             if preflight.is_emit_blocked(host, javascript_path) {
                 emission.emit_skipped = true;
