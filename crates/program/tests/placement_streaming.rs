@@ -134,6 +134,72 @@ fn library(name: &str) -> Option<&'static str> {
     }
 }
 
+/// An editor's Programs share parses, and no image holds the JSDoc they read:
+/// its libraries are parsed at their final identities like its other sources.
+#[test]
+fn a_load_that_shares_parses_places_its_libraries() {
+    #[derive(Default)]
+    struct Nothing;
+    impl tsc_program::ParseCache for Nothing {
+        fn find(
+            &self,
+            _: JsStr<'_>,
+            _: &tsc_diagnostics::TextSnapshot,
+            _: &tsc_syntax::ParseOptions,
+        ) -> Option<tsc_program::CachedParse> {
+            None
+        }
+    }
+    let _command = COMMAND.lock().unwrap();
+    let host = StreamingHost {
+        inner: MemoryCompilerHost::builder("/p")
+            .file(
+                "/p/root.ts",
+                b"/// <reference lib=\"es2015.promise\"/>\nexport const root = 1;".to_vec(),
+            )
+            .build()
+            .unwrap(),
+        scramble: false,
+        observe: false,
+        state: Mutex::new(State {
+            completed: Vec::new(),
+            early_parsed: false,
+            libraries_read: 0,
+        }),
+        changed: Condvar::new(),
+    };
+    let domain = tsc_types::IdentityDomain::new();
+    let program = load_program(
+        &host,
+        &["/p/root.ts".into()],
+        CompilerOptions {
+            no_emit: Some(true),
+            lib: Some(vec!["es5".into()]),
+            ..Default::default()
+        },
+        ProgramOptions::default()
+            .with_types(Vec::new())
+            .with_parse_cache(tsc_program::ParseCacheHandle::new(std::sync::Arc::new(
+                Nothing,
+            )))
+            .with_identity_domain(domain.clone()),
+        &LibraryCatalog::typescript_7_1("bundled:///libs"),
+        ProgramLoadLimits::new(100, 1000, 100, 1 << 20, 4 << 20)
+            .with_workers(WorkerBudget::new(NonZeroUsize::new(4).unwrap())),
+    )
+    .unwrap();
+    let mut libraries = 0;
+    for prepared in program.source_files() {
+        let parsed = prepared.preparsed_syntax().take().expect("a parsed source");
+        let tree = parsed.into_parts().1;
+        assert!(tree.arena.is_published(), "{:?}", tree.file_name);
+        let leases = tree.arena.identity_leases().expect("leased identities");
+        assert!(leases.nodes.belongs_to(&domain), "{:?}", tree.file_name);
+        libraries += usize::from(prepared.path().display().starts_with("bundled:///libs/"));
+    }
+    assert_eq!(libraries, 3);
+}
+
 #[test]
 fn task_binds_travel_with_the_parse_only_when_the_consumer_uses_them() {
     let _command = COMMAND.lock().unwrap();

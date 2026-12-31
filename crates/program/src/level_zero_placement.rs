@@ -87,10 +87,12 @@ impl DiscoveredRooms {
 
     /// Plan `source` over a parse in `room`. A room that cannot hold the
     /// source is retired and another leased (a source larger than a room
-    /// gets one of its own size). A bundled library keeps its image path and
-    /// a mapped file its own; when the domain has no room left the parse is
-    /// private and admission relocates it, as before. A parse another Program
-    /// holds is taken from `cache` and needs no room.
+    /// gets one of its own size). A command's bundled library keeps its image
+    /// path (an editor, whose Programs share parses, reads the JSDoc of its
+    /// libraries, which no image holds) and a mapped file its own; when the
+    /// domain has no room left the parse is private and admission relocates
+    /// it, as before. A parse another Program holds is taken from `cache` and
+    /// needs no room.
     pub(super) fn plan(
         &self,
         room: &mut DiscoveredRoom,
@@ -98,9 +100,9 @@ impl DiscoveredRooms {
         options: &CompilerOptions,
         cache: Option<&dyn crate::ParseCache>,
     ) -> Result<(crate::module_requests::LoaderRequestPlan, PreparsedSyntax), ResolutionError> {
-        if source.path().display().starts_with("bundled:///libs/")
-            || source.content_mapped().is_some()
-        {
+        let keeps_image_path = source.path().display().starts_with("bundled:///libs/")
+            && (cache.is_none() || crate::module_requests::has_library_image(source, options));
+        if keeps_image_path || source.content_mapped().is_some() {
             return crate::module_requests::plan_retaining_syntax(source, options, cache);
         }
         let counts = |bytes: usize, entries: usize| {

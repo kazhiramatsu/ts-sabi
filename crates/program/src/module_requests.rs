@@ -818,6 +818,17 @@ pub(crate) fn plan_retaining_syntax<O: OccurrenceDestination>(
     ))
 }
 
+/// Whether `source` is a bundled library whose tree the compiler embeds for
+/// the options this load parses it with.
+pub(crate) fn has_library_image(source: &PreparedSourceFile, options: &CompilerOptions) -> bool {
+    tsc_syntax::library_image::lookup(
+        source.path().display(),
+        source.snapshot(),
+        &source_request_parse_options(source, options),
+    )
+    .is_some()
+}
+
 fn library_image_plan<O: Default>(
     external: bool,
     libs: Vec<tsc_syntax::FileReference>,
