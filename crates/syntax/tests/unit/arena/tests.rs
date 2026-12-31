@@ -344,7 +344,7 @@ fn direct_rooms_and_overflow_fallback_keep_append_identities() {
 }
 
 #[test]
-fn cloned_records_keep_capacity_and_data_after_the_source_is_dropped() {
+fn cloned_records_have_room_and_keep_data_after_the_source_is_dropped() {
     for functions in [0, 8, 4096] {
         let (mut copied, nodes, arrays, items, texts, capacities) = {
             let mut text = String::new();
@@ -380,12 +380,13 @@ fn cloned_records_keep_capacity_and_data_after_the_source_is_dropped() {
             let arrays = arena.arrays.to_vec();
             let items = arena.array_items.to_vec();
             let texts = arena.texts.to_vec();
-            // The former StoreVec clone is the allocation-policy reference.
+            // Every list of a copy has room for half as many records again.
+            let room = |len: usize| len + len / 2;
             let capacities = (
-                arena.nodes.clone().capacity(),
-                arena.arrays.clone().capacity(),
-                arena.array_items.clone().capacity(),
-                arena.texts.clone().capacity(),
+                room(arena.nodes.len()),
+                room(arena.arrays.len()),
+                room(arena.array_items.len()),
+                room(arena.texts.len()),
             );
             let copied = arena.clone().into_detached();
             assert_ne!(copied.nodes.as_ptr(), arena.nodes.as_ptr());
