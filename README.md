@@ -22,8 +22,9 @@ not need Node.js.
 - **The same answer every time.** By default, which checker thread gets a file
   follows from the program alone, never from timing.
 - **Every change is verified.** A change to the compiler is merged only after
-  TypeScript's own test suite passed and its output on eight real projects was
-  compared with the previous build's.
+  TypeScript's own test suite passed, its output on eight real projects was
+  compared with the previous build's, and its time and memory were held to
+  [fixed limits](docs/kpi.md).
 
 ## Quick Start
 
@@ -161,11 +162,32 @@ With the opt-in modes that use more cores:
   version 7.1.0-beta.tsrs3.
 - Both Rust compilers are plain release builds, without profile-guided
   optimization (PGO). The binaries tsrs publishes are PGO builds.
-- On Linux tsc-rs is faster than tsrs on all eight as well, by 5 to 19 %, but
-  needs more memory on seven of them, up to 2.3 times as much (default
-  settings, [GitHub's hosted machines](https://github.com/kazhiramatsu/tsc-rs/actions/runs/52990476399),
+- On Linux tsc-rs is faster than tsrs on all eight as well, by 7 to 20 %, and
+  by 5 to 22 % when it writes the output files. It needs more memory on seven
+  of them for the type check, up to 2.3 times as much (default settings,
+  [GitHub's hosted machines](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53047734157),
   January 1, 2027).
-- Method and more measurements: [docs/performance.md](docs/performance.md).
+
+In an editor, the experimental language server on the same Linux machines: the
+time from its start to the first file's diagnostics, and from a typed character
+until the six requests an editor then sends are answered (medians of 10
+sessions).
+
+| Project | Opening: tsrs | tsc-rs | Keystroke: tsrs | tsc-rs |
+| --- | ---: | ---: | ---: | ---: |
+| VS Code `src` | 1,139 ms | 1,083 ms | 34 ms | 26 ms |
+| Next.js `packages/next` | 326 ms | 280 ms | 149 ms | 74 ms |
+| zod | 126 ms | 112 ms | 78 ms | 51 ms |
+| Effect `packages/effect` | 150 ms | 136 ms | 34 ms | 34 ms |
+| Playwright | 174 ms | 161 ms | 16 ms | 16 ms |
+| Vue | 200 ms | 172 ms | 99 ms | 84 ms |
+| TypeScript `src/compiler` | 101 ms | 93 ms | 46 ms | 39 ms |
+| hono | 63 ms | 48 ms | 7 ms | 6 ms |
+
+Over a session it needs about as much memory as tsrs on VS Code and Next.js,
+and 1.2 to 1.6 times as much on the others.
+
+Method and more measurements: [docs/performance.md](docs/performance.md).
 
 ## Compatibility & Limitations
 
@@ -226,9 +248,10 @@ cargo build --release          # target/release/tsc-rs
 cargo test -p tsc-rs-checker   # the tests of one crate
 ```
 
-A pull request runs the workspace's tests, TypeScript's test suite and the
-comparison on the eight projects on GitHub Actions. Requirements, the checks
-and how to run them: [docs/setup.md](docs/setup.md).
+A pull request runs the workspace's tests, TypeScript's test suite, and the
+comparison and the [measurement](docs/kpi.md) on the eight projects on GitHub
+Actions. Requirements, the checks and how to run them:
+[docs/setup.md](docs/setup.md).
 
 tsc-rs is released under the [MIT license](LICENSE). The TypeScript files
 under `vendor/`, among them the standard library declarations built into the

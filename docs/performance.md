@@ -68,6 +68,64 @@ Compilers:
   BOLT-optimized on Linux); a PGO build of tsc-rs is not part of this
   comparison either.
 
+### On Linux
+
+Default settings, on GitHub's hosted Linux machines (four threads, a machine
+for each project), January 1, 2027: main at
+[`ec4e90def`](https://github.com/kazhiramatsu/tsc-rs/commit/ec4e90def) and the
+same tsrs, both plain release builds; median wall-clock time and peak resident
+memory of 15 rounds (VS Code: 8), from
+[this run](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53047734157) of
+the workflow described in [kpi.md](kpi.md). `tsgo` was not part of it. The
+machines differ, so a row compares the compilers, not the projects. Writing
+files means JavaScript, declarations and source maps (VS Code: what its own
+configuration asks for), written to a file system in memory.
+
+| Project | `--noEmit`: tsrs | tsc-rs | Writing files: tsrs | tsc-rs |
+| --- | ---: | ---: | ---: | ---: |
+| VS Code `src` | 9.67 s · 2,275 MiB | 8.59 s · 2,245 MiB | 13.21 s · 2,402 MiB | 12.72 s · 2,439 MiB |
+| Next.js `packages/next` | 1.77 s · 582 MiB | 1.63 s · 653 MiB | 2.21 s · 649 MiB | 1.99 s · 797 MiB |
+| zod | 1.48 s · 588 MiB | 1.20 s · 640 MiB | 1.81 s · 619 MiB | 1.36 s · 738 MiB |
+| Effect `packages/effect` | 1.34 s · 445 MiB | 1.15 s · 546 MiB | 1.91 s · 581 MiB | 1.63 s · 684 MiB |
+| Playwright | 0.70 s · 362 MiB | 0.65 s · 521 MiB | 0.94 s · 401 MiB | 0.84 s · 597 MiB |
+| Vue | 0.96 s · 243 MiB | 0.82 s · 417 MiB | 1.18 s · 272 MiB | 1.02 s · 463 MiB |
+| TypeScript `src/compiler` | 0.64 s · 149 MiB | 0.59 s · 335 MiB | 1.23 s · 253 MiB | 1.15 s · 441 MiB |
+| hono | 0.24 s · 121 MiB | 0.21 s · 259 MiB | 0.30 s · 131 MiB | 0.25 s · 282 MiB |
+
+The workflow repeats this after every merge that changes the compiler; the
+branch [`kpi`](https://github.com/kazhiramatsu/tsc-rs/tree/kpi) keeps the
+results, with one thread and the fast preset.
+
+### The language server
+
+The same run measured the language servers (`--lsp --stdio`) of tsc-rs and
+tsrs, 10 sessions each. *Opening* lasts from the server's start to the
+diagnostics of the first file. *Typing* is the sum of the completions, the
+diagnostics and a hover after a typed character, one after the other;
+*keystroke* is the time until the six requests an editor sends together after a
+character are all answered. *Browsing* is the geometric mean over the kinds of
+requests made in 24 files. The peak is the server's largest resident memory in
+the session. Each cell is tsrs → tsc-rs.
+
+| Project | Opening | Typing | Keystroke | Browsing | Peak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| VS Code `src` | 1,139 → 1,083 ms | 34 → 23 ms | 34 → 26 ms | 2.0 → 1.7 ms | 2,049 → 1,959 MiB |
+| Next.js `packages/next` | 326 → 280 ms | 171 → 113 ms | 149 → 74 ms | 1.1 → 1.0 ms | 838 → 835 MiB |
+| zod | 126 → 112 ms | 94 → 68 ms | 78 → 51 ms | 1.3 → 1.0 ms | 603 → 831 MiB |
+| Effect `packages/effect` | 150 → 136 ms | 29 → 28 ms | 34 → 34 ms | 1.9 → 1.6 ms | 1,156 → 1,489 MiB |
+| Playwright | 174 → 161 ms | 16 → 15 ms | 16 → 16 ms | 1.0 → 0.9 ms | 568 → 707 MiB |
+| Vue | 200 → 172 ms | 93 → 82 ms | 99 → 84 ms | 1.2 → 1.0 ms | 424 → 619 MiB |
+| TypeScript `src/compiler` | 101 → 93 ms | 31 → 29 ms | 46 → 39 ms | 1.8 → 1.6 ms | 543 → 859 MiB |
+| hono | 63 → 48 ms | 6.2 → 5.0 ms | 7.1 → 5.9 ms | 0.5 → 0.4 ms | 233 → 363 MiB |
+
+Compared within each round, tsc-rs was faster in 30 of these 32 times, level in
+one (Playwright, keystroke) and 4 % slower in one (Effect, keystroke). The close
+ones depend on the machine: in
+[the run before the merge](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53040651670)
+Effect's keystroke was 4 % faster than tsrs and opening VS Code 2 % slower.
+
+### The projects
+
 The projects are those of [Measured projects](#measured-projects) below at
 the same commits, plus [Playwright](https://github.com/microsoft/playwright)
 (`ec31a7bf7`) and [Vue](https://github.com/vuejs/core) (`4ab865a84`), each
@@ -401,4 +459,5 @@ repeatable measurements with recorded provenance, exact output
 verification before timing, several sessions and confidence intervals,
 see [benchmarking.md](benchmarking.md) and `scripts/benchmark-cli.py`.
 Watch mode, incremental rebuilds and `--build` were not timed, and
-cold-cache, Linux and Windows timings were not measured.
+cold-cache and Windows timings were not measured. Linux is measured by the
+workflow [`kpi`](kpi.md).
