@@ -3359,7 +3359,7 @@ fn destructured_parameter_tags_join_with_the_new_line_option() {
         "/file.js",
         "/**\n * @param {number} x\n * \n */\nfunction baz(x, { y }) {\n  return x + y;\n}\n",
     )];
-    // tsc-rs's `newLine` values: `crlf` 0, `lf` 1.
+    // ts-sabi's `newLine` values: `crlf` 0, `lf` 1.
     for (new_line, tsgo_item) in [
         (
             Some(0),

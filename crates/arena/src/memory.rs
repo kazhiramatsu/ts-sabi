@@ -300,8 +300,8 @@ impl BlockAllocator {
                 #[cfg(all(unix, not(feature = "arena-shuffle")))]
                 unwritable: 1,
                 #[cfg(all(unix, feature = "arena-shuffle"))]
-                seed: std::env::var("TSRS_ARENA_SHUFFLE_SEED")
-                    .map(|s| s.parse().expect("invalid TSRS_ARENA_SHUFFLE_SEED"))
+                seed: std::env::var("TS_SABI_ARENA_SHUFFLE_SEED")
+                    .map(|s| s.parse().expect("invalid TS_SABI_ARENA_SHUFFLE_SEED"))
                     .unwrap_or(1),
             }),
         })
@@ -561,7 +561,7 @@ mod tests {
     #[test]
     fn reservation_collision_is_loud_and_preserves_mapping() {
         let _serial = serial();
-        const PROBE: &str = "TSRS_ARENA_RESERVATION_COLLISION_PROBE";
+        const PROBE: &str = "TS_SABI_ARENA_RESERVATION_COLLISION_PROBE";
         if std::env::var_os(PROBE).is_none() {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the syntax tree's node records and walks for tsc-rs.
+"""Generate the syntax tree's node records and walks for ts-sabi.
 
 usage: generate_nodes.py [--check]
 

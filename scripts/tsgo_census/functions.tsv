@@ -1,4 +1,4 @@
-# tsgo file:receiver.method or file:func (relative to upstream/tsc)	tsc-rs symbol or re:regex	note
+# tsgo file:receiver.method or file:func (relative to upstream/tsc)	ts-sabi symbol or re:regex	note
 internal/checker/checker.go:Checker.getPropertyOfType		UNRECOVERABLE: Go checker.go:19303 delegates to getPropertyOfTypeEx; Rust structural.rs:4756 is fully inlined. Its worker also accepts direct Ex calls, already measured separately; cannot reconstruct default-wrapper entries.
 internal/checker/checker.go:Checker.getPropertyOfTypeEx	re:^<tsc_checker::state::CheckerState>::get_property_of_type_ex_with_include_type_only_members(?:::<[^{}]+>)?$	structural.rs; full body including Rust compatibility wrappers; count only anchored method entry (no closure children).
 internal/checker/checker.go:Checker.getPropertiesOfType	re:^<tsc_checker::state::CheckerState>::get_properties_of_type_full(?:::<[^{}]+>)?$	Go checker.go:19262 and Rust structural.rs:4607 both reduce apparent type then enumerate properties; engine.rs:3933 only forwards. Count the surviving full entry, not the zero wrapper.

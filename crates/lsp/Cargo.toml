@@ -1,10 +1,10 @@
 [package]
-name = "tsc-rs-lsp"
+name = "ts-sabi-lsp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-[package.metadata.tsc-rs]
+[package.metadata.ts-sabi]
 role = "lsp"
 
 [lib]

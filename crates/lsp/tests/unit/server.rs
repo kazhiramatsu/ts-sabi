@@ -48,7 +48,7 @@ fn a_panic_is_an_internal_error_reported_to_telemetry() {
     assert_eq!(params["telemetryPurpose"], "error");
     assert_eq!(params["properties"]["errorCode"], "InternalError");
     assert_eq!(params["properties"]["requestMethod"], "textDocument.hover");
-    // The test's own frame is tsc-rs's; the panic machinery's are not.
+    // The test's own frame is ts-sabi's; the panic machinery's are not.
     let stack = params["properties"]["stack"].as_str().unwrap();
     assert!(stack.contains("(REDACTED FRAME)"), "{stack}");
     assert!(stack.contains("tsc_lsp::"), "{stack}");

@@ -133,7 +133,7 @@ pub fn transpile_compiler_options(
 ) -> CompilerOptions {
     let mut options = options.cloned().unwrap_or_default();
     // Options that do not apply to single-file transpilation. `lib`,
-    // `paths`, `rootDirs` and `types` are Program options in tsc-rs, which
+    // `paths`, `rootDirs` and `types` are Program options in ts-sabi, which
     // the worker builds empty.
     options.incremental = None;
     options.declaration = None;

@@ -1,13 +1,13 @@
 # Performance
 
-tsc-rs is a native executable that parses, binds and checks a program on
+ts-sabi is a native executable that parses, binds and checks a program on
 several threads and writes its output files in parallel. By default it runs
 four checker threads, matching tsgo, with deterministic weighted import-graph
 association. The historical measurements below used the checker counts of
 the recorded binaries. The standard library
 declarations are embedded, so a run has no JavaScript runtime start-up. The
 measurements below compare its compile time, CPU time and memory use with
-`tsgo`, the native TypeScript 7.1 compiler that tsc-rs follows, on real
+`tsgo`, the native TypeScript 7.1 compiler that ts-sabi follows, on real
 projects. The earlier measurement of the tsc 6.0.3 compatible build, which
 also compares TypeScript 6.0.3 (`tsc` on Node.js), is in
 [performance-6.0.3.md](performance-6.0.3.md).
@@ -27,7 +27,7 @@ project), on an Apple M5
 heavy job running. Every compiler ran `-p <config> --pretty false` with its
 default settings.
 
-| Project | tsgo | tsrs | tsc-rs |
+| Project | tsgo | tsrs | ts-sabi |
 | --- | ---: | ---: | ---: |
 | VS Code `src` | 4.43 s · 6,225 MiB | 1.86 s · 2,281 MiB | 1.67 s · 2,181 MiB |
 | Next.js `packages/next` | 1.28 s · 1,510 MiB | 0.48 s · 576 MiB | 0.44 s · 478 MiB |
@@ -38,13 +38,13 @@ default settings.
 | TypeScript `src/compiler` | 0.35 s · 367 MiB | 0.14 s · 139 MiB | 0.14 s · 154 MiB |
 | hono | 0.16 s · 261 MiB | 0.06 s · 109 MiB | 0.05 s · 103 MiB |
 
-tsc-rs printed exactly `tsgo`'s output (diagnostics and exit status) on all
+ts-sabi printed exactly `tsgo`'s output (diagnostics and exit status) on all
 eight projects.
 
-The opt-in modes that use more cores — `--fast` in tsrs, `TSRS_FAST=1` in
-tsc-rs ([the fast preset](#the-fast-preset)):
+The opt-in modes that use more cores — `--fast` in tsrs, `TS_SABI_FAST=1` in
+ts-sabi ([the fast preset](#the-fast-preset)):
 
-| Project | tsrs `--fast` | tsc-rs `TSRS_FAST=1` |
+| Project | tsrs `--fast` | ts-sabi `TS_SABI_FAST=1` |
 | --- | ---: | ---: |
 | VS Code `src` | 1.07 s · 1,836 MiB | 1.12 s · 2,149 MiB |
 | Next.js `packages/next` | 0.26 s · 560 MiB | 0.25 s · 623 MiB |
@@ -57,15 +57,15 @@ tsc-rs ([the fast preset](#the-fast-preset)):
 
 Compilers:
 
-- tsc-rs: main at
+- ts-sabi: main at
   [`941cc28d5`](https://github.com/kazhiramatsu/tsc-rs/commit/941cc28d5),
   `cargo build --release`.
-- `tsgo`: TypeScript 7.1 built from the commit tsc-rs follows (`aa814927`).
+- `tsgo`: TypeScript 7.1 built from the commit ts-sabi follows (`aa814927`).
 - [tsrs](https://github.com/oxc-project/tsrs) 7.1.0-beta.tsrs3, built from
   source with its release profile.
 - No profile-guided optimization (PGO) on either Rust compiler: both are
   plain release builds. The binaries tsrs publishes are PGO builds (and
-  BOLT-optimized on Linux); a PGO build of tsc-rs is not part of this
+  BOLT-optimized on Linux); a PGO build of ts-sabi is not part of this
   comparison either.
 
 ### On Linux
@@ -81,7 +81,7 @@ machines differ, so a row compares the compilers, not the projects. Writing
 files means JavaScript, declarations and source maps (VS Code: what its own
 configuration asks for), written to a file system in memory.
 
-| Project | `--noEmit`: tsrs | tsc-rs | Writing files: tsrs | tsc-rs |
+| Project | `--noEmit`: tsrs | ts-sabi | Writing files: tsrs | ts-sabi |
 | --- | ---: | ---: | ---: | ---: |
 | VS Code `src` | 9.67 s · 2,275 MiB | 8.59 s · 2,245 MiB | 13.21 s · 2,402 MiB | 12.72 s · 2,439 MiB |
 | Next.js `packages/next` | 1.77 s · 582 MiB | 1.63 s · 653 MiB | 2.21 s · 649 MiB | 1.99 s · 797 MiB |
@@ -98,14 +98,14 @@ results, with one thread and the fast preset.
 
 ### The language server
 
-The same run measured the language servers (`--lsp --stdio`) of tsc-rs and
+The same run measured the language servers (`--lsp --stdio`) of ts-sabi and
 tsrs, 10 sessions each. *Opening* lasts from the server's start to the
 diagnostics of the first file. *Typing* is the sum of the completions, the
 diagnostics and a hover after a typed character, one after the other;
 *keystroke* is the time until the six requests an editor sends together after a
 character are all answered. *Browsing* is the geometric mean over the kinds of
 requests made in 24 files. The peak is the server's largest resident memory in
-the session. Each cell is tsrs → tsc-rs.
+the session. Each cell is tsrs → ts-sabi.
 
 | Project | Opening | Typing | Keystroke | Browsing | Peak |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -118,7 +118,7 @@ the session. Each cell is tsrs → tsc-rs.
 | TypeScript `src/compiler` | 101 → 93 ms | 31 → 29 ms | 46 → 39 ms | 1.8 → 1.6 ms | 543 → 859 MiB |
 | hono | 63 → 48 ms | 6.2 → 5.0 ms | 7.1 → 5.9 ms | 0.5 → 0.4 ms | 233 → 363 MiB |
 
-Compared within each round, tsc-rs was faster in 30 of these 32 times, level in
+Compared within each round, ts-sabi was faster in 30 of these 32 times, level in
 one (Playwright, keystroke) and 4 % slower in one (Effect, keystroke). The close
 ones depend on the machine: in
 [the run before the merge](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53040651670)
@@ -164,7 +164,7 @@ The measurements were taken on October 12, 2026 on an Apple M5 (10 cores,
 32 GiB, macOS 26.5.1), one project at a time with no other heavy job
 running. Before timing, each compiler compiled every configuration once and
 the results were compared (see [Output comparison](#output-comparison));
-these runs also warmed the file cache. Then tsc-rs and tsgo ran in
+these runs also warmed the file cache. Then ts-sabi and tsgo ran in
 interleaved rounds per configuration: seven for hono and zod, five for the
 TypeScript compiler, Next.js and Effect, three for VS Code. Both received
 the same command line, `-p <config> --pretty false`, at the default
@@ -173,23 +173,23 @@ medians: wall-clock time in milliseconds, CPU time (user plus system) in
 seconds, and peak memory, the maximum resident set size of the compiler
 process, in MiB. Compilers:
 
-- tsc-rs built from commit
+- ts-sabi built from commit
   [`68625b636`](https://github.com/kazhiramatsu/tsc-rs/commit/68625b6360dace0d793ef5df6069e074fd9e46f1)
   (October 12, 2026) with `cargo build --release` (Rust 1.93.0), with its
   default checker count.
 - tsgo 7.1.0-dev, an unmodified build of
   [TypeScript commit `aa814927`](https://github.com/microsoft/TypeScript/commit/aa8149273b23401f0a79a5f0384c42de51888693),
-  the commit tsc-rs follows, with Go 1.27.1, using its default of four
+  the commit ts-sabi follows, with Go 1.27.1, using its default of four
   checkers.
 
-Later changes made tsc-rs's program loading faster (pull requests #760
+Later changes made ts-sabi's program loading faster (pull requests #760
 and #761); these numbers do not include them.
 
 ## Compile time
 
 Type check only (`--noEmit`):
 
-| Project | tsc-rs | tsgo | tsc-rs ÷ tsgo | tsc-rs CPU | tsgo CPU |
+| Project | ts-sabi | tsgo | ts-sabi ÷ tsgo | ts-sabi CPU | tsgo CPU |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | hono | 124 | 150 | 0.83 | 0.57 | 0.62 |
 | zod | 512 | 814 | 0.63 | 3.39 | 4.26 |
@@ -200,7 +200,7 @@ Type check only (`--noEmit`):
 
 Compilation with output files:
 
-| Project | Output | tsc-rs | tsgo | tsc-rs ÷ tsgo | tsc-rs CPU | tsgo CPU |
+| Project | Output | ts-sabi | tsgo | ts-sabi ÷ tsgo | ts-sabi CPU | tsgo CPU |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | hono | JavaScript | 135 | 161 | 0.83 | 0.64 | 0.69 |
 | hono | JavaScript + declarations | 140 | 183 | 0.77 | 0.73 | 0.85 |
@@ -223,11 +223,11 @@ Compilation with output files:
 | Effect `packages/effect` | JavaScript + source maps | 545 | 863 | 0.63 | 3.90 | 4.42 |
 | Effect `packages/effect` | All outputs | 758 | 1,097 | 0.69 | 4.93 | 6.04 |
 
-A value below 1 in the `tsc-rs ÷ tsgo` column means tsc-rs finished
-first. tsc-rs was faster than tsgo on all 26 configurations, taking 0.58
+A value below 1 in the `ts-sabi ÷ tsgo` column means ts-sabi finished
+first. ts-sabi was faster than tsgo on all 26 configurations, taking 0.58
 to 0.93 of tsgo's time. The type check of the TypeScript compiler is the
 closest case: its critical path is the check of one 54,000-line file.
-tsc-rs used 0.67 to 0.93 of tsgo's CPU time, except on VS Code, where it
+ts-sabi used 0.67 to 0.93 of tsgo's CPU time, except on VS Code, where it
 used 1.10 times as much while finishing in 0.78 of the time. Differences
 of a few percent are within the run-to-run variation observed on this
 machine.
@@ -236,7 +236,7 @@ machine.
 
 Type check only (`--noEmit`), in MiB:
 
-| Project | tsc-rs | tsgo | tsc-rs ÷ tsgo |
+| Project | ts-sabi | tsgo | ts-sabi ÷ tsgo |
 | --- | ---: | ---: | ---: |
 | hono | 304 | 276 | 1.10 |
 | zod | 1,323 | 1,606 | 0.82 |
@@ -247,7 +247,7 @@ Type check only (`--noEmit`), in MiB:
 
 Compilation with output files, in MiB:
 
-| Project | Output | tsc-rs | tsgo | tsc-rs ÷ tsgo |
+| Project | Output | ts-sabi | tsgo | ts-sabi ÷ tsgo |
 | --- | --- | ---: | ---: | ---: |
 | hono | JavaScript | 318 | 297 | 1.07 |
 | hono | JavaScript + declarations | 333 | 325 | 1.03 |
@@ -270,9 +270,9 @@ Compilation with output files, in MiB:
 | Effect `packages/effect` | JavaScript + source maps | 1,116 | 1,232 | 0.91 |
 | Effect `packages/effect` | All outputs | 1,168 | 1,640 | 0.71 |
 
-tsc-rs used 0.71 to 1.10 times as much memory as tsgo: less on every
+ts-sabi used 0.71 to 1.10 times as much memory as tsgo: less on every
 project but hono, where it used 1.01 to 1.10 times as much. Each checker
-thread keeps its own type tables, and the recorded tsc-rs binary ran up to
+thread keeps its own type tables, and the recorded ts-sabi binary ran up to
 eight checkers by default (twelve when writing declaration files) against
 tsgo's four. Where
 memory matters more than speed, lower `--checkers`.
@@ -296,7 +296,7 @@ Exit statuses were identical everywhere. zod's diagnostics depend on how
 the files are partitioned among the checkers, in tsgo too: its default
 run and its single-threaded run (`--singleThreaded`) report different
 TS5115 and TS2344 errors. With one checker on both sides (`tsgo
---singleThreaded` and `TSRS_CHECKERS=1`), the diagnostics were identical.
+--singleThreaded` and `TS_SABI_CHECKERS=1`), the diagnostics were identical.
 Effect's declaration files differed in two ways, both fixed after the
 measurement (pull request #758): the order of a conditional type's `infer`
 type parameters, and the reuse of a type serialized for an earlier
@@ -304,18 +304,18 @@ declaration.
 
 ## The fast preset
 
-By default tsc-rs checks with four checkers and associates files with them
+By default ts-sabi checks with four checkers and associates files with them
 as tsgo does, and its diagnostics are tsgo's byte for byte (for emitted
 files see the [known differences](compatibility.md#limitations)). More
 checkers under that association repeat much of each other's work, so more
 cores buy little.
-Setting `TSRS_FAST=1` in the environment (it is not a command-line option)
+Setting `TS_SABI_FAST=1` in the environment (it is not a command-line option)
 selects a preset for machines with more cores:
 
 - the number of checkers follows the machine and the program: one per core
   up to sixteen cores (beyond that the larger of sixteen and half the cores,
   at most 32), never more than one per 40 type-checked files, and at least
-  four (`--checkers` and `TSRS_CHECKERS` still set it);
+  four (`--checkers` and `TS_SABI_CHECKERS` still set it);
 - files are associated with checkers by directory and by the modules they
   import, so that the files of one checker resolve largely the same
   declarations;
@@ -372,7 +372,7 @@ files' records were given back).
 The default pool deals the files to its four checkers by their sizes, as
 tsgo does, and a file's size says little about what its check costs: on the
 projects above the longest-working checker works 1.1 to 1.6 times the mean,
-and the run waits for it. Setting `TSRS_LANE_PROFILE` in the environment (it
+and the run waits for it. Setting `TS_SABI_LANE_PROFILE` in the environment (it
 is not a command-line option) to a file name makes a command record what the
 check of every file cost its checker — counts of the checker's work, not
 times — and a later run of the same program levels its checkers by that
@@ -380,8 +380,8 @@ record: the files are dealt as before, and files then leave the costliest
 checker while it stands out.
 
 ```sh
-TSRS_LANE_PROFILE=.tsc-rs-lanes tsc-rs --noEmit -p .   # the first run records
-TSRS_LANE_PROFILE=.tsc-rs-lanes tsc-rs --noEmit -p .   # later runs are levelled
+TS_SABI_LANE_PROFILE=.ts-sabi-lanes ts-sabi --noEmit -p .   # the first run records
+TS_SABI_LANE_PROFILE=.ts-sabi-lanes ts-sabi --noEmit -p .   # later runs are levelled
 ```
 
 - The variable names the record's file. If it names an existing directory,
@@ -391,7 +391,7 @@ TSRS_LANE_PROFILE=.tsc-rs-lanes tsc-rs --noEmit -p .   # later runs are levelled
   program. An entry is used while its file's text keeps its length and is
   recorded anew when it changes; a file without an entry weighs its size.
 - Only a one-shot command keeps a record: not `--watch`, not `-b`. The
-  variable has no effect together with `TSRS_FAST=1`.
+  variable has no effect together with `TS_SABI_FAST=1`.
 - Without the variable nothing is read or written, and the dealing is the
   default's.
 
@@ -436,7 +436,7 @@ comparison, `-p <config> --runExternalCode --noEmit --pretty false`, median
 wall-clock time of seven runs after one warm-up, measured for pull request
 #766 on October 12, 2026 (the same machine and tsgo build):
 
-| Project | Mapped files | tsc-rs | tsgo | tsc-rs ÷ tsgo |
+| Project | Mapped files | ts-sabi | tsgo | ts-sabi ÷ tsgo |
 | --- | ---: | ---: | ---: | ---: |
 | [vinhphm/site](https://github.com/vinhphm/site) (Astro) | 35 | 175 | 199 | 0.88 |
 | [withastro/starlight](https://github.com/withastro/starlight) (Astro) | 99 | 427 | 450 | 0.95 |
@@ -444,7 +444,7 @@ wall-clock time of seven runs after one warm-up, measured for pull request
 | [soybeanjs/soybean-admin](https://github.com/soybeanjs/soybean-admin) (Vue) | 90 | 249 | 234 | 1.06 |
 
 The times include the mappers' own work. vitesse shows a small project's
-fixed cost: without its mapper, tsc-rs takes 92 ms where tsgo takes 71.
+fixed cost: without its mapper, ts-sabi takes 92 ms where tsgo takes 71.
 
 ## Reproducing
 

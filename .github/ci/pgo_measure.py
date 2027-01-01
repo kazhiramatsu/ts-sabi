@@ -73,15 +73,15 @@ def measure(root, out, project, release=False, counts=True):
     if project == 'typescript':
         directory /= 'src/compiler'
     base_env = dict(os.environ)
-    for key in ['LLVM_PROFILE_FILE', 'TSRS_WORKERS', 'TSRS_CHECKERS', 'TSRS_MEMORY_REPORT']:
+    for key in ['LLVM_PROFILE_FILE', 'TS_SABI_WORKERS', 'TS_SABI_CHECKERS', 'TS_SABI_MEMORY_REPORT']:
         base_env.pop(key, None)
-    env_1t = dict(base_env, TSRS_WORKERS='1', TSRS_CHECKERS='1')
+    env_1t = dict(base_env, TS_SABI_WORKERS='1', TS_SABI_CHECKERS='1')
     records, outputs, metadata = [], {}, {}
     corpus = json.loads((root/'corpora/manifest.json').read_text())
     for side in sides:
         path = root/'binaries'/side
         metadata[side] = json.loads((path/('BUILD.json' if release else 'metadata.json')).read_text())
-        if hashlib.sha256((path/'tsc-rs').read_bytes()).hexdigest() != metadata[side]['binary_sha256']:
+        if hashlib.sha256((path/'ts-sabi').read_bytes()).hexdigest() != metadata[side]['binary_sha256']:
             raise RuntimeError(f'{side}: binary hash mismatch')
         if metadata[side]['corpus_sha256'] != hashlib.sha256((root/'corpora/manifest.json').read_bytes()).hexdigest():
             raise RuntimeError(f'{side}: corpus hash mismatch')
@@ -98,7 +98,7 @@ def measure(root, out, project, release=False, counts=True):
     if release and (a['kind'] != 'normal' or b['kind'] != 'pgo' or not b['profdata_sha256']):
         raise RuntimeError('expected normal then PGO binary with training provenance')
     def run(side, mode, iteration):
-        command = [str(root/'binaries'/side/'tsc-rs'), '-p', 'tsconfig.ci-pgo.json', '--noEmit', '--pretty', 'false']
+        command = [str(root/'binaries'/side/'ts-sabi'), '-p', 'tsconfig.ci-pgo.json', '--noEmit', '--pretty', 'false']
         count = mode == 'count'
         row, identity = sample(command, out/f'{side}-{mode}-{iteration}', directory,
                                base_env if mode == 'default' else env_1t,

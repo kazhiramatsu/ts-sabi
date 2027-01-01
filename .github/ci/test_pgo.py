@@ -58,8 +58,8 @@ class RecipeTests(unittest.TestCase):
 
     def fake_training(self, command, **kwargs):
         self.assertNotIn('cargo', command)
-        self.assertEqual(kwargs['env']['TSRS_WORKERS'], '1')
-        self.assertEqual(kwargs['env']['TSRS_CHECKERS'], '1')
+        self.assertEqual(kwargs['env']['TS_SABI_WORKERS'], '1')
+        self.assertEqual(kwargs['env']['TS_SABI_CHECKERS'], '1')
         raw = Path(kwargs['env']['LLVM_PROFILE_FILE'].replace('%p', '123').replace('%m', 'abc'))
         raw.write_bytes(b'profile')
         return subprocess.CompletedProcess(command, 2 if '-p' in command else 0)
@@ -138,12 +138,12 @@ class RecipeTests(unittest.TestCase):
                 self.assertEqual(kwargs['cwd'], ROOT)
                 return subprocess.CompletedProcess(command, 0)
             pgo.pgo_build.cargo_build(self.out, '-Cprofile-generate=fake', 2,
-                root=ROOT, locked=True, packages=('tsc-rs-cli', 'tsc-rs-conformance'), runner=fake)
+                root=ROOT, locked=True, packages=('ts-sabi-cli', 'ts-sabi-conformance'), runner=fake)
 
     def test_package_hashes_provenance_and_executable_mode(self):
         self.corpus_fixture()
-        (self.out/'tsc-rs').write_bytes(b'fake executable')
-        (self.out/'tsc-rs').chmod(0o755)
+        (self.out/'ts-sabi').write_bytes(b'fake executable')
+        (self.out/'ts-sabi').chmod(0o755)
         (self.out/'merged.profdata').write_bytes(b'merged')
         pgo.write_json(self.out/'logs/training.json', dict(recipe='release'))
         def output(command, **kwargs):
@@ -166,7 +166,7 @@ class RecipeTests(unittest.TestCase):
                 self.assertEqual(meta['release_profile']['lto'], 'fat')
                 self.assertEqual(meta['release_profile']['codegen_units'], 1)
                 self.assertEqual(meta['profdata_sha256'], pgo.sha256(self.out/'merged.profdata') if kind == 'pgo' else None)
-                self.assertTrue(tar.getmember(prefix+'/tsc-rs').mode & 0o111)
+                self.assertTrue(tar.getmember(prefix+'/ts-sabi').mode & 0o111)
                 for line in tar.extractfile(prefix+'/SHA256SUMS').read().decode().splitlines():
                     digest, name = line.split('  ')
                     self.assertEqual(hashlib.sha256(tar.extractfile(prefix+'/'+name).read()).hexdigest(), digest)
@@ -211,14 +211,14 @@ class MeasurementTests(unittest.TestCase):
             for side in ['normal', 'pgo']:
                 binary = root/'binaries'/side
                 binary.mkdir(parents=True)
-                (binary/'tsc-rs').write_bytes(side.encode())
-                pgo.write_json(binary/'BUILD.json', dict(kind=side, binary_sha256=pgo.sha256(binary/'tsc-rs'),
+                (binary/'ts-sabi').write_bytes(side.encode())
+                pgo.write_json(binary/'BUILD.json', dict(kind=side, binary_sha256=pgo.sha256(binary/'ts-sabi'),
                     corpus_sha256=pgo.sha256(root/'corpora/manifest.json'), commit='same', rustc='same',
                     target='same', release_profile={}, recipe_sha256='same', helper_sha256='same',
                     cargo_lock_sha256='same', vendor_manifest_sha256='same', profdata_sha256='profile'))
             order = []
             def fake(command, **kwargs):
-                binary = next(item for item in command if item.endswith('/tsc-rs'))
+                binary = next(item for item in command if item.endswith('/ts-sabi'))
                 side = Path(binary).parent.name
                 order.append(side)
                 kwargs['stdout'].write(b'changed\n' if failure == 'diagnostics' and side == 'pgo' else b'diagnostics\n')

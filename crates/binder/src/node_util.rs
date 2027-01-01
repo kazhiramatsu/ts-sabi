@@ -940,8 +940,8 @@ pub fn is_declaration_node(tree: &impl NodeLookup, node: NodeId) -> bool {
     }
 }
 
-/// tsgo `ast.IsDeclaration` over a symbol's declaration in tsc-rs's tree:
-/// [`is_declaration_node`], and the JSDoc tags tsc-rs binds where tsgo binds
+/// tsgo `ast.IsDeclaration` over a symbol's declaration in ts-sabi's tree:
+/// [`is_declaration_node`], and the JSDoc tags ts-sabi binds where tsgo binds
 /// their reparsed declarations (a `@typedef`'s or `@callback`'s type alias,
 /// a `@property`'s property signature).
 pub fn is_symbol_declaration(tree: &impl NodeLookup, node: NodeId) -> bool {

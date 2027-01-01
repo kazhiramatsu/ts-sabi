@@ -887,10 +887,10 @@ fn javascript_map_options_enabled(options: &CompilerOptions) -> bool {
 /// emitDeclarationFileOrBundle when a sink is supplied.
 /// tsrs-native: the per-resolver body of the whole-Program emit; a checker
 /// shard runs it for the units of its own files.
-/// Whether `TSRS_FILE_TRACE` is set: the per-unit development trace.
+/// Whether `TS_SABI_FILE_TRACE` is set: the per-unit development trace.
 fn file_trace_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("TSRS_FILE_TRACE").is_some())
+    *ENABLED.get_or_init(|| std::env::var_os("TS_SABI_FILE_TRACE").is_some())
 }
 
 /// One planned unit to emit and which of its members (tsgo `EmitOnly`: an
@@ -1855,7 +1855,7 @@ fn print_prepared_javascript(
     };
     if background && retired.arena.node_count() >= 32 * 1024 {
         let _ = std::thread::Builder::new()
-            .name("tsc-rs-release".to_owned())
+            .name("ts-sabi-release".to_owned())
             .spawn(move || drop(retired));
     } else {
         // Worker work retains its credit through actual arena destruction.

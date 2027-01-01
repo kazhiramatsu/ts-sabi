@@ -15,13 +15,13 @@ spec.loader.exec_module(module)
 class AccountingTests(unittest.TestCase):
     def fixture(self, directory):
         path = directory / "test.json.gz"
-        binary = directory / "tsc-rs"
+        binary = directory / "ts-sabi"
         binary.write_bytes(b"fixture")
         profile = {
             "meta":{"sampleUnits":{"threadCPUDelta":"µs"}},
-            "libs":[{"name":"tsc-rs","debugName":"tsc-rs","breakpadId":"1234567890ABCDEF1234567890ABCDEF0","arch":"arm64"}],
+            "libs":[{"name":"ts-sabi","debugName":"ts-sabi","breakpadId":"1234567890ABCDEF1234567890ABCDEF0","arch":"arm64"}],
             "threads":[{
-                "pid":"1","tid":"1","name":"tsc-rs-main",
+                "pid":"1","tid":"1","name":"ts-sabi-main",
                 "frameTable":{"length":3,"func":[0,1,2],"address":[16,32,48]},
                 "funcTable":{"resource":[0,0,0]}, "resourceTable":{"lib":[0]},
                 "stackTable":{"prefix":[None,0,1,0],"frame":[0,1,0,2]},
@@ -31,17 +31,17 @@ class AccountingTests(unittest.TestCase):
         }
         with gzip.open(path,"wt") as f: json.dump(profile,f)
         sidecar = {"string_table":["root","child","other"],"data":[{
-            "debug_name":"tsc-rs","debug_id":"12345678-90ab-cdef-1234-567890abcdef",
+            "debug_name":"ts-sabi","debug_id":"12345678-90ab-cdef-1234-567890abcdef",
             "known_addresses":[[16,0],[32,1],[48,2]],
             "symbol_table":[{"symbol":0},{"symbol":1},{"symbol":2}]
         }]}
         Path(str(path).replace(".json.gz",".json.syms.json")).write_text(json.dumps(sidecar))
-        source = "/private/tmp/tsc-rs-test/crates/checker/src/test.rs"
+        source = "/private/tmp/ts-sabi-test/crates/checker/src/test.rs"
         # Two inline functions on the same source line must not duplicate line CPU.
-        raw = (f"root (in tsc-rs) ({source}:10)\n\n"
-               f"child (in tsc-rs) ({source}:20)\n\n"
-               f"child (in tsc-rs) ({source}:20)\n"
-               f"other (in tsc-rs) ({source}:20)\n")
+        raw = (f"root (in ts-sabi) ({source}:10)\n\n"
+               f"child (in ts-sabi) ({source}:20)\n\n"
+               f"child (in ts-sabi) ({source}:20)\n"
+               f"other (in ts-sabi) ({source}:20)\n")
         return path,binary,raw
 
     def test_inclusive_self_recursion_zero_wait_and_inline_line(self):
@@ -74,8 +74,8 @@ class AccountingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path,binary,raw=self.fixture(Path(directory))
             external="/rustc/version/library/stdarch/crates/core_arch/src/neon.rs"
-            raw=raw.replace("other (in tsc-rs) (/private/tmp/tsc-rs-test/crates/checker/src/test.rs:20)",
-                            f"other (in tsc-rs) ({external}:30)")
+            raw=raw.replace("other (in ts-sabi) (/private/tmp/ts-sabi-test/crates/checker/src/test.rs:20)",
+                            f"other (in ts-sabi) ({external}:30)")
             with patch.object(module.subprocess,"check_output",return_value="UUID: 12345678-90AB-CDEF-1234-567890ABCDEF (arm64)\n"), \
                  patch.object(module.subprocess,"run",return_value=subprocess.CompletedProcess([],0,raw,"")):
                 result=module.analyze(path,binary)

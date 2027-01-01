@@ -291,12 +291,12 @@ pub const DEFAULT_LOAD_LIMITS: ProgramLoadLimits = ProgramLoadLimits::new(
 );
 
 /// tsrs-native diagnostic control of the CLI's worker budget (see
-/// [`WorkerBudget`]): `TSRS_WORKERS=<positive integer>` pins the budget
+/// [`WorkerBudget`]): `TS_SABI_WORKERS=<positive integer>` pins the budget
 /// (clamped to the module cap), any other value or an unset variable selects
 /// [`WorkerBudget::automatic`]. This is not a command-line option; every
 /// budget produces identical diagnostics and output, so the variable exists
 /// only for reproducible serial/worker-count measurements.
-const WORKERS_ENV: &str = "TSRS_WORKERS";
+const WORKERS_ENV: &str = "TS_SABI_WORKERS";
 
 fn cli_worker_budget(system: &dyn System) -> WorkerBudget {
     match system
@@ -309,16 +309,16 @@ fn cli_worker_budget(system: &dyn System) -> WorkerBudget {
 }
 
 /// tsrs-native diagnostic control of the CLI's checker budget (see
-/// [`CheckerBudget`]): `TSRS_CHECKERS=<integer>` requests that many
+/// [`CheckerBudget`]): `TS_SABI_CHECKERS=<integer>` requests that many
 /// checker states for the whole-Program check and emit (clamped to the module
 /// cap and to the file count, with a minimum of one); `1` is the serial
 /// reference checker. An invalid value or an unset variable selects [`CheckerBudget::automatic`].
 /// `--singleThreaded` takes precedence, then `--checkers`, then this variable.
 /// One checker is the exact serial mode; a wider budget
 /// uses tsgo's deterministic file association. The default is four checkers.
-const CHECKERS_ENV: &str = "TSRS_CHECKERS";
+const CHECKERS_ENV: &str = "TS_SABI_CHECKERS";
 
-/// The fast preset of the CLI's checker pool: `TSRS_FAST=1` (any other value
+/// The fast preset of the CLI's checker pool: `TS_SABI_FAST=1` (any other value
 /// or an unset variable leaves it off). The default pool is tsgo's: four
 /// checkers and tsgo's file association, whose output is tsgo's byte for
 /// byte. The preset trades that guarantee for speed on machines with more
@@ -327,7 +327,7 @@ const CHECKERS_ENV: &str = "TSRS_CHECKERS";
 /// - files are associated with checkers by directory locality and module
 ///   affinity ([`CheckerAssignment::Locality`]), so a checker repeats less
 ///   of the other checkers' work;
-/// - without `--checkers` / `TSRS_CHECKERS` the pool follows the machine and
+/// - without `--checkers` / `TS_SABI_CHECKERS` the pool follows the machine and
 ///   the Program ([`CheckerBudget::fast`]): one checker a core up to sixteen
 ///   cores, never more than one per 40 type-checked files, at least four;
 /// - every checker starts with its heaviest files, and a checker that has
@@ -345,7 +345,7 @@ const CHECKERS_ENV: &str = "TSRS_CHECKERS";
 /// first (tsgo itself reports such programs differently at different
 /// checker counts), and there it can differ from run to run.
 /// `--singleThreaded` is unaffected. This is not a command-line option.
-const FAST_ENV: &str = "TSRS_FAST";
+const FAST_ENV: &str = "TS_SABI_FAST";
 
 fn cli_fast_preset(system: &dyn System) -> bool {
     system
@@ -353,7 +353,7 @@ fn cli_fast_preset(system: &dyn System) -> bool {
         .is_some_and(|value| value.trim() == "1")
 }
 
-/// The lane profile of the CLI (tsrs-native, opt-in): `TSRS_LANE_PROFILE`
+/// The lane profile of the CLI (tsrs-native, opt-in): `TS_SABI_LANE_PROFILE`
 /// names the file that records what the check of every file of a program
 /// cost its checker, and a later run of the same program levels its checkers
 /// by that record ([`tsc_checker::LaneProfile`]) — the files are dealt as in
@@ -367,7 +367,7 @@ fn cli_fast_preset(system: &dyn System) -> bool {
 /// keeps its record, its dealing and its output. Only a one-shot command
 /// keeps a profile. Without the variable nothing is read or written, and
 /// the dealing is the reference's.
-const LANE_PROFILE_ENV: &str = "TSRS_LANE_PROFILE";
+const LANE_PROFILE_ENV: &str = "TS_SABI_LANE_PROFILE";
 
 /// The profile of one command: its file and what the file held.
 struct CliLaneProfile {
@@ -376,7 +376,7 @@ struct CliLaneProfile {
 }
 
 impl CliLaneProfile {
-    /// The profile `TSRS_LANE_PROFILE` names for this run, if any.
+    /// The profile `TS_SABI_LANE_PROFILE` names for this run, if any.
     fn of(
         system: &dyn System,
         current_directory: &Path,
@@ -631,7 +631,7 @@ pub fn run_cli(args: &[String]) -> CliOutput {
         Err(error) => {
             return CliOutput {
                 stdout: String::new(),
-                stderr: format!("tsc-rs: {}\n", host_error(error)),
+                stderr: format!("ts-sabi: {}\n", host_error(error)),
                 exit_code: EXIT_FAILURE,
                 work_counters: NoEmitWorkCounters::default(),
             }
@@ -710,11 +710,11 @@ fn run<'a>(
     tsc_types::trace::mark("cli: execute", execute_started);
     tsc_types::trace::flush();
     // Measurement builds only (`perf-counters` feature): aggregate counters
-    // are written to the sidecar file named by TSRS_PERF_COUNTERS (one
+    // are written to the sidecar file named by TS_SABI_PERF_COUNTERS (one
     // `name=value` or `name=unwired` line each); stdout/stderr stay exactly
     // the ordinary CLI streams. Never compiled into candidate binaries.
     #[cfg(feature = "perf-counters")]
-    if let Some(path) = std::env::var_os("TSRS_PERF_COUNTERS") {
+    if let Some(path) = std::env::var_os("TS_SABI_PERF_COUNTERS") {
         let mut report = String::new();
         for (name, value) in tsc_types::perf::snapshot() {
             report.push_str(name);
@@ -742,7 +742,7 @@ fn run<'a>(
             (output.exit_code, output.work_counters)
         }
         Err(error) => {
-            system.write_error(&format!("tsc-rs: {error}\n"));
+            system.write_error(&format!("ts-sabi: {error}\n"));
             (EXIT_FAILURE, NoEmitWorkCounters::default())
         }
     }

@@ -1167,7 +1167,7 @@ impl<'a> CheckerState<'a> {
         // tsgo (checker.go:1385): pattern modules merge before the
         // external-module augmentations resolve.
         if let Err(err) = self.merge_pattern_ambient_modules() {
-            if std::env::var_os("TSRS_TRACE_CONTAIN").is_some() {
+            if std::env::var_os("TS_SABI_TRACE_CONTAIN").is_some() {
                 eprintln!("contained mergePatternAmbientModules: {err}");
             }
         }
@@ -1175,7 +1175,7 @@ impl<'a> CheckerState<'a> {
         for &augmentation in &inputs.modules {
             if let Err(err) = self.merge_one_module_augmentation(augmentation) {
                 self.mark_oracle_crash_range(augmentation, err);
-                if std::env::var_os("TSRS_TRACE_CONTAIN").is_some() {
+                if std::env::var_os("TS_SABI_TRACE_CONTAIN").is_some() {
                     eprintln!("contained @{augmentation:?}: {err}");
                 }
             }

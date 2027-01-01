@@ -1,10 +1,10 @@
 [package]
-name = "tsc-rs-diagnostics"
+name = "ts-sabi-diagnostics"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-[package.metadata.tsc-rs]
+[package.metadata.ts-sabi]
 role = "diagnostics"
 dev-profile-opt-level = 3
 

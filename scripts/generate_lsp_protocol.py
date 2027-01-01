@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the language server protocol's types for tsc-rs.
+"""Generate the language server protocol's types for ts-sabi.
 
 usage: generate_lsp_protocol.py [--profile <name>] [--check]
 

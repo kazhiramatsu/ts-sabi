@@ -3,7 +3,7 @@
 //!
 //! Every case is expanded with the native runner's own rules
 //! (`tsc_harness::upstream_suites::native`). A configuration the native runner
-//! executes is lane A: tsc-rs checks it through the Program path and the
+//! executes is lane A: ts-sabi checks it through the Program path and the
 //! diagnostics the native runner collects are compared with the profile's
 //! `.errors.txt` (an absent file means none), then its emit with the `.js`
 //! and `.js.map` baselines. A configuration the runner's
@@ -199,7 +199,7 @@ fn parse_summary_line(line: &str) -> Option<BaselineDiagnostic> {
     })
 }
 
-/// A tsc-rs diagnostic in the baseline's terms.
+/// A ts-sabi diagnostic in the baseline's terms.
 fn baseline_view(
     diagnostic: &Diagnostic,
     texts: &BTreeMap<String, String>,
@@ -389,22 +389,22 @@ pub enum Outcome {
         agreement: Agreement,
         expected: usize,
         actual: usize,
-        /// The first expected diagnostic tsc-rs did not report and the first
+        /// The first expected diagnostic ts-sabi did not report and the first
         /// reported one the baseline lacks, on the location tier.
         missing: Option<BaselineDiagnostic>,
         unexpected: Option<BaselineDiagnostic>,
-        /// SHA-256 of tsc-rs's rendered error baseline (the empty string when
+        /// SHA-256 of ts-sabi's rendered error baseline (the empty string when
         /// it reports nothing). Two runs with the same digest produced the
         /// same diagnostics in the same order, whatever their tier.
         rendered_sha256: Option<String>,
-        /// Whether tsc-rs's JavaScript emit baseline (the `.js` reference:
+        /// Whether ts-sabi's JavaScript emit baseline (the `.js` reference:
         /// the JavaScript and declaration files) matches byte for byte.
         emit: EmitAgreement,
         /// Why the emit differs: the first differing line, the missing side,
         /// a reference section the runner does not reproduce, or an emit
         /// error.
         emit_detail: Option<String>,
-        /// SHA-256 of tsc-rs's rendered `.js` baseline (the empty string when
+        /// SHA-256 of ts-sabi's rendered `.js` baseline (the empty string when
         /// it emitted nothing).
         emit_sha256: String,
         /// The same for the `.js.map` reference (the raw source maps).
@@ -434,7 +434,7 @@ pub enum Outcome {
         content_mapper: EmitAgreement,
         content_mapper_detail: Option<String>,
     },
-    /// Lane A, but tsc-rs could not build or check the Program.
+    /// Lane A, but ts-sabi could not build or check the Program.
     HarnessError { reason: String },
     /// The native runner's `SkipUnsupportedCompilerOptions` skips it: an
     /// option TypeScript 7 removed.
@@ -466,7 +466,7 @@ pub struct RunOptions {
     pub checkers: usize,
     /// Write the rendered error baseline of every lane-A configuration that
     /// differs from its reference to `<dump>/<suite>/<stem>.errors.txt` (an
-    /// empty file when tsc-rs reports nothing), for diffing; likewise the
+    /// empty file when ts-sabi reports nothing), for diffing; likewise the
     /// `.js` and `.js.map` baselines that differ.
     pub dump: Option<PathBuf>,
 }
@@ -1326,7 +1326,7 @@ fn dump_file(directory: &Path, suite: NativeSuite, file_name: &str, content: &st
     }
 }
 
-/// `TSRS_LIVE_CHECK`: the live Program's diagnostics of every kind, every
+/// `TS_SABI_LIVE_CHECK`: the live Program's diagnostics of every kind, every
 /// file checked in the batch session's order and then asked, against the
 /// batch run's ungated union (without the declaration rows, which are no
 /// Program getter here), and the type and symbol walk over the live checker
@@ -1450,7 +1450,7 @@ fn compare_live_program(
             }
         }
     }
-    if std::env::var("TSRS_LIVE_CHECK").as_deref() == Ok("verbose") {
+    if std::env::var("TS_SABI_LIVE_CHECK").as_deref() == Ok("verbose") {
         eprintln!(
             "live checked: {case_path} [{stem}] ({} rows, walk {})",
             union.len(),
@@ -1530,10 +1530,10 @@ fn run_lane_a(
         && prepared.mode() == PreparedProgramMode::Emit
         && prepared.compiler_options().no_emit_on_error != Some(true);
     let mut first_walk = None;
-    // `TSRS_LIVE_CHECK`: compare the live Program of the API (P5-1a) with
+    // `TS_SABI_LIVE_CHECK`: compare the live Program of the API (P5-1a) with
     // this batch run (development check; one checker).
-    let live_prepared =
-        (checkers == 1 && std::env::var_os("TSRS_LIVE_CHECK").is_some()).then(|| prepared.clone());
+    let live_prepared = (checkers == 1 && std::env::var_os("TS_SABI_LIVE_CHECK").is_some())
+        .then(|| prepared.clone());
     // The live check walks the first Program for every case (after its
     // diagnostics, so the run is unchanged); only the comparison reads it.
     let mut live_walk = None;

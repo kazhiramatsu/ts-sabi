@@ -1,4 +1,4 @@
-// Command tsrsunicodetables writes the Unicode tables of tsc-rs's organize
+// Command tsrsunicodetables writes the Unicode tables of ts-sabi's organize
 // imports comparers and auto-import index (crates/ls/src/lsutil/unicode_tables.rs) from the Go
 // packages tsgo's comparers read: unicode and golang.org/x/text's norm.
 //

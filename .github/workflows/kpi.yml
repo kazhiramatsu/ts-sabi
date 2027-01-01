@@ -138,11 +138,14 @@ jobs:
             done | sha256sum | cut -c1-20
           }
           ours() { inputs "$1" crates vendor Cargo.toml Cargo.lock rust-toolchain.toml .cargo; }
+          # The command's name in a revision, which may be from before a rename.
+          name() { git show "$1:crates/cli/Cargo.toml" | sed -n '/^\[\[bin\]\]/,$ s/^name = "\(.*\)"$/\1/p'; }
           jq -cn --arg base "$BASE" --arg head "$HEAD" --arg tsrs "$TSRS" --arg repository "$GITHUB_REPOSITORY" \
             --arg base_key "ours-$(ours "$BASE")" --arg head_key "ours-$(ours "$HEAD")" \
+            --arg base_name "$(name "$BASE")" --arg head_name "$(name "$HEAD")" \
             --arg tsgo_key "tsgo-$(inputs HEAD scripts/typescript7.py vendor/typescript-native)" --argjson tsgo "$TSGO" '
-            [{side: "base", repository: $repository, ref: $base, package: "tsc-rs-cli", binary: "tsc-rs", key: $base_key},
-             {side: "head", repository: $repository, ref: $head, package: "tsc-rs-cli", binary: "tsc-rs", key: $head_key},
+            [{side: "base", repository: $repository, ref: $base, package: "\($base_name)-cli", binary: $base_name, key: $base_key},
+             {side: "head", repository: $repository, ref: $head, package: "\($head_name)-cli", binary: $head_name, key: $head_key},
              {side: "tsrs", repository: "oxc-project/tsrs", ref: $tsrs, package: "tsrs_cli", binary: "tsrs", key: "tsrs-\($tsrs)"},
              (if $tsgo then {side: "tsgo", repository: $repository, ref: $head, package: "", binary: "", key: $tsgo_key} else empty end)]
             | "matrix=\(tojson)"' -r | tee -a "$GITHUB_OUTPUT"

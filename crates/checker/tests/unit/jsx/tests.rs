@@ -899,7 +899,7 @@ fn utf16_intrinsic_literal_tag_names_retain_distinct_attribute_types() {
 fn jsx_child_expression_elaborates_did_you_mean_to_call() {
     // tsgo's elaborateError (relater.go:438-448) probes the did-you-mean
     // elaboration for a JSX child's expression too: a.tsx(3,9) TS2322 with
-    // the TS6212 related row at `f` (tsc-rs reported at the `{`).
+    // the TS6212 related row at `f` (ts-sabi reported at the `{`).
     let source = [
         JSX_ARRAY_GLOBALS,
         "declare namespace JSX { interface Element {} interface ElementChildrenAttribute { children: {} } interface IntrinsicElements { leaf: { children: string } } }\n\

@@ -265,7 +265,7 @@ def cell_tables(cells):
             continue
         others = [side for side in measure.OTHERS if all(side in cell.others for cell in group)]
         lines += ["", f"### {name}", "",
-                  "| Project | tsc-rs | Time against the base (noise) | Peak against the base |"
+                  "| Project | ts-sabi | Time against the base (noise) | Peak against the base |"
                   + "".join(f" Time against {side} | Peak against {side} |" for side in others),
                   "| --- |" + " ---: |" * (3 + 2 * len(others))]
         for cell in group:

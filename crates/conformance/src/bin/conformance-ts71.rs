@@ -8,7 +8,7 @@
 //!
 //! By default runs the selected cases on threads of this process, writes
 //! target/conformance-ts71/<profile>/report.json (unless --no-report) and
-//! prints a summary; --dump writes tsc-rs's error baseline of every lane-A
+//! prints a summary; --dump writes ts-sabi's error baseline of every lane-A
 //! configuration that differs from its reference. A case that overflows the
 //! stack aborts the process, so the whole corpus runs through
 //! scripts/conformance_ts71.py, which lists the cases with --list and runs

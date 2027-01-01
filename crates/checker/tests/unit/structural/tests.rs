@@ -2531,7 +2531,7 @@ fn defineproperty_readonly_call_guards_omit_the_descriptor_query() {
 /// structurally and elaborates through the property. tsgo `aa814927` over
 /// these three files (`--singleThreaded --extendedDiagnostics`, `strict`,
 /// `noLib`, `types: []`, `module: esnext`, `moduleResolution: bundler`)
-/// reports the error below with `Types: 83` (tsc-rs counts one fewer, M2's
+/// reports the error below with `Types: 83` (ts-sabi counts one fewer, M2's
 /// counting point CP-1: tsgo's `resolvingDefaultType` is a type) and
 /// `Instantiations: 5`.
 #[test]

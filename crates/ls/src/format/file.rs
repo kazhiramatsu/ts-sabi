@@ -1,4 +1,4 @@
-//! The source file as tsgo's formatter reads it: tsgo's tree over tsc-rs's
+//! The source file as tsgo's formatter reads it: tsgo's tree over ts-sabi's
 //! (token navigation's [`Found`]: a node view, or a token the tree does not
 //! keep), the file's ECMAScript lines and the accessors of tsgo's `Node`
 //! the formatter asks.
@@ -67,7 +67,7 @@ impl<'a> File<'a> {
         self.navigator.parent(node)
     }
 
-    /// The tsc-rs node of a node view.
+    /// The ts-sabi node of a node view.
     pub(crate) fn id(&self, node: Node) -> Option<NodeId> {
         match node {
             Found::Node(

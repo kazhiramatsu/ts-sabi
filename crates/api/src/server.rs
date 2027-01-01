@@ -1,4 +1,4 @@
-//! tsgo `api/server.go` and `cmd/tsc/api.go` (19dadef8): `tsc-rs --api`,
+//! tsgo `api/server.go` and `cmd/tsc/api.go` (19dadef8): `ts-sabi --api`,
 //! one API session served over standard input and output, or over a Unix
 //! domain socket. MessagePack with synchronous handling is the default;
 //! `--async` serves JSON-RPC.
@@ -284,7 +284,7 @@ impl PipeConnection {
     }
 }
 
-/// tsgo `runAPI`: the API server's command line (`tsc-rs --api ...`) and
+/// tsgo `runAPI`: the API server's command line (`ts-sabi --api ...`) and
 /// its exit status: 0, 1 when the server fails, 2 for invalid flags.
 pub fn run_api(arguments: &[String]) -> i32 {
     let default_directory = std::env::current_dir()

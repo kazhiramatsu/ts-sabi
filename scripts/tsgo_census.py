@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect offline tsgo/tsc-rs checker entry counts and compare serial benchmarks."""
+"""Collect offline tsgo/ts-sabi checker entry counts and compare serial benchmarks."""
 
 import argparse
 import csv
@@ -370,7 +370,7 @@ def checked_record(command, stdout, stderr, records, **kwargs):
 
 def rs_build(args, prefix, records, pgo):
     metadata = {"commands": records, "manifest_sha256": hashlib.sha256(MANIFEST.read_bytes()).hexdigest()}
-    binary = RS_WORK / "instrumented/release/tsc-rs"
+    binary = RS_WORK / "instrumented/release/ts-sabi"
     checked_record(["git", "rev-parse", "HEAD"], RS_WORK / "commit.stdout", RS_WORK / "commit.stderr", records)
     commit = (RS_WORK / "commit.stdout").read_text().strip()
     # Tooling-only commits may follow the compiler's instrumented build.
@@ -608,7 +608,7 @@ def main():
     runner.add_argument("--bench-root", type=Path, default=BENCH)
     runner.add_argument("--check-stdout", action="store_true", help="compare hono with census disabled and pinned reference")
     runner.add_argument("--reference-binary", type=Path, default=REFERENCE / "bin/tsc-aa814927")
-    rust_runner = actions.add_parser("run-rs", help="build offline PGO instrumented tsc-rs, then collect serial entry counts")
+    rust_runner = actions.add_parser("run-rs", help="build offline PGO instrumented ts-sabi, then collect serial entry counts")
     rust_runner.add_argument("--projects", nargs="+", choices=PROJECTS, help="default: all eight")
     rust_runner.add_argument("--bench-root", type=Path, default=BENCH)
     rust_runner.add_argument("--skip-build", action="store_true", help="reuse the verified instrumented binary")
@@ -616,7 +616,7 @@ def main():
     comparer = actions.add_parser("compare", help="compare JSON counts; ratio is B/A, descending |ratio-1|")
     comparer.add_argument("a", type=Path, nargs="?")
     comparer.add_argument("b", type=Path, nargs="?")
-    comparer.add_argument("--summary", action="store_true", help="compare project directories (default: tsgo vs tsc-rs counts)")
+    comparer.add_argument("--summary", action="store_true", help="compare project directories (default: tsgo vs ts-sabi counts)")
     comparer.add_argument("--projects", nargs="+", choices=PROJECTS, help="select summary columns")
     args = parser.parse_args()
     if args.action == "compare":

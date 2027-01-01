@@ -1,5 +1,5 @@
 //! tsgo `lsp/stack_sanitizer.go`: a panic's stack for telemetry with
-//! nothing of the user's — tsc-rs's own frames kept (their functions, and
+//! nothing of the user's — ts-sabi's own frames kept (their functions, and
 //! their source files from the repository's `crates` directory), every other
 //! frame redacted — and VS Code's generic secret pattern defeated.
 
@@ -36,7 +36,7 @@ pub(crate) fn take_panic_stack() -> String {
 }
 
 /// tsgo `sanitizeStackTrace` over `std::backtrace`'s text: a frame's
-/// function line and its `at` line, each tsc-rs's or `(REDACTED FRAME)`.
+/// function line and its `at` line, each ts-sabi's or `(REDACTED FRAME)`.
 pub fn sanitize_stack_trace(stack: &str) -> String {
     let mut result = String::new();
     let mut ours = false;
@@ -67,7 +67,7 @@ pub fn sanitize_stack_trace(stack: &str) -> String {
     defeat_generic_secret_regex(&result)
 }
 
-/// A function of tsc-rs's crates (`tsc_*`), also as a trait impl's type.
+/// A function of ts-sabi's crates (`tsc_*`), also as a trait impl's type.
 fn is_ours(function: &str) -> bool {
     function.trim_start_matches('<').starts_with("tsc_")
 }

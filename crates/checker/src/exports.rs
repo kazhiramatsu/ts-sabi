@@ -732,7 +732,7 @@ impl CheckerState<'_> {
     /// tsgo `GetSignatureFromDeclaration`: the node's cached signature,
     /// the resolving signature a failed call resolution left there included;
     /// otherwise a node without a parameter list is Go's nil dereference in
-    /// `getSignatureFromDeclaration` (tsc-rs's recovery answers such a node
+    /// `getSignatureFromDeclaration` (ts-sabi's recovery answers such a node
     /// with the unknown signature).
     pub fn get_signature_from_declaration_checked(
         &mut self,

@@ -258,7 +258,7 @@ fn checked_js_publishes_loose_parameter_suggestions() {
 /// or not anything uses the property: tsgo's reparser makes a property
 /// signature of the tag and checkPropertySignature resolves its type — TS7008
 /// under noImplicitAny, the TS7045 suggestion otherwise (tsgo aa814927;
-/// prettier's `src/cli/context.js` had six such `@property` tags that tsc-rs
+/// prettier's `src/cli/context.js` had six such `@property` tags that ts-sabi
 /// reported as variables, and only when used).
 #[test]
 fn untyped_property_tags_of_a_type_literal_are_implicit_any_members() {

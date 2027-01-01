@@ -2,7 +2,7 @@
 //! (transformers/declarations/transform.go).
 //!
 //! tsgo's parser rewrites JSDoc into ordinary syntax of the nodes it
-//! annotates, and its declaration transform reads that syntax. tsc-rs keeps
+//! annotates, and its declaration transform reads that syntax. ts-sabi keeps
 //! the parse tree as written; the binder records the same decisions in
 //! `tsc_binder::jsdoc_hosted`, which this module and the shared transform
 //! read instead.

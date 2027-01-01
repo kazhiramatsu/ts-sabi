@@ -292,7 +292,7 @@ fn extension_suggestion_inventory_preserves_execution_order() {
             .map(|name| name.to_string_lossy().into_owned())
             .collect();
         // Last root executes first; the CLI diagnostic text is tested by
-        // tsc-rs-compiler against the same reference fixture.
+        // ts-sabi-compiler against the same reference fixture.
         assert_eq!(files, ["/project/other.mts", "/project/value.ts"]);
     }
 }

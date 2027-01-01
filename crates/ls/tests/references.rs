@@ -1409,7 +1409,7 @@ fn a_typescript_jsdoc_type_above_an_arrow_function_is_no_reference() {
 
 /// tsgo's `isThis` takes the `this` token of a `this` type, so its
 /// references are `this` references (`getReferencesForThisKeyword`): none
-/// in an interface, where tsc-rs answered the interface merged with a
+/// in an interface, where ts-sabi answered the interface merged with a
 /// `const` (found by the LSP test on zod), and in a class both the `this`
 /// types and the `this` expressions of its instance members. Pinned to
 /// tsgo's answers at aa814927.

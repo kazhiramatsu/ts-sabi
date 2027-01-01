@@ -15,7 +15,7 @@
 //! replacement `NodeData` payload (children/flags update; raw text only through
 //! the lossy projection); `typed` is the value-changing typed update. A row a
 //! route cannot express is recorded as `na`, never as a match. Set
-//! `TSC_RS_LITERAL_UPDATE_REPORT_DIR` to write per-route JSON reports.
+//! `TS_SABI_LITERAL_UPDATE_REPORT_DIR` to write per-route JSON reports.
 use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
@@ -881,7 +881,7 @@ fn lifetime_case(case: &Value) -> Result<Value, String> {
 // --------------------------------------------------------------------- driver
 
 fn report_dir() -> Option<std::path::PathBuf> {
-    std::env::var_os("TSC_RS_LITERAL_UPDATE_REPORT_DIR").map(std::path::PathBuf::from)
+    std::env::var_os("TS_SABI_LITERAL_UPDATE_REPORT_DIR").map(std::path::PathBuf::from)
 }
 
 fn write_report(name: &str, report: &Value) {

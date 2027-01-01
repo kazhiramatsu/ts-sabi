@@ -53,7 +53,7 @@ impl CheckerState<'_> {
         self.get_contextual_type(node, context_flags)
     }
 
-    /// tsgo `GetContextualType` of a token tsc-rs's tree does not keep, by
+    /// tsgo `GetContextualType` of a token ts-sabi's tree does not keep, by
     /// its parent.
     pub fn language_service_contextual_type_of_token(
         &mut self,

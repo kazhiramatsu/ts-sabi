@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build `tsc-rs` with profile-guided optimization.
+"""Build `ts-sabi` with profile-guided optimization.
 
 pgo_build.py [--jobs N] [--out DIR] PROJECT_DIR[:TSCONFIG] ...
 
@@ -13,7 +13,7 @@ as it is:
    `.profraw` files under `target/pgo/profiles`.
 3. `llvm-profdata merge` into `target/pgo/merged.profdata`, then the
    release build with `-Cprofile-use` in `target/pgo/optimized`; the binary
-   is copied to `target/pgo/tsc-rs`.
+   is copied to `target/pgo/ts-sabi`.
 
 `llvm-profdata` comes from the toolchain's `llvm-tools` component
 (`rustup component add llvm-tools`), so its LLVM matches rustc's. The
@@ -53,7 +53,7 @@ def llvm_profdata():
 
 
 def cargo_build(target_dir, rustflags, jobs, *, prefix=(), runner=run, offline=False,
-                locked=False, root=ROOT, packages=("tsc-rs-cli",), bins=()):
+                locked=False, root=ROOT, packages=("ts-sabi-cli",), bins=()):
     env = dict(os.environ)
     # Never let a caller's training filename collect build-script profiles.
     env.pop("LLVM_PROFILE_FILE", None)
@@ -79,7 +79,7 @@ def cargo_build(target_dir, rustflags, jobs, *, prefix=(), runner=run, offline=F
     result = runner([*prefix, *command], cwd=root, env=env)
     if result.returncode != 0:
         sys.exit(f"cargo build failed ({result.returncode})")
-    return os.path.join(target_dir, "release", "tsc-rs")
+    return os.path.join(target_dir, "release", "ts-sabi")
 
 
 def instrumented_build(out, jobs, *, entry_counts=False, **kwargs):
@@ -146,7 +146,7 @@ def main():
         f"-Cprofile-use={merged} -Cllvm-args=-pgo-warn-missing-function",
         args.jobs,
     )
-    binary = os.path.join(args.out, "tsc-rs")
+    binary = os.path.join(args.out, "ts-sabi")
     shutil.copy2(built, binary)
     print(binary)
 

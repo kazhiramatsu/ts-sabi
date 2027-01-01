@@ -113,7 +113,7 @@ jobs:
           python3 .github/ci/pgo.py build --kind normal
           python3 .github/ci/pgo.py package --kind normal
           mkdir -p binaries/normal
-          cp target/pgo/tsc-rs binaries/normal/tsc-rs
+          cp target/pgo/ts-sabi binaries/normal/ts-sabi
           cp dist/*-normal/BUILD.json binaries/normal/BUILD.json
           rm -rf target/pgo/normal
       - name: Instrumented CLI and in-process conformance runner
@@ -131,7 +131,7 @@ jobs:
           python3 .github/ci/pgo.py build --kind pgo
           python3 .github/ci/pgo.py package --kind pgo
           mkdir -p binaries/pgo
-          cp target/pgo/tsc-rs binaries/pgo/tsc-rs
+          cp target/pgo/ts-sabi binaries/pgo/ts-sabi
           cp dist/*-pgo/BUILD.json binaries/pgo/BUILD.json
           rm -rf target/pgo/optimized
       - name: Install Linux measurement tools

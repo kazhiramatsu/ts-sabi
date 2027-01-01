@@ -935,7 +935,7 @@ impl<'r> View<'r> {
     /// of `GetCompletions` asks first, and its groups come in Go's map
     /// order: the group that fills a file's entry is random, and a file
     /// several groups reach is nearly always answered from the cache.
-    /// tsc-rs's groups come in the order found, which repeated one of
+    /// ts-sabi's groups come in the order found, which repeated one of
     /// tsgo's least likely orders every time (hono: the merged
     /// `declare module '../..'` export filled the last middleware's entry
     /// with `../..`; vue: `version` filled three packages' entries as paths

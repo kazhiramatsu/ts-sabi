@@ -2687,7 +2687,7 @@ impl<'a> CheckerState<'a> {
         self.get_contextual_type_in_parent(Some(node), parent, context_flags)
     }
 
-    /// tsgo `getContextualType` of a token tsc-rs's tree does not keep (the
+    /// tsgo `getContextualType` of a token ts-sabi's tree does not keep (the
     /// language service asks it of the token before the position): a node
     /// with no flags, never on the contextual stack, and none of its
     /// parent's operands.

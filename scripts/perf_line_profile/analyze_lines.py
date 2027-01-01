@@ -92,7 +92,7 @@ def analyze(path, binary, demangler=None):
     Path(str(path) + ".address-frames.json").write_text(json.dumps(address_frames, ensure_ascii=False))
 
     def project_source(file):
-        return file and "/crates/" in file and ("/tsc-rs" in file or "/tsrs" in file)
+        return file and "/crates/" in file and any(name in file for name in ("/ts-sabi", "/tsc-rs", "/tsrs"))
 
     def project(frame):
         allocator_shim = any(name in frame[0] for name in ("__rust_alloc", "__rust_dealloc", "__rust_realloc", "_rust_alloc", "_rust_dealloc", "_rust_realloc"))

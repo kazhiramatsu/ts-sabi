@@ -1,5 +1,5 @@
-//! tsgo `api/encoder/decoder_test.go`: tsc-rs's encodings decoded back
-//! into tsc-rs's syntax tree, and the shapes tsgo's tree has where tsc's
+//! tsgo `api/encoder/decoder_test.go`: ts-sabi's encodings decoded back
+//! into ts-sabi's syntax tree, and the shapes tsgo's tree has where tsc's
 //! differs.
 
 mod common;

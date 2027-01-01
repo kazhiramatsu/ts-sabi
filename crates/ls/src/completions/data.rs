@@ -1489,7 +1489,7 @@ impl Completions<'_, '_, '_> {
     }
 
     /// tsgo `ast.IsValidTypeOnlyAliasUseSite` of the previous token; a
-    /// token tsc-rs's tree does not keep is no expression, so a valid site.
+    /// token ts-sabi's tree does not keep is no expression, so a valid site.
     fn is_valid_type_only_alias_use_site(&self, token: Touching) -> bool {
         match token {
             Touching::Node(node) => self.request.state.is_valid_type_only_alias_use_site(node),
@@ -2015,7 +2015,7 @@ fn is_js_doc_tag_kind(kind: SyntaxKind) -> bool {
         && kind.value() <= SyntaxKind::LastJSDocTagNode.value()
 }
 
-/// A type node kind of a token tsc-rs's tree does not keep.
+/// A type node kind of a token ts-sabi's tree does not keep.
 fn is_type_node_kind_token(kind: SyntaxKind) -> bool {
     super::context::is_type_node_kind(kind)
 }

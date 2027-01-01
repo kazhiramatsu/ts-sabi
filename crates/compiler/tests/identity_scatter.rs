@@ -1,6 +1,6 @@
 //! The identity scatter's own check (`tsc_types::identity`, cargo feature
 //! `identity-scatter`). `scripts/identity_scatter.py` builds the suites with
-//! the feature and runs them without and with `TSRS_IDENTITY_SCATTER`; this
+//! the feature and runs them without and with `TS_SABI_IDENTITY_SCATTER`; this
 //! test fails in a run that is not in the state the script judges it in, so
 //! a suite cannot pass "under the scatter" in a run that did not scatter.
 
@@ -9,7 +9,7 @@ use tsc_types::{IdentityDomain, IdentityLimits, IdentitySpace};
 #[test]
 fn ranges_follow_the_requests_unless_the_process_scatters() {
     let scatters = tsc_types::identity::scatters();
-    if let Ok(expected) = std::env::var("TSRS_IDENTITY_SCATTER_EXPECTED") {
+    if let Ok(expected) = std::env::var("TS_SABI_IDENTITY_SCATTER_EXPECTED") {
         assert_eq!(scatters, expected == "on", "this run's scatter state");
     }
     // A domain of its own: its ranges are no document's.

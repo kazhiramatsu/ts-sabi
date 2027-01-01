@@ -115,11 +115,11 @@ fn a_profile_has_gos_cpu_sample_types_and_period() {
 fn heap_and_allocation_profiles_are_not_supported() {
     assert_eq!(
         save_heap_profile("/tmp").unwrap_err(),
-        "heap profiles are not supported by tsc-rs"
+        "heap profiles are not supported by ts-sabi"
     );
     assert_eq!(
         save_alloc_profile("/tmp").unwrap_err(),
-        "allocation profiles are not supported by tsc-rs"
+        "allocation profiles are not supported by ts-sabi"
     );
 }
 
@@ -129,7 +129,7 @@ fn heap_and_allocation_profiles_are_not_supported() {
 #[test]
 fn a_cpu_profile_is_written_when_it_stops() {
     let _profiler = TEST_PROFILER.lock().unwrap_or_else(PoisonError::into_inner);
-    let directory = std::env::temp_dir().join(format!("tsc-rs-pprof-test-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("ts-sabi-pprof-test-{}", std::process::id()));
     let directory = directory.to_string_lossy().into_owned();
     let profiler = CpuProfiler::default();
     assert_eq!(

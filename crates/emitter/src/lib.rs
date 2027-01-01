@@ -4,7 +4,7 @@
 //!
 //! H1.4 executes output planning, transform/print, and sink dispatch through
 //! the topology frozen in H1.1. The crate deliberately has no dependency on
-//! `tsc-rs-checker`; live checker state implements emitter-owned protocols
+//! `ts-sabi-checker`; live checker state implements emitter-owned protocols
 //! without creating a dependency cycle.
 
 mod artifact;

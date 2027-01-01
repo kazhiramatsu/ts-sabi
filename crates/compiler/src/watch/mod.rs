@@ -224,7 +224,7 @@ impl<'a> BuildWatcher<'a> {
                 cycle.status
             }
             Err(error) => {
-                self.system.write_error(&format!("tsc-rs: {error}\n"));
+                self.system.write_error(&format!("ts-sabi: {error}\n"));
                 1
             }
         }
@@ -468,7 +468,7 @@ impl<'a> Watcher<'a> {
             // expands the include patterns again (a build here is always
             // tsgo's full build).
             if let Err(error) = self.target.reload_file_names(self.system) {
-                self.system.write_error(&format!("tsc-rs: {error}\n"));
+                self.system.write_error(&format!("ts-sabi: {error}\n"));
                 return Err(());
             }
         }
@@ -501,7 +501,7 @@ impl<'a> Watcher<'a> {
         let run = match result {
             Ok(run) => run,
             Err(error) => {
-                self.system.write_error(&format!("tsc-rs: {error}\n"));
+                self.system.write_error(&format!("ts-sabi: {error}\n"));
                 return Err(());
             }
         };
@@ -593,7 +593,7 @@ impl<'a> Watcher<'a> {
                 true
             }
             Err(ConfigError::Fatal(error)) => {
-                self.system.write_error(&format!("tsc-rs: {error}\n"));
+                self.system.write_error(&format!("ts-sabi: {error}\n"));
                 self.config_has_errors = true;
                 true
             }

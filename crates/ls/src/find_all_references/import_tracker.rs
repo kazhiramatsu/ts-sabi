@@ -973,7 +973,7 @@ fn get_export(
     }
     let export_node = get_export_node(request, parent, node);
     // tsgo's `IsImplicitlyExportedJSDocDeclaration` holds only for its
-    // reparsed `@typedef` declarations; tsc-rs keeps the JSDoc tags, which
+    // reparsed `@typedef` declarations; ts-sabi keeps the JSDoc tags, which
     // the `JSDocTypedefTag` case below exports alike.
     if let Some(export_node) = export_node.filter(|&export_node| {
         node_util::has_syntactic_modifier(
@@ -1177,7 +1177,7 @@ pub(super) fn is_external_module_symbol(request: &Request<'_, '_>, symbol: Symbo
 }
 
 /// tsgo `ast.TryGetAmbientModuleNameFromSymbolName`: a quoted module name,
-/// or a pattern module's (`__"name"pattern@N` in tsc-rs, whose internal
+/// or a pattern module's (`__"name"pattern@N` in ts-sabi, whose internal
 /// names start with `__`).
 pub(super) fn try_get_ambient_module_name_from_symbol_name(name: &str) -> Option<String> {
     if name.len() >= 2 && name.starts_with('"') && name.ends_with('"') {

@@ -978,7 +978,7 @@ impl Request<'_, '_> {
 
     /// tsgo `getJSDoc`: the node's last JSDoc comment. tsgo reparses a
     /// typedef or callback tag with a type into a type alias that carries the
-    /// tag's whole comment; tsc-rs's declaration is the tag, inside it.
+    /// tag's whole comment; ts-sabi's declaration is the tag, inside it.
     fn last_js_doc(&self, node: NodeId) -> Option<NodeId> {
         let record = self.state.binder.node_record(node);
         match record.data() {

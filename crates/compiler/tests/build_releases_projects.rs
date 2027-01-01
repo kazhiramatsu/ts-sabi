@@ -81,8 +81,8 @@ impl MemorySystem {
                 .expect("valid files"),
             clock,
             env: BTreeMap::from([
-                ("TSRS_WORKERS".to_owned(), "1".to_owned()),
-                ("TSRS_CHECKERS".to_owned(), "1".to_owned()),
+                ("TS_SABI_WORKERS".to_owned(), "1".to_owned()),
+                ("TS_SABI_CHECKERS".to_owned(), "1".to_owned()),
             ]),
             output: Mutex::new(String::new()),
             watches: Mutex::new(Vec::new()),

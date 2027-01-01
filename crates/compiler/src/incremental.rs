@@ -687,7 +687,7 @@ impl<'p> IncrementalDriver<'p> {
             // The emit runs unless noEmitOnError meets a gated check.
             let emit_runs = self.policy.emits && (check_runs || !no_emit_on_error);
             let run_affected = (check_runs && !no_check) || emit_runs;
-            let trace = std::env::var_os("TSRS_INCREMENTAL_TRACE").is_some();
+            let trace = std::env::var_os("TS_SABI_INCREMENTAL_TRACE").is_some();
             if trace {
                 eprintln!(
                     "[incremental] old state: {}, check runs: {check_runs}, emits: {}, affected handling: {run_affected}, changed: {}",

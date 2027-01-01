@@ -6,7 +6,7 @@ fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// A corpus sample on which tsc-rs reproduces the 7.1 error baselines byte for
+/// A corpus sample on which ts-sabi reproduces the 7.1 error baselines byte for
 /// byte, except one elaboration (7.1 relates the tuples through `pop()`); a
 /// regression here is a checker change or a runner change.
 #[test]
@@ -534,7 +534,7 @@ fn outputs_follow_the_native_harness_order() {
     );
 }
 
-/// Cases from the `.types`/`.symbols` tail: tsc-rs printed a different type
+/// Cases from the `.types`/`.symbols` tail: ts-sabi printed a different type
 /// or symbol in each before, and reproduces tsgo's baselines byte for byte
 /// now, with its errors and emit. Package redirects, inner heritage names,
 /// property-access names, `globalThis` merges, escaped names, readonly

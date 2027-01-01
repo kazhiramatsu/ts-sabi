@@ -36,24 +36,24 @@ iter_over_hash_type = "deny"
 # renamed package manifest and this one mapping. Member manifests inherit the
 # aliases and Rust `use` paths can remain unchanged.
 [workspace.dependencies]
-tsc-api = { package = "tsc-rs-api", path = "crates/api" }
-tsc-arena = { package = "tsc-rs-arena", path = "crates/arena" }
-tsc-binder = { package = "tsc-rs-binder", path = "crates/binder" }
-tsc-checker = { package = "tsc-rs-checker", path = "crates/checker" }
-tsc-compiler = { package = "tsc-rs-compiler", path = "crates/compiler" }
-tsc-diagnostics = { package = "tsc-rs-diagnostics", path = "crates/diagnostics" }
-tsc-emitter = { package = "tsc-rs-emitter", path = "crates/emitter" }
-tsc-harness = { package = "tsc-rs-harness", path = "crates/harness" }
-tsc-host = { package = "tsc-rs-host", path = "crates/host" }
-tsc-incremental = { package = "tsc-rs-incremental", path = "crates/incremental" }
-tsc-ls = { package = "tsc-rs-ls", path = "crates/ls" }
-tsc-lsp = { package = "tsc-rs-lsp", path = "crates/lsp" }
-tsc-lsproto = { package = "tsc-rs-lsproto", path = "crates/lsproto" }
-tsc-program = { package = "tsc-rs-program", path = "crates/program" }
-tsc-project = { package = "tsc-rs-project", path = "crates/project" }
-tsc-store = { package = "tsc-rs-store", path = "crates/store" }
-tsc-syntax = { package = "tsc-rs-syntax", path = "crates/syntax" }
-tsc-types = { package = "tsc-rs-types", path = "crates/types" }
+tsc-api = { package = "ts-sabi-api", path = "crates/api" }
+tsc-arena = { package = "ts-sabi-arena", path = "crates/arena" }
+tsc-binder = { package = "ts-sabi-binder", path = "crates/binder" }
+tsc-checker = { package = "ts-sabi-checker", path = "crates/checker" }
+tsc-compiler = { package = "ts-sabi-compiler", path = "crates/compiler" }
+tsc-diagnostics = { package = "ts-sabi-diagnostics", path = "crates/diagnostics" }
+tsc-emitter = { package = "ts-sabi-emitter", path = "crates/emitter" }
+tsc-harness = { package = "ts-sabi-harness", path = "crates/harness" }
+tsc-host = { package = "ts-sabi-host", path = "crates/host" }
+tsc-incremental = { package = "ts-sabi-incremental", path = "crates/incremental" }
+tsc-ls = { package = "ts-sabi-ls", path = "crates/ls" }
+tsc-lsp = { package = "ts-sabi-lsp", path = "crates/lsp" }
+tsc-lsproto = { package = "ts-sabi-lsproto", path = "crates/lsproto" }
+tsc-program = { package = "ts-sabi-program", path = "crates/program" }
+tsc-project = { package = "ts-sabi-project", path = "crates/project" }
+tsc-store = { package = "ts-sabi-store", path = "crates/store" }
+tsc-syntax = { package = "ts-sabi-syntax", path = "crates/syntax" }
+tsc-types = { package = "ts-sabi-types", path = "crates/types" }
 libc = "0.2"
 rustc-hash = "2.1"
 self_cell = "1"
@@ -74,17 +74,17 @@ codegen-units = 1
 # The library-image generator builds these compute crates for the host too.
 # Package overrides also cover build dependencies; their always-inline paths
 # need the same optimization as the target and the dev-profile metadata.
-[profile.release.package.tsc-rs-arena]
+[profile.release.package.ts-sabi-arena]
 opt-level = 3
-[profile.release.package.tsc-rs-binder]
+[profile.release.package.ts-sabi-binder]
 opt-level = 3
-[profile.release.package.tsc-rs-diagnostics]
+[profile.release.package.ts-sabi-diagnostics]
 opt-level = 3
-[profile.release.package.tsc-rs-store]
+[profile.release.package.ts-sabi-store]
 opt-level = 3
-[profile.release.package.tsc-rs-syntax]
+[profile.release.package.ts-sabi-syntax]
 opt-level = 3
-[profile.release.package.tsc-rs-types]
+[profile.release.package.ts-sabi-types]
 opt-level = 3
 
 [profile.test]
@@ -94,23 +94,23 @@ debug = 0
 # corpus-wide ones ~9x slower than release. Optimize the compute crates while
 # keeping dev's debug-assertions (invariant checks stay on). The list follows
 # the `dev-profile-opt-level` metadata of the member manifests.
-[profile.dev.package.tsc-rs-arena]
+[profile.dev.package.ts-sabi-arena]
 opt-level = 3
-[profile.dev.package.tsc-rs-binder]
+[profile.dev.package.ts-sabi-binder]
 opt-level = 3
-[profile.dev.package.tsc-rs-checker]
+[profile.dev.package.ts-sabi-checker]
 opt-level = 3
-[profile.dev.package.tsc-rs-conformance]
+[profile.dev.package.ts-sabi-conformance]
 opt-level = 3
-[profile.dev.package.tsc-rs-diagnostics]
+[profile.dev.package.ts-sabi-diagnostics]
 opt-level = 3
-[profile.dev.package.tsc-rs-emitter]
+[profile.dev.package.ts-sabi-emitter]
 opt-level = 3
-[profile.dev.package.tsc-rs-harness]
+[profile.dev.package.ts-sabi-harness]
 opt-level = 3
-[profile.dev.package.tsc-rs-store]
+[profile.dev.package.ts-sabi-store]
 opt-level = 3
-[profile.dev.package.tsc-rs-syntax]
+[profile.dev.package.ts-sabi-syntax]
 opt-level = 3
-[profile.dev.package.tsc-rs-types]
+[profile.dev.package.ts-sabi-types]
 opt-level = 3

@@ -1,5 +1,5 @@
 //! CompilerOptions — the subset the engine consumes so far. Lives in
-//! tsc-rs-types so both the binder and the checker can read it (the
+//! ts-sabi-types so both the binder and the checker can read it (the
 //! checker re-exports it for downstream callers).
 
 use std::fmt;
@@ -424,7 +424,7 @@ pub struct CompilerOptions {
 impl CompilerOptions {
     /// `stableTypeOrdering` as the checker applies it: the configured value,
     /// else true. TypeScript 7 orders unions, named members and `typeof`
-    /// facts by content unconditionally and ignores the option; tsc-rs keeps
+    /// facts by content unconditionally and ignores the option; ts-sabi keeps
     /// the explicit `false` for the creation order.
     /// tsgo `UsesWildcardTypes` (core/compileroptions.go:154): `types`
     /// includes `"*"`, so every `@types` package is included and the "add it

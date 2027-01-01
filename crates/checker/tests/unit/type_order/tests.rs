@@ -46,7 +46,7 @@ fn messages(result: &CheckResult) -> Vec<String> {
 const BOX: &str = "interface Box<out A> { readonly box: (_: never) => A }\n";
 
 /// tsc 6.0.3's default order is the type creation order; `stableTypeOrdering`
-/// (tsc 6.0.3's preview of the TypeScript 7 order, which tsc-rs's own
+/// (tsc 6.0.3's preview of the TypeScript 7 order, which ts-sabi's own
 /// TypeScript 7.1 profile applies unless the option is set to false) ranks
 /// the two references by their type arguments, `string` (TypeFlags 32)
 /// before `number` (64), whichever was created first.
@@ -153,7 +153,7 @@ fn stable_type_ordering_makes_inference_independent_of_file_order() {
         "{default_void_last:?}"
     );
 
-    // tsc 6.0.3 --stableTypeOrdering, and tsc-rs's default: clean in both
+    // tsc 6.0.3 --stableTypeOrdering, and ts-sabi's default: clean in both
     // orders.
     for configured in [Some(true), None] {
         assert_eq!(

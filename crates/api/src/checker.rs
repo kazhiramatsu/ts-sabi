@@ -5,7 +5,7 @@
 //!
 //! tsgo numbers a symbol with a global counter the first time it is asked
 //! for (`ast.GetSymbolId`), so a binder symbol of a source file that two
-//! programs share has one number. tsc-rs numbers a binder symbol by its
+//! programs share has one number. ts-sabi numbers a binder symbol by its
 //! place in its file's identities, which programs that share the file share,
 //! and a checker's symbol within the checker: a snapshot numbers each symbol
 //! the first time it is asked for, by the file that declared it or by the
@@ -551,7 +551,7 @@ impl Session {
                         .type_to_type_node_with_flags(ty, enclosing, flags)?
                 } else {
                     let signature = query.resolve_signature(params.signature)?;
-                    // A kind tsc-rs does not have is one tsgo does not handle.
+                    // A kind ts-sabi does not have is one tsgo does not handle.
                     let kind = u32::try_from(params.kind)
                         .ok()
                         .and_then(port_kind)
@@ -818,7 +818,7 @@ impl Session {
             }
             "getPropertyOfType" | "getTypeOfPropertyOfType" => {
                 let ty = query.resolve_type(params.type_id)?;
-                // tsgo names a symbol as written; tsc-rs keeps the escaped
+                // tsgo names a symbol as written; ts-sabi keeps the escaped
                 // name.
                 let name = tsc_binder::escape_leading_underscores(params.name.as_str());
                 if method == "getPropertyOfType" {
@@ -1046,7 +1046,7 @@ impl Session {
                 } else {
                     None
                 };
-                // tsgo's symbol flags are tsc-rs's first 28.
+                // tsgo's symbol flags are ts-sabi's first 28.
                 let meaning = SymbolFlags::from_bits((params.meaning & ((1 << 28) - 1)) as i32);
                 if method == "resolveName" {
                     let name = tsc_binder::escape_leading_underscores(params.name.as_str());
@@ -1549,7 +1549,7 @@ impl Query<'_, '_> {
         Ok(SignatureId::new(handle - 1))
     }
 
-    /// tsgo `newSignatureResponse`: tsc-rs's signature flags are tsgo's.
+    /// tsgo `newSignatureResponse`: ts-sabi's signature flags are tsgo's.
     fn signature_response(&mut self, signature: SignatureId) -> SignatureResponse {
         let id = self.register_signature(signature);
         let data = self.state.signature_of(signature);
@@ -1933,8 +1933,8 @@ impl Query<'_, '_> {
     }
 }
 
-/// tsgo's `CheckFlags` of tsc-rs's, bit by name (tsgo's
-/// `IsDiscriminantComputed`, `IsDiscriminant` and `IndexSymbol` tsc-rs
+/// tsgo's `CheckFlags` of ts-sabi's, bit by name (tsgo's
+/// `IsDiscriminantComputed`, `IsDiscriminant` and `IndexSymbol` ts-sabi
 /// keeps elsewhere).
 fn check_flags(flags: CheckFlags) -> u32 {
     const BITS: [(CheckFlags, u32); 24] = [
@@ -1968,7 +1968,7 @@ fn check_flags(flags: CheckFlags) -> u32 {
         .fold(0, |bits, (_, bit)| bits | 1 << bit)
 }
 
-/// tsgo's `ObjectFlags` of an object type: tsc-rs's first 21 flags are
+/// tsgo's `ObjectFlags` of an object type: ts-sabi's first 21 flags are
 /// tsgo's, `MembersResolved` is whether the checker resolved the type's
 /// members, and the object type flags after it are tsgo's by name.
 fn object_flags_of(state: &CheckerState<'_>, ty: TypeId, flags: ObjectFlags) -> u32 {

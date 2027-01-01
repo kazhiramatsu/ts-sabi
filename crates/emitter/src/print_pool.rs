@@ -303,7 +303,7 @@ impl<'scope> EmitPrintPool<'scope, '_> {
             let queue = Arc::clone(&self.queue);
             let failure = Arc::clone(&self.start_failure);
             match std::thread::Builder::new()
-                .name("tsc-rs-worker".to_owned())
+                .name("ts-sabi-worker".to_owned())
                 .stack_size(tsc_program::WORKER_STACK_BYTES)
                 .spawn_scoped(self.scope, move || {
                     if let Err(panic) = catch_unwind(tsc_program::run_thread_start_hook) {

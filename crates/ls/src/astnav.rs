@@ -1,6 +1,6 @@
 //! tsgo `astnav/tokens.go` (19dadef8): the token or node at a position of a
 //! source file (`GetTouchingPropertyName` and the searches it uses), over
-//! tsgo's tree as the encoder presents tsc-rs's ([`View`]) and the tokens
+//! tsgo's tree as the encoder presents ts-sabi's ([`View`]) and the tokens
 //! the scanner reads between its nodes. Positions are byte offsets, as
 //! tsgo's are.
 

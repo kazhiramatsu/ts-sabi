@@ -699,7 +699,7 @@ pub trait AuthoritativeModuleProvider: Sync {
         None
     }
 
-    /// Retained host/prepared owners, visited only by TSRS_MEMORY_REPORT.
+    /// Retained host/prepared owners, visited only by TS_SABI_MEMORY_REPORT.
     fn add_memory_usage(&self, _usage: &mut tsc_diagnostics::MemoryUsage) {}
 
     /// tsgo checkerpool: Imports() length and one target per resolved-module
@@ -1723,7 +1723,7 @@ pub fn check_program_with_libs_at<'cwd>(
 /// Production program sessions do not use this API.
 #[doc(hidden)]
 pub fn prepare_harness_lib_bundle(libs: &[InputFile]) -> Option<PreparedHarnessLibBundle> {
-    if std::env::var_os("TSRS_LIB_BUNDLE_CACHE").is_some_and(|value| value == "0") {
+    if std::env::var_os("TS_SABI_LIB_BUNDLE_CACHE").is_some_and(|value| value == "0") {
         return None;
     }
     let libs = libs.iter().collect::<Vec<_>>();
@@ -1744,7 +1744,7 @@ pub fn prepare_authoritative_harness_lib_bundle(
     libs: &[InputFile],
     files: &[InputFile],
 ) -> Option<OwnedHarnessLibBundle> {
-    if std::env::var_os("TSRS_LIB_BUNDLE_CACHE").is_some_and(|value| value == "0") {
+    if std::env::var_os("TS_SABI_LIB_BUNDLE_CACHE").is_some_and(|value| value == "0") {
         return None;
     }
     let fixture_names: rustc_hash::FxHashSet<JsStr<'_>> = files
@@ -1771,7 +1771,8 @@ pub fn check_program_with_prepared_harness_libs_at<'cwd>(
     prepared: PreparedHarnessLibBundle,
 ) -> CheckResult {
     let current_directory = current_directory.into();
-    let cache_enabled = std::env::var_os("TSRS_LIB_BUNDLE_CACHE").is_none_or(|value| value != "0");
+    let cache_enabled =
+        std::env::var_os("TS_SABI_LIB_BUNDLE_CACHE").is_none_or(|value| value != "0");
     let mut observe_phase = |_| {};
     check_program_with_libs_at_observed_cache_mode_prepared(
         libs,
@@ -1797,7 +1798,8 @@ pub fn check_program_with_libs_at_observed<'cwd>(
     mut observe_phase: impl FnMut(CheckPhase),
 ) -> CheckResult {
     let current_directory = current_directory.into();
-    let cache_enabled = std::env::var_os("TSRS_LIB_BUNDLE_CACHE").is_none_or(|value| value != "0");
+    let cache_enabled =
+        std::env::var_os("TS_SABI_LIB_BUNDLE_CACHE").is_none_or(|value| value != "0");
     check_program_with_libs_at_observed_cache_mode(
         libs,
         files,
@@ -2378,7 +2380,7 @@ pub fn check_program_with_authoritative_modules_at_for_emit_with_harness_lib_bun
 /// reuse the harness's exact-match, process-lifetime lib bundle. Production
 /// H0 sessions must keep using the owned entry above; this exists only to
 /// avoid reparsing and rebinding the same vendored lib prefix for every
-/// conformance case. `TSRS_LIB_BUNDLE_CACHE=0` retains the owned path for the
+/// conformance case. `TS_SABI_LIB_BUNDLE_CACHE=0` retains the owned path for the
 /// cache-off evidence run. The command's `gate` applies as in the owned
 /// entries, so a cached session reports what the owned session reports.
 #[doc(hidden)]
@@ -2395,7 +2397,8 @@ pub fn check_program_with_authoritative_modules_at_harness_cached<'cwd>(
     gate: SyntacticDiagnosticsGate,
 ) -> Result<CheckResult, AuthoritativeModuleFailure> {
     let current_directory = current_directory.into();
-    let cache_enabled = std::env::var_os("TSRS_LIB_BUNDLE_CACHE").is_none_or(|value| value != "0");
+    let cache_enabled =
+        std::env::var_os("TS_SABI_LIB_BUNDLE_CACHE").is_none_or(|value| value != "0");
     check_program_with_authoritative_modules_at_cache_mode(
         libs,
         files,
@@ -4316,10 +4319,10 @@ fn reserve_type_tables(state: &mut state::CheckerState<'_>, node_count: usize) {
     state.inference_info_arena.reserve(reserve(0.1));
 }
 
-/// With `TSRS_MEMORY_REPORT` set, print what the parsed and bound documents
+/// With `TS_SABI_MEMORY_REPORT` set, print what the parsed and bound documents
 /// of `snapshot` allocate, by structure, to stderr.
 fn report_program_memory(snapshot: &ProgramSnapshot) {
-    if std::env::var_os("TSRS_MEMORY_REPORT").is_none() {
+    if std::env::var_os("TS_SABI_MEMORY_REPORT").is_none() {
         return;
     }
     let mut syntax = tsc_syntax::SyntaxMemory::default();
@@ -5274,7 +5277,7 @@ impl TableWarmers {
                 }
                 let warmed = Arc::clone(warmed.get_or_insert_with(|| Arc::new(snapshot.clone())));
                 let thread = std::thread::Builder::new()
-                    .name("tsc-rs-checker-tables".to_owned())
+                    .name("ts-sabi-checker-tables".to_owned())
                     .spawn(move || {
                         tsc_program::run_thread_start_hook();
                         make(&warmed);
@@ -5631,7 +5634,7 @@ fn check_program_with_prebound_libs_sharded<'cwd>(
         && !checkers.order_replay()
         && checkers.leaks_states()
         && sharded_emit.is_none()
-        && std::env::var_os("TSRS_MEMORY_REPORT").is_none();
+        && std::env::var_os("TS_SABI_MEMORY_REPORT").is_none();
     let mut leaf_candidates = vec![false; node_counts.len()];
     if release_leaves {
         for token in provider.check_leaf_candidates() {
@@ -5901,7 +5904,7 @@ fn check_program_with_prebound_libs_sharded<'cwd>(
             let (snapshot, queue, checking, ended) =
                 (&snapshot, &queue, &checking, &leaf_release_ended);
             let spawned = std::thread::Builder::new()
-                .name("tsc-rs-leaf-release".to_owned())
+                .name("ts-sabi-leaf-release".to_owned())
                 .spawn_scoped(scope, move || {
                     let mut spans = Vec::new();
                     for (file, _) in queue.leaves().iter().enumerate().filter(|(_, &leaf)| leaf) {
@@ -5942,7 +5945,7 @@ fn check_program_with_prebound_libs_sharded<'cwd>(
         if let Some(prelude) = prelude_closure {
             let snapshot = &snapshot;
             let _ = std::thread::Builder::new()
-                .name("tsc-rs-emit-prelude".to_owned())
+                .name("ts-sabi-emit-prelude".to_owned())
                 .stack_size(tsc_program::WORKER_STACK_BYTES)
                 .spawn_scoped(scope, move || {
                     tsc_program::run_thread_start_hook();
@@ -5955,7 +5958,7 @@ fn check_program_with_prebound_libs_sharded<'cwd>(
         for (shard_index, slot) in results.iter_mut().enumerate().skip(1) {
             let inputs = Arc::clone(&augmentations);
             match std::thread::Builder::new()
-                .name(format!("tsc-rs-checker-{shard_index}"))
+                .name(format!("ts-sabi-checker-{shard_index}"))
                 .stack_size(tsc_program::WORKER_STACK_BYTES)
                 .spawn_scoped(scope, move || {
                     tsc_program::run_thread_start_hook();
@@ -7573,7 +7576,7 @@ fn lib_parse_inputs_match(source: &tsc_syntax::SourceFile, lib: &InputFile) -> b
 /// requires exact ordered file-name, full-text and file-affecting parse-input
 /// equality. Other compiler options do not affect the bundle (tsgo's parse
 /// cache keys a document by its parse options and text alone).
-/// `TSRS_LIB_BUNDLE_CACHE=0` bypasses this
+/// `TS_SABI_LIB_BUNDLE_CACHE=0` bypasses this
 /// process-lifetime harness cache and builds a locally owned prefix — the L3
 /// A/B lever proving reuse changes nothing without leaking one fresh bundle
 /// per call.
@@ -8231,7 +8234,7 @@ fn write_direct_manifest(sources: &[BindInput<'_>], reservations: &[tsc_binder::
     use std::sync::{Mutex, OnceLock};
     static OUTPUT: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
     let output = OUTPUT.get_or_init(|| {
-        std::env::var_os("TSRS_DIRECT_MANIFEST")
+        std::env::var_os("TS_SABI_DIRECT_MANIFEST")
             .map(|path| Mutex::new(std::fs::File::create(path).expect("create identity manifest")))
     });
     let Some(output) = output else {

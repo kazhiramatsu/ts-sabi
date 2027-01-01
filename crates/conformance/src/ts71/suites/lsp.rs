@@ -6,7 +6,7 @@
 //! harness's file operations in order, its answers to
 //! `workspace/configuration`, and the digest of each response.
 //!
-//! A scenario runs tsc-rs's server in process over the same files: each
+//! A scenario runs ts-sabi's server in process over the same files: each
 //! message goes to it in order, a request waits for its response as the
 //! harness's do, the server's requests get the harness's answers
 //! (`handleServerRequest`), and every response's digest must be tsgo's.
@@ -114,11 +114,11 @@ pub(super) struct Replay {
     pub(super) differing: Vec<String>,
     /// By request method, the responses with tsgo's digest and all.
     pub(super) methods: BTreeMap<String, [usize; 2]>,
-    /// Each request and tsc-rs's response, for `--dump`.
+    /// Each request and ts-sabi's response, for `--dump`.
     pub(super) transcript: String,
 }
 
-/// Runs a scenario against tsc-rs's server.
+/// Runs a scenario against ts-sabi's server.
 pub(super) fn replay(scenario: &Scenario) -> Result<Replay, String> {
     let fs = Arc::new(seeded_fs(scenario)?);
     let input = Pipe::default();

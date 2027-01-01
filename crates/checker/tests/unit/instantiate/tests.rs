@@ -973,7 +973,7 @@ fn a_this_only_mapper_keeps_thisless_symbols() {
 /// without arguments, gets the alias with an empty argument list
 /// (getTypeArgumentsFromNode). It is a non-generic top-level type, so
 /// couldContainTypeVariables is false and instantiating the optional
-/// property's `Concrete | undefined` stops at the union. tsc-rs matched
+/// property's `Concrete | undefined` stops at the union. ts-sabi matched
 /// only an absent list and instantiated `Concrete` and its members as well.
 /// Pinned to tsgo aa814927 over the same three files
 /// (`tsc --singleThreaded --extendedDiagnostics`, `strict`, `noLib`,

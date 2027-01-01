@@ -1,4 +1,4 @@
-# TypeScript 7.1 suites outside the compiler runner: every baseline and its tier, `full` when tsc-rs's
+# TypeScript 7.1 suites outside the compiler runner: every baseline and its tier, `full` when ts-sabi's
 # baseline matches the reference byte for byte (scripts/suites_ts71.py --update). A tier is lowered only by a reviewed edit.
 api/encodeSourceFile.txt	full
 api/encodeSourceFileWithUnicodeEscapes.txt	full

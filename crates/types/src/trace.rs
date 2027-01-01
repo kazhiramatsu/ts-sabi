@@ -1,4 +1,4 @@
-//! Opt-in phase timing for the command-line compiler: with `TSRS_PHASE_TRACE`
+//! Opt-in phase timing for the command-line compiler: with `TS_SABI_PHASE_TRACE`
 //! set in the environment, every pipeline phase prints its wall time to
 //! stderr as `[phase] <name>: <ms>`, followed by the process memory when the
 //! binary registered a [`set_memory_probe`]. Off by default; the check is
@@ -7,7 +7,7 @@
 //! reports consecutive interval deltas. Attribute counters only at one worker
 //! and one checker, since they include every thread in the process.
 //!
-//! `TSRS_PHASE_TRACE=light` takes the same marks and nothing else: no memory
+//! `TS_SABI_PHASE_TRACE=light` takes the same marks and nothing else: no memory
 //! probe, no instruction count, no detail lines ([`detail`] is false), and
 //! nothing is written until [`flush`] prints the marks at the run's end. A
 //! mark of the full trace costs its phase a probe, a counter read and an
@@ -21,7 +21,7 @@
 use std::sync::OnceLock;
 use std::time::Instant;
 
-/// How `TSRS_PHASE_TRACE` asked for the trace.
+/// How `TS_SABI_PHASE_TRACE` asked for the trace.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Mode {
     Off,
@@ -54,7 +54,7 @@ pub fn set_memory_probe(probe: fn() -> MemorySample) {
     let _ = MEMORY_PROBE.set(probe);
 }
 
-/// What a value of `TSRS_PHASE_TRACE` asks for: unset, no trace; `light`,
+/// What a value of `TS_SABI_PHASE_TRACE` asks for: unset, no trace; `light`,
 /// the light form; any other value, the full form (as every value did
 /// before there were two).
 fn requested_mode(value: Option<&std::ffi::OsStr>) -> Mode {
@@ -68,11 +68,11 @@ fn requested_mode(value: Option<&std::ffi::OsStr>) -> Mode {
 fn mode() -> Mode {
     *MODE.get_or_init(|| {
         EPOCH.get_or_init(Instant::now);
-        requested_mode(std::env::var_os("TSRS_PHASE_TRACE").as_deref())
+        requested_mode(std::env::var_os("TS_SABI_PHASE_TRACE").as_deref())
     })
 }
 
-/// Whether phase tracing was requested through `TSRS_PHASE_TRACE`, in either
+/// Whether phase tracing was requested through `TS_SABI_PHASE_TRACE`, in either
 /// form: marks are taken.
 pub fn enabled() -> bool {
     mode() != Mode::Off

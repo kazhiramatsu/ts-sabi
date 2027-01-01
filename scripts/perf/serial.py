@@ -3,7 +3,7 @@
 
 serial.py OUT.jsonl BIN_LABEL=BIN[,..] CASE[,..] [--rounds N] [--warmup N]
 A binary whose label starts with "tsgo" or "tsrs" runs with --singleThreaded;
-any other runs with TSRS_WORKERS=1 TSRS_CHECKERS=1. CASE = project/variant.
+any other runs with TS_SABI_WORKERS=1 TS_SABI_CHECKERS=1. CASE = project/variant.
 One process at a time, each under /usr/bin/time -l. Per case, every binary
 first runs --warmup times unmeasured (default 1), then the binaries run
 interleaved for --rounds measured rounds (default 3). Each measured run is
@@ -20,7 +20,7 @@ to +2.5% of instructions on the small projects and +0.86 G on VS Code; with
 the base listed first, a single unwarmed round charged that to the base.
 """
 import json, os, re, statistics, subprocess, sys, time
-BENCH = os.path.expanduser(os.environ.get('TSRS_BENCH_ROOT', '~/dev/bench-corpora'))
+BENCH = os.path.expanduser(os.environ.get('TS_SABI_BENCH_ROOT', '~/dev/bench-corpora'))
 ROOTS = {
     'hono': 'hono', 'zod': 'zod', 'effect': 'effect.noindex/packages/effect',
     'ts': 'TypeScript-6.0/src/compiler', 'next': 'next.js/packages/next',
@@ -34,7 +34,7 @@ def run(label, binary, case):
     if label.startswith(('tsgo', 'tsrs')):
         cmd.append('--singleThreaded')
     else:
-        env['TSRS_WORKERS'] = '1'; env['TSRS_CHECKERS'] = '1'
+        env['TS_SABI_WORKERS'] = '1'; env['TS_SABI_CHECKERS'] = '1'
     t0 = time.perf_counter()
     p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env)
     wall = time.perf_counter() - t0

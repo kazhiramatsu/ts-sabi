@@ -627,7 +627,7 @@ pub(super) fn serialize_type_for_declaration_in_context(
                 .or_else(|| data.declarations().first().copied())
         })
     });
-    // tsgo's getSymbolOfDeclaration is nil where tsc-rs answers the unknown
+    // tsgo's getSymbolOfDeclaration is nil where ts-sabi answers the unknown
     // symbol, as for a variable named by a binding pattern.
     let symbol = match symbol {
         Some(symbol) => Some(symbol),

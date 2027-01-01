@@ -1,5 +1,5 @@
 //! The binary source-file format of TypeScript 7.1's API (tsgo
-//! `internal/api/encoder`, protocol 9), written from tsc-rs's syntax tree.
+//! `internal/api/encoder`, protocol 9), written from ts-sabi's syntax tree.
 //!
 //! An encoding is a 64-byte header, the string offsets, the string data
 //! (the file text, then the strings that are not slices of it), the
@@ -10,7 +10,7 @@
 //! elements are its children, and a node's JSDoc comments follow its
 //! children. tsgo's `encoder.go` documents each section.
 //!
-//! The tree is tsc-rs's, which keeps tsc's shapes where tsgo's parser
+//! The tree is ts-sabi's, which keeps tsc's shapes where tsgo's parser
 //! changed them. The encoder writes tsgo's shapes from it (`View`): a type
 //! heritage element as a TypeReference of an entity name, a nested
 //! namespace's implicit `export`, a JSDoc comment's text as a list of
@@ -951,7 +951,7 @@ pub(crate) const TEMPLATE_LITERAL_LIKE_FLAGS: u32 =
     UNTERMINATED | (1 << 12) | (1 << 10) | (1 << 3) | (1 << 11);
 
 /// tsgo `encodeFileReferences`: `[pos, end, fileName, resolutionMode, preserve]`
-/// tuples (tsc-rs keeps the references' positions in UTF-16).
+/// tuples (ts-sabi keeps the references' positions in UTF-16).
 fn encode_file_references<'a>(
     references: impl ExactSizeIterator<Item = (&'a tsc_syntax::FileReference, u32, bool)>,
     out: &mut Vec<u8>,
@@ -1019,7 +1019,7 @@ fn content_mapped_hash(info: &tsc_program::content_mapper::source::ContentMapped
 
 /// tsgo `encodeSpanMap`: `[virtualStart, virtualLength, originalStart,
 /// originalLength, kind]` tuples, with the features when they are not all
-/// of them (tsc-rs keeps the positions in UTF-16).
+/// of them (ts-sabi keeps the positions in UTF-16).
 fn encode_span_map(span_map: &tsc_diagnostics::spanmap::SpanMap, out: &mut Vec<u8>) -> u32 {
     let segments = span_map.segments();
     let offset = out.len() as u32;

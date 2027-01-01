@@ -147,8 +147,8 @@ def build(source, out, kind, jobs):
         # Fresh training each time, including after an object-cache hit.
         shutil.rmtree(out/'profiles', ignore_errors=True)
         pgo_build.instrumented_build(str(out), jobs,
-            packages=('tsc-rs-cli', 'tsc-rs-conformance'),
-            bins=('tsc-rs', 'conformance-ts71', 'suites-ts71'), **options)
+            packages=('ts-sabi-cli', 'ts-sabi-conformance'),
+            bins=('ts-sabi', 'conformance-ts71', 'suites-ts71'), **options)
         return
     flags = '' if kind == 'normal' else (
         f'-Cprofile-use={out}/merged.profdata -Cllvm-args=-pgo-warn-missing-function')
@@ -156,12 +156,12 @@ def build(source, out, kind, jobs):
         raise RuntimeError('missing merged training profile')
     tree = 'normal' if kind == 'normal' else 'optimized'
     binary = pgo_build.cargo_build(out/tree, flags, jobs, **options)
-    shutil.copy2(binary, out/'tsc-rs')
+    shutil.copy2(binary, out/'ts-sabi')
 
 
 def training_run(command, cwd, out, name, timeout, project=False):
     env = pgo_build.profile_environment(str(out/'profiles'), f'train-{name}-%p-%m.profraw')
-    env.update(TSRS_WORKERS='1', TSRS_CHECKERS='1', CARGO_NET_OFFLINE='true')
+    env.update(TS_SABI_WORKERS='1', TS_SABI_CHECKERS='1', CARGO_NET_OFFLINE='true')
     with (out/'logs'/f'{name}.log').open('w') as log:
         result = subprocess.run(list(map(str, command)), cwd=cwd, env=env,
                                 stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
@@ -221,7 +221,7 @@ def train(source, out, corpora, recipe):
         config = directory/'tsconfig.ci-pgo.json'
         if not config.is_file():
             raise RuntimeError(f'{name}: missing training tsconfig')
-        training_run([binary/'tsc-rs', '-p', config, '--noEmit', '--pretty', 'false'],
+        training_run([binary/'ts-sabi', '-p', config, '--noEmit', '--pretty', 'false'],
                      directory, out, name, 300, project=True)
     verify_corpus(corpora)
     write_json(out/'logs/training.json', dict(recipe=recipe, workers=1, checkers=1,
@@ -254,18 +254,18 @@ def package(source, out, corpora, kind, dist):
     overrides = [key for key in os.environ if key.startswith('CARGO_PROFILE_RELEASE_')]
     if overrides:
         raise RuntimeError(f'unrecorded release profile overrides: {overrides}')
-    name = f'tsc-rs-{host}-{kind}'
+    name = f'ts-sabi-{host}-{kind}'
     dist.mkdir(parents=True, exist_ok=True)
     stage = dist/name
     stage.mkdir()
-    shutil.copy2(out/'tsc-rs', stage/'tsc-rs')
+    shutil.copy2(out/'ts-sabi', stage/'ts-sabi')
     merged = out/'merged.profdata'
     flags = '' if kind == 'normal' else f'-Cprofile-use={merged} -Cllvm-args=-pgo-warn-missing-function'
     metadata = dict(schema=1, kind=kind, commit=commit, target=host, rustc=rustc,
                     toolchain=tomllib.loads((source/'rust-toolchain.toml').read_text())['toolchain'],
                     release_profile=settings, rustflags=flags,
                     recipe_sha256=sha256(Path(__file__)), helper_sha256=sha256(RECIPE_ROOT/'scripts/pgo_build.py'),
-                    cargo_lock_sha256=sha256(source/'Cargo.lock'), binary_sha256=sha256(stage/'tsc-rs'),
+                    cargo_lock_sha256=sha256(source/'Cargo.lock'), binary_sha256=sha256(stage/'ts-sabi'),
                     vendor_manifest_sha256=sha256(source/'vendor/typescript-native'/PROFILE/'manifest.json'),
                     corpus_sha256=sha256(corpora/'manifest.json'), training_corpus=corpus,
                     training=json.loads((out/'logs/training.json').read_text()) if kind == 'pgo' else None,
@@ -277,7 +277,7 @@ def package(source, out, corpora, kind, dist):
                              attempt=os.environ.get('GITHUB_RUN_ATTEMPT'), workflow_sha=os.environ.get('WORKFLOW_SHA')))
     write_json(stage/'BUILD.json', metadata)
     shutil.copy2(stage/'BUILD.json', dist/f'{name}.BUILD.json')
-    (stage/'SHA256SUMS').write_text(''.join(f'{sha256(stage/f)}  {f}\n' for f in ['tsc-rs', 'BUILD.json']))
+    (stage/'SHA256SUMS').write_text(''.join(f'{sha256(stage/f)}  {f}\n' for f in ['ts-sabi', 'BUILD.json']))
     with tarfile.open(dist/f'{name}.tar.gz', 'w:gz') as archive:
         archive.add(stage, arcname=name)
 

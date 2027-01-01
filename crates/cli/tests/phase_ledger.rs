@@ -30,18 +30,18 @@ const value: number = 1;
     )
     .unwrap();
     let run = |sidecar: bool| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_tsc-rs"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ts-sabi"));
         command
             .current_dir(&root)
             .args(["-p", "tsconfig.json", "--pretty", "false"])
-            .env("TSRS_WORKERS", "1")
-            .env("TSRS_CHECKERS", "1")
-            .env_remove("TSRS_PHASE_LEDGER")
-            .env_remove("TSRS_PHASE_LEDGER_CALIBRATE");
+            .env("TS_SABI_WORKERS", "1")
+            .env("TS_SABI_CHECKERS", "1")
+            .env_remove("TS_SABI_PHASE_LEDGER")
+            .env_remove("TS_SABI_PHASE_LEDGER_CALIBRATE");
         if sidecar {
             command
-                .env("TSRS_PHASE_LEDGER", root.join("ledger.jsonl"))
-                .env("TSRS_PHASE_LEDGER_CALIBRATE", "4");
+                .env("TS_SABI_PHASE_LEDGER", root.join("ledger.jsonl"))
+                .env("TS_SABI_PHASE_LEDGER_CALIBRATE", "4");
         }
         command.output().unwrap()
     };

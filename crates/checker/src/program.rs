@@ -294,7 +294,7 @@ impl PartialEq for DocumentAddress {
 /// The identity domain of every shared document: the process cache's library
 /// bundles and the documents of every [`DocumentRegistry`]. tsgo's parse
 /// cache hands a parse to any Program (a pointer belongs to no domain); one
-/// reclaiming domain gives tsc-rs the same reach, so Programs with different
+/// reclaiming domain gives ts-sabi the same reach, so Programs with different
 /// library sets share their sources, as do files a client created.
 pub fn shared_identity_domain() -> &'static IdentityDomain {
     static DOMAIN: std::sync::OnceLock<IdentityDomain> = std::sync::OnceLock::new();

@@ -3,7 +3,7 @@
 Small JavaScript (and a few TypeScript) projects whose answers tsgo's test
 suite does not cover: the shapes real projects use — nested `@type` casts,
 `@template` on arrows, `@import`, `@typedef` conditional types, `@overload`,
-`@property` without a type — collected while comparing tsc-rs's language
+`@property` without a type — collected while comparing ts-sabi's language
 server with tsgo's on webpack, svelte, SvelteKit, ESLint and prettier
 (docs/design/greenfield/slices/ts71-real-projects/README.md). Each case
 stores tsgo's own answers, so the check needs no tsgo.
@@ -39,12 +39,12 @@ reason.
 
 ## Checking
 
-`cargo test -p tsc-rs-cli --test jsdoc_corpus` (part of every crate's tests
-and of the hosted `rust` job) runs tsc-rs's command line and language server
+`cargo test -p ts-sabi-cli --test jsdoc_corpus` (part of every crate's tests
+and of the hosted `rust` job) runs ts-sabi's command line and language server
 on every case and compares with `expected/`. A difference whose id is not in
 `known.txt` fails; so does a `known.txt` id whose answer now matches (remove
 it — the ratchet moves only forward). `JSDOC_CORPUS_CASE=<name>` runs one
-case; `JSDOC_CORPUS_DUMP=<dir>` writes tsc-rs's answers next to tsgo's.
+case; `JSDOC_CORPUS_DUMP=<dir>` writes ts-sabi's answers next to tsgo's.
 
 ## Adding or refreshing a case
 

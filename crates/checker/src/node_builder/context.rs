@@ -142,7 +142,7 @@ impl NodeBuilderContext<'_> {
 /// The fake scope Blocks tsgo's `enterNewScope` puts above the enclosing
 /// declaration (`pushFakeScope`, checker/nodebuilderscopes.go:92-160): one
 /// "params" and one "typeParams" Block at most, each created by the first
-/// scope that needs it and reused by the scopes nested in it. tsc-rs keeps
+/// scope that needs it and reused by the scopes nested in it. ts-sabi keeps
 /// their locals in an overlay; this records their identities, because the
 /// Block that is the current enclosing declaration owns the serialized type
 /// cache (`b.links.Get(b.ctx.enclosingDeclaration).serializedTypes`).

@@ -31,7 +31,7 @@
 //! scaled by what the recorded files cost per unit of theirs.
 //!
 //! A profile is text, and whoever runs the check keeps it (the command line
-//! names its file with `TSRS_LANE_PROFILE`): [`LaneProfile::parse`] before the
+//! names its file with `TS_SABI_LANE_PROFILE`): [`LaneProfile::parse`] before the
 //! check, [`LaneProfile::take_update`] after it. A check without a profile
 //! measures nothing, and its dealing is the reference's.
 
@@ -67,7 +67,7 @@ pub(crate) fn counted(state: &crate::state::CheckerState<'_>) -> u64 {
         |sum, (&count, weight)| sum.wrapping_add(count.wrapping_mul(weight)),
     )
 }
-const HEADER: &str = "# tsc-rs lane profile 1: work-clock cost, text length, file";
+const HEADER: &str = "# ts-sabi lane profile 1: work-clock cost, text length, file";
 
 /// The recorded costs of a Program's files and, after a check, what there is
 /// to record anew.

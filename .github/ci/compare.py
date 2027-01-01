@@ -9,7 +9,7 @@ usage: compare.py prepare PROJECT DIRECTORY
 locked dependencies without running their scripts and writes the two
 configurations the comparison uses.
 
-`project` runs the compilers BASE/tsc-rs and HEAD/tsc-rs on it. With one
+`project` runs the compilers BASE/compiler and HEAD/compiler on it. With one
 worker and one checker, with four of each and at the default settings, the
 exit code, stdout, stderr and every emitted file must be the same. Under the
 fast preset a diagnostic may depend on the order the files are checked in, so
@@ -102,13 +102,22 @@ PROJECTS = {
 NO_EMIT_CONFIG = "tsconfig.compare-noemit.json"
 EMIT_CONFIG = "tsconfig.compare-emit.json"
 
+# The compiler's environment variables; a revision from before its rename to
+# ts-sabi (January 2027) reads them under the second prefix.
+PREFIXES = ("TS_SABI_", "TSRS_")
+
+
+def variables(**settings):
+    return {prefix + name: value for prefix in PREFIXES for name, value in settings.items()}
+
+
 # With these settings a compiler gives one answer in every run.
 FIXED = {
-    "1 worker, 1 checker": {"TSRS_WORKERS": "1", "TSRS_CHECKERS": "1"},
-    "4 workers, 4 checkers": {"TSRS_WORKERS": "4", "TSRS_CHECKERS": "4"},
+    "1 worker, 1 checker": variables(WORKERS="1", CHECKERS="1"),
+    "4 workers, 4 checkers": variables(WORKERS="4", CHECKERS="4"),
     "default": {},
 }
-PRESET = {"TSRS_FAST": "1"}
+PRESET = variables(FAST="1")
 PRESET_RUNS = 5
 # zod has answers that come in one run of 3 and of 60, so 5 runs may miss a
 # common one by chance.
@@ -185,7 +194,7 @@ def digest(data):
 
 
 def compile_project(binary, directory, config, settings, out=None, arguments=()):
-    environment = {name: value for name, value in os.environ.items() if not name.startswith("TSRS_")}
+    environment = {name: value for name, value in os.environ.items() if not name.startswith(PREFIXES)}
     environment.update(settings)
     command = [str(binary), "-p", config, "--pretty", "false", *arguments]
     if out is not None:
@@ -272,7 +281,7 @@ def compare_project(project, directory, base, head):
         out = Path(scratch) / "out"
         for name, settings in FIXED.items():
             for mode, config, target in (("--noEmit", NO_EMIT_CONFIG, None), ("emit", EMIT_CONFIG, out)):
-                old, new = (compile_project(side / "tsc-rs", directory, config, settings, target)
+                old, new = (compile_project(side / "compiler", directory, config, settings, target)
                             for side in (base, head))
                 verdict = difference(old, new)
                 if target is not None and not old.files:
@@ -280,13 +289,13 @@ def compare_project(project, directory, base, head):
                 record(f"{mode}, {name}", verdict,
                        f"exit {old.exit}, {len(old.stdout.splitlines())} lines, {len(old.files)} files")
         for mode, config, target in (("--noEmit", NO_EMIT_CONFIG, None), ("emit", EMIT_CONFIG, out)):
-            old, new = preset_runs(*(functools.partial(compile_project, side / "tsc-rs", directory, config, PRESET, target)
+            old, new = preset_runs(*(functools.partial(compile_project, side / "compiler", directory, config, PRESET, target)
                                      for side in (base, head)))
             distinct = [len({answer.printed for answer in answers}) for answers in (old, new)]
             record(f"{mode}, preset", preset_difference(old, new),
                    f"{len(old)} runs each, {distinct[0]} and {distinct[1]} distinct answers")
 
-    old, new = (counters(compile_project(side / "tsc-rs", directory, NO_EMIT_CONFIG, FIXED["1 worker, 1 checker"],
+    old, new = (counters(compile_project(side / "compiler", directory, NO_EMIT_CONFIG, FIXED["1 worker, 1 checker"],
                                          arguments=("--extendedDiagnostics",))) for side in (base, head))
     enough = new.get("Files", 0) >= project.files
     record("program size", None if enough else f"{new.get('Files')} files, expected at least {project.files}",

@@ -677,7 +677,7 @@ fn keyof_takes_the_getter_visibility_of_an_accessor_pair() {
 /// origin asked), so the elaboration names `keyof C` when C is an alias and
 /// the union when it is an interface. tsgo `aa814927` over these two files
 /// (`--singleThreaded --extendedDiagnostics`, `strict`, `noLib`, `types: []`)
-/// reports the two errors below and `Types: 96`. tsc-rs counts one type
+/// reports the two errors below and `Types: 96`. ts-sabi counts one type
 /// fewer in every program: tsgo's `resolvingDefaultType` singleton is the
 /// checker's in-progress set here, not a type. The result is cached per
 /// (type, include, includeOrigin), so the origin is made once although the

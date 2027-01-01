@@ -3313,7 +3313,7 @@ fn js_number_to_string(text: &str) -> String {
     // >= 1e21 exponent form (and expands small exponents), which
     // fabricated member names like "9671406556917009000000000" for
     // `9.671406556917009e+24:` keys — the canonical formatter in
-    // tsc-rs-types is the ECMA algorithm.
+    // ts-sabi-types is the ECMA algorithm.
     match text.parse::<f64>() {
         Ok(value) => tsc_types::js_number_to_string(value),
         Err(_) => "NaN".to_owned(),

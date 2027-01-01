@@ -29,7 +29,7 @@ crate::id_type!(
 );
 
 crate::id_type!(
-    /// tsc Symbol id space. Lives in tsc-rs-types so Type.symbol can point
+    /// tsc Symbol id space. Lives in ts-sabi-types so Type.symbol can point
     /// at binder/checker symbols without a dependency cycle; the binder
     /// re-exports it and owns the arena.
     /// Its index is a position in the symbol identity space: persistent

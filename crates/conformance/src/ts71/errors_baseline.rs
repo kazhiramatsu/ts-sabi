@@ -1,13 +1,13 @@
 //! The native runner's error baseline (`GetErrorBaseline` in
-//! `tsc/internal/testutil/tsbaseline/error_baseline.go`) rendered from tsc-rs
+//! `tsc/internal/testutil/tsbaseline/error_baseline.go`) rendered from ts-sabi
 //! diagnostics, so a configuration can be compared with its `.errors.txt`
 //! byte for byte, as the upstream test does. A `@pretty` baseline opens with
 //! the pretty diagnostics (`FormatDiagnosticsWithColorAndContext`) and ends
 //! with the error summary (`WriteErrorSummaryText`).
 //!
 //! The runner works on UTF-8 byte offsets and counts squiggles in characters;
-//! tsc-rs positions are UTF-16 offsets and are converted through the file
-//! text. Diagnostics keep tsc-rs's order (`sortAndDeduplicateDiagnostics`).
+//! ts-sabi positions are UTF-16 offsets and are converted through the file
+//! text. Diagnostics keep ts-sabi's order (`sortAndDeduplicateDiagnostics`).
 //! The native order (`ast.CompareDiagnostics`) agrees with it except between
 //! diagnostics with equal file, span and code, which it orders by message key
 //! and arguments rather than text.

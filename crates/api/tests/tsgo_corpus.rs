@@ -2,8 +2,8 @@
 //!
 //! ```text
 //! scripts/api_encoder_dump.py corpus <dir>
-//! TSRS_API_CORPUS=<dir>/corpus.tsv TSRS_API_TSGO=<dir> TSRS_API_REPORT=<file> \
-//!     cargo test -p tsc-rs-api --test tsgo_corpus -- --ignored --nocapture
+//! TS_SABI_API_CORPUS=<dir>/corpus.tsv TS_SABI_API_TSGO=<dir> TS_SABI_API_REPORT=<file> \
+//!     cargo test -p ts-sabi-api --test tsgo_corpus -- --ignored --nocapture
 //! ```
 //!
 //! Each list line is `<index>\t<file name>\t<path on disk>`; `<dir>/<index>.bin`
@@ -23,9 +23,9 @@ use common::{difference, dump, encode, read_u32, sections};
 #[test]
 #[ignore = "needs tsgo's encodings of a corpus (see the module documentation)"]
 fn tsgo_corpus() {
-    let list = std::env::var("TSRS_API_CORPUS").expect("TSRS_API_CORPUS");
-    let tsgo = std::env::var("TSRS_API_TSGO").expect("TSRS_API_TSGO");
-    let report_path = std::env::var("TSRS_API_REPORT").expect("TSRS_API_REPORT");
+    let list = std::env::var("TS_SABI_API_CORPUS").expect("TS_SABI_API_CORPUS");
+    let tsgo = std::env::var("TS_SABI_API_TSGO").expect("TS_SABI_API_TSGO");
+    let report_path = std::env::var("TS_SABI_API_REPORT").expect("TS_SABI_API_REPORT");
     let mut same = 0;
     let mut categories: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     let list = std::fs::read_to_string(list).unwrap();
@@ -37,7 +37,7 @@ fn tsgo_corpus() {
             fields.next().unwrap(),
         );
         let Ok(text) = String::from_utf8(std::fs::read(disk).unwrap()) else {
-            // tsc-rs's files are text; a UTF-16 or binary case file is
+            // ts-sabi's files are text; a UTF-16 or binary case file is
             // decoded by the harness before parsing.
             categories
                 .entry("skipped: not UTF-8".to_owned())
@@ -47,7 +47,7 @@ fn tsgo_corpus() {
         };
         let theirs = std::fs::read(format!("{tsgo}/{index}.bin")).unwrap();
         let ours = std::panic::catch_unwind(|| encode(name, &text));
-        if let (Ok(ours), Ok(filter)) = (&ours, std::env::var("TSRS_API_DUMP")) {
+        if let (Ok(ours), Ok(filter)) = (&ours, std::env::var("TS_SABI_API_DUMP")) {
             if name.contains(&filter) {
                 std::fs::write(format!("{report_path}.{index}.tsrs.txt"), dump(ours)).unwrap();
                 std::fs::write(format!("{report_path}.{index}.tsgo.txt"), dump(&theirs)).unwrap();
@@ -94,13 +94,13 @@ fn tsgo_corpus() {
 }
 
 /// Prints the strings and extended data that differ for the files named
-/// in TSRS_API_STRINGS (`index,index,...`).
+/// in TS_SABI_API_STRINGS (`index,index,...`).
 #[test]
 #[ignore = "needs tsgo's encodings of a corpus (see the module documentation)"]
 fn tsgo_corpus_strings() {
-    let list = std::fs::read_to_string(std::env::var("TSRS_API_CORPUS").unwrap()).unwrap();
-    let tsgo = std::env::var("TSRS_API_TSGO").unwrap();
-    let wanted: Vec<String> = std::env::var("TSRS_API_STRINGS")
+    let list = std::fs::read_to_string(std::env::var("TS_SABI_API_CORPUS").unwrap()).unwrap();
+    let tsgo = std::env::var("TS_SABI_API_TSGO").unwrap();
+    let wanted: Vec<String> = std::env::var("TS_SABI_API_STRINGS")
         .unwrap()
         .split(',')
         .map(str::to_owned)
@@ -136,14 +136,14 @@ fn tsgo_corpus_strings() {
         println!("== {name}");
         for (i, (x, y)) in a.iter().zip(&b).enumerate() {
             if x != y {
-                println!("  string {i}: tsc-rs {x:?}\n            tsgo   {y:?}");
+                println!("  string {i}: ts-sabi {x:?}\n            tsgo   {y:?}");
             }
         }
         let (x, y) = (sections(&ours).extended, sections(&theirs).extended);
         for i in 0..x.len().min(y.len()) / 4 {
             if read_u32(x, i * 4) != read_u32(y, i * 4) {
                 println!(
-                    "  extended word {i}: tsc-rs {:#x} tsgo {:#x}",
+                    "  extended word {i}: ts-sabi {:#x} tsgo {:#x}",
                     read_u32(x, i * 4),
                     read_u32(y, i * 4)
                 );

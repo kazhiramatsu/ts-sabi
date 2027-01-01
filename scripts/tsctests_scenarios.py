@@ -106,7 +106,7 @@ def record(output):
         patch(copy)
         env = typescript7.environment()
         env["GOWORK"] = str(upstream / "go.work")
-        env["TSRS_TSCTESTS_DUMP"] = str(output)
+        env["TS_SABI_TSCTESTS_DUMP"] = str(output)
         command = ["go", "-C", str(upstream / "tsc"), "test",
                    "./internal/execute/tsrsdump", "-count=1", "-run", RUN, "-skip", SKIP]
         if sys.platform == "darwin" and shutil.which("taskpolicy"):

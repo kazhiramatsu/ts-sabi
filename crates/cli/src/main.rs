@@ -69,7 +69,7 @@ fn collect_memory() {
     tsc_store::shared_text::collect_text_heap();
 }
 
-/// The process memory `TSRS_PHASE_TRACE` prints, from mimalloc's accounting.
+/// The process memory `TS_SABI_PHASE_TRACE` prints, from mimalloc's accounting.
 fn memory_sample() -> tsc_types::trace::MemorySample {
     let (mut elapsed, mut user, mut system, mut faults) = (0, 0, 0, 0);
     let mut sample = tsc_types::trace::MemorySample::default();
@@ -98,7 +98,7 @@ fn memory_sample() -> tsc_types::trace::MemorySample {
 fn run_on_worker_stack<T: Send>(work: impl Fn() -> T + Sync) -> T {
     std::thread::scope(|scope| {
         match std::thread::Builder::new()
-            .name("tsc-rs-main".to_owned())
+            .name("ts-sabi-main".to_owned())
             .stack_size(tsc_program::WORKER_STACK_BYTES)
             .spawn_scoped(scope, || {
                 tsc_program::run_thread_start_hook();

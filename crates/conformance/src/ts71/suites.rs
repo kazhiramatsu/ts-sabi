@@ -18,7 +18,7 @@
 //! parsed sources ([`api`]).
 //!
 //! lsp (`fourslash`): tsgo's language server transcripts from its fourslash
-//! tests; a scenario is full when every response of tsc-rs's server has the
+//! tests; a scenario is full when every response of ts-sabi's server has the
 //! digest of tsgo's ([`lsp`]).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -315,7 +315,7 @@ fn unproduced_references(
                     suite,
                     baseline: name,
                     outcome: SuiteOutcome::Mismatch,
-                    detail: Some("tsc-rs does not produce this baseline".to_owned()),
+                    detail: Some("ts-sabi does not produce this baseline".to_owned()),
                     responses: BTreeMap::new(),
                 });
             }

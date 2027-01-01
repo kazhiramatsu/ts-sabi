@@ -5,7 +5,7 @@ use tsc_arena::{owner_of, SharedArena, BLOCK_BYTES};
 
 #[test]
 fn shuffle_probe() {
-    if std::env::var_os("TSRS_ARENA_SHUFFLE_PROBE").is_none() {
+    if std::env::var_os("TS_SABI_ARENA_SHUFFLE_PROBE").is_none() {
         return;
     }
     let arena = SharedArena::new(41);
@@ -30,8 +30,8 @@ fn two_seed_processes_issue_different_handles() {
                 "--nocapture",
                 "--test-threads=1",
             ])
-            .env("TSRS_ARENA_SHUFFLE_PROBE", "1")
-            .env("TSRS_ARENA_SHUFFLE_SEED", seed.to_string())
+            .env("TS_SABI_ARENA_SHUFFLE_PROBE", "1")
+            .env("TS_SABI_ARENA_SHUFFLE_SEED", seed.to_string())
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&output.stdout);

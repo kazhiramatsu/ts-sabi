@@ -1,12 +1,12 @@
 #!/bin/zsh
 # Measure candidate binaries against a base: retired instructions (serial.py, 1 thread, the 8 bench projects, warm-up 1 + ROUNDS
 # rounds; default 3, use ROUNDS=9 for sub-1% deltas and compare the low mode) and output identity (diffout.py, 8 projects).
-# usage: [ROUNDS=9] scripts/perf/measure-patches.sh BASE_NAME CANDIDATE_NAME...   (names in $TSRS_PERF_ROOT/bin)
-# Roots: TSRS_REPO, TSRS_PERF_ROOT (default $TSRS_REPO/target/perf), TSRS_BENCH_ROOT (default ~/dev/bench-corpora).
+# usage: [ROUNDS=9] scripts/perf/measure-patches.sh BASE_NAME CANDIDATE_NAME...   (names in $TS_SABI_PERF_ROOT/bin)
+# Roots: TS_SABI_REPO, TS_SABI_PERF_ROOT (default $TS_SABI_REPO/target/perf), TS_SABI_BENCH_ROOT (default ~/dev/bench-corpora).
 set -u
 HERE=${0:A:h}
-REPO=${TSRS_REPO:-${HERE:h:h}}
-PERF=${TSRS_PERF_ROOT:-$REPO/target/perf}
+REPO=${TS_SABI_REPO:-${HERE:h:h}}
+PERF=${TS_SABI_PERF_ROOT:-$REPO/target/perf}
 BIN=$PERF/bin
 OUT=$PERF/results
 BASE=$1; shift

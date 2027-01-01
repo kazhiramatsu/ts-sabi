@@ -1,10 +1,10 @@
 [package]
-name = "tsc-rs-xtask"
+name = "ts-sabi-xtask"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-[package.metadata.tsc-rs]
+[package.metadata.ts-sabi]
 role = "xtask"
 
 [[bin]]

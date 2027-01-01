@@ -7,7 +7,7 @@ usage: syntax_fingerprint.py [--corpus conformance|bench|all] [--out FILE]
                              [--compare BASELINE [--against CURRENT]] [--list]
 
 Runs crates/binder/examples/syntax_fingerprint.rs (build it first:
-`nice -n 20 cargo build --release -j 1 -p tsc-rs-binder --example syntax_fingerprint`)
+`nice -n 20 cargo build --release -j 1 -p ts-sabi-binder --example syntax_fingerprint`)
 over (a) the vendored conformance corpus (the bundled libraries, the test
 library and every compiler and conformance case file, each read whole) and (b)
 the source files of the eight bench projects under --bench-root (their
@@ -86,7 +86,7 @@ def run(args, corpora):
     if not args.binary.exists():
         raise SystemExit(
             f"{args.binary} does not exist: "
-            "nice -n 20 cargo build --release -j 1 -p tsc-rs-binder --example syntax_fingerprint"
+            "nice -n 20 cargo build --release -j 1 -p ts-sabi-binder --example syntax_fingerprint"
         )
     rows = []
     if "conformance" in corpora:

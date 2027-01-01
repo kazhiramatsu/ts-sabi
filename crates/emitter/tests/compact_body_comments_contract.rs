@@ -187,7 +187,7 @@ fn compact_body_comments_match_typescript() {
         }
         captures.push(json!({"case_id":case["case_id"], "repetitions":[first, second]}));
     }
-    if let Some(path) = std::env::var_os("TSC_RS_COMPACT_BODY_CAPTURE") {
+    if let Some(path) = std::env::var_os("TS_SABI_COMPACT_BODY_CAPTURE") {
         use std::io::Write;
         let mut file = std::fs::OpenOptions::new()
             .write(true)

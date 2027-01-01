@@ -285,13 +285,13 @@ jobs:
                       corpus_sha256=hashlib.sha256((out/'corpus-manifest.json').read_bytes()).hexdigest(),
                       vendor_manifest_sha256=hashlib.sha256((Path('vendor/typescript-native') /
                           os.environ['PROFILE'] / 'manifest.json').read_bytes()).hexdigest(),
-                      binary_sha256=hashlib.sha256((out/'tsc-rs').read_bytes()).hexdigest())
+                      binary_sha256=hashlib.sha256((out/'ts-sabi').read_bytes()).hexdigest())
           if (out/'merged.profdata').is_file():
               meta['profdata_sha256'] = hashlib.sha256((out/'merged.profdata').read_bytes()).hexdigest()
           (out/'metadata.json').write_text(json.dumps(meta, indent=2) + '\n')
           PY
           # Preserve the executable mode across artifact upload/download.
-          tar -czf "../build-$SIDE.tar.gz" -C target/pgo tsc-rs metadata.json corpus-manifest.json
+          tar -czf "../build-$SIDE.tar.gz" -C target/pgo ts-sabi metadata.json corpus-manifest.json
           df -h .
       - name: Save normal objects when target caching is enabled
         if: >-

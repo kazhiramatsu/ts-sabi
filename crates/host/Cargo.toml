@@ -1,10 +1,10 @@
 [package]
-name = "tsc-rs-host"
+name = "ts-sabi-host"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-[package.metadata.tsc-rs]
+[package.metadata.ts-sabi]
 role = "host"
 
 [lib]

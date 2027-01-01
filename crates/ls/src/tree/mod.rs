@@ -1,4 +1,4 @@
-//! tsgo's syntax tree as tsc-rs's presents it: tsc-rs keeps tsc's shapes
+//! tsgo's syntax tree as ts-sabi's presents it: ts-sabi keeps tsc's shapes
 //! where tsgo's parser changed them, and a [`View`] stands for each node or
 //! NodeList of tsgo's tree, in tsgo's visitor order (the API's encoder, the
 //! language service's token navigation). Kinds and node flags are tsgo's
@@ -43,7 +43,7 @@ pub enum Property {
     HeritageTypes(Option<NodeArrayId>),
 }
 
-/// A node or NodeList of tsgo's tree, as tsc-rs's tree presents it. tsgo's
+/// A node or NodeList of tsgo's tree, as ts-sabi's tree presents it. tsgo's
 /// parser builds some shapes tsc's does not; these views stand for them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum View {
@@ -83,7 +83,7 @@ pub enum Elements {
 }
 
 impl View {
-    /// The tsc-rs node an index of this view resolves to.
+    /// The ts-sabi node an index of this view resolves to.
     pub fn node(self) -> Option<NodeId> {
         match self {
             View::Node(id)
@@ -335,7 +335,7 @@ impl<'a> Tree<'a> {
     /// TypeScript file tsgo parses a host's JSDoc comments when they are
     /// first read, with a new parser and none of the host's context (unless
     /// they have a `@see` or `@link` tag, which it parses with the host).
-    /// tsc-rs parses them with the host's context, as tsc does.
+    /// ts-sabi parses them with the host's context, as tsc does.
     pub fn lazy_js_doc_context(&self, id: NodeId) -> u32 {
         if self.javascript {
             return 0;
@@ -543,7 +543,7 @@ pub struct ListNodes<'t> {
     tree: &'t Tree<'t>,
     nodes: &'t [NodeId],
     elements: Elements,
-    /// The node after `nodes` that tsc-rs's tree does not keep.
+    /// The node after `nodes` that ts-sabi's tree does not keep.
     last: Option<View>,
 }
 
@@ -682,7 +682,7 @@ pub fn common_data(node: &Node) -> u32 {
     }
 }
 
-/// tsc NodeFlags (tsc-rs's) and tsgo's numbers of the same flags. tsgo
+/// tsc NodeFlags (ts-sabi's) and tsgo's numbers of the same flags. tsgo
 /// renumbered them, dropped tsc's module-keyword flags (`Namespace` and
 /// `GlobalAugmentation` are its ModuleDeclaration keyword, a nested
 /// declaration has an implicit `export` instead of `NestedNamespace`) and
@@ -723,7 +723,7 @@ pub const NODE_FLAGS: [(i32, u32); 24] = [
     (NodeFlags::UNREACHABLE.bits(), 1 << 27),
 ];
 
-/// tsc NodeFlags (tsc-rs's) to tsgo's ([`NODE_FLAGS`]).
+/// tsc NodeFlags (ts-sabi's) to tsgo's ([`NODE_FLAGS`]).
 pub fn mapped_node_flags(flags: i32) -> u32 {
     NODE_FLAGS
         .iter()
@@ -758,7 +758,7 @@ pub fn js_doc_text_has_tag(text: &str, tags: &[&str]) -> bool {
 }
 
 impl Tree<'_> {
-    /// tsgo's flags of a tsc-rs node. A TypeScript file's host has
+    /// tsgo's flags of a ts-sabi node. A TypeScript file's host has
     /// `PossiblyContainsDeprecatedTag` when one of its JSDoc comments has a
     /// `@deprecated` tag by tsgo's scanner text check (tsgo parses those
     /// comments lazily); a JavaScript file's when a parsed tag is one.

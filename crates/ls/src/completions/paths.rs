@@ -3,7 +3,7 @@
 //! reference may name (`getStringLiteralCompletionsFromModuleNames`,
 //! `getTripleSlashReferenceCompletions`).
 //!
-//! tsc-rs's program keeps no host once loaded, so tsgo's `Program`
+//! ts-sabi's program keeps no host once loaded, so tsgo's `Program`
 //! questions about package.json files (`GetPackageJsonInfo`,
 //! `GetNearestAncestorDirectoryWithPackageJson`) read the manifests through
 //! the language service's host, as tsgo's program reads them through its
@@ -1386,7 +1386,7 @@ impl Completions<'_, '_, '_> {
     }
 
     /// tsgo `ForEachAncestorDirectoryPathStoppingAtGlobalCache`'s
-    /// directories: `directory` and its ancestors (tsc-rs's programs keep
+    /// directories: `directory` and its ancestors (ts-sabi's programs keep
     /// no global typings cache).
     fn ancestors_stopping_at_global_cache(&self, directory: &str) -> Vec<String> {
         let mut ancestors = Vec::new();

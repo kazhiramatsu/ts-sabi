@@ -764,51 +764,51 @@ dependencies = [
 ]
 
 [[package]]
-name = "tsc-rs-api"
+name = "ts-sabi-api"
 version = "0.1.0"
 dependencies = [
  "base64",
  "serde",
  "serde_json",
- "tsc-rs-binder",
- "tsc-rs-checker",
- "tsc-rs-compiler",
- "tsc-rs-diagnostics",
- "tsc-rs-emitter",
- "tsc-rs-harness",
- "tsc-rs-host",
- "tsc-rs-ls",
- "tsc-rs-lsproto",
- "tsc-rs-program",
- "tsc-rs-project",
- "tsc-rs-syntax",
- "tsc-rs-types",
+ "ts-sabi-binder",
+ "ts-sabi-checker",
+ "ts-sabi-compiler",
+ "ts-sabi-diagnostics",
+ "ts-sabi-emitter",
+ "ts-sabi-harness",
+ "ts-sabi-host",
+ "ts-sabi-ls",
+ "ts-sabi-lsproto",
+ "ts-sabi-program",
+ "ts-sabi-project",
+ "ts-sabi-syntax",
+ "ts-sabi-types",
  "xxhash-rust",
 ]
 
 [[package]]
-name = "tsc-rs-arena"
+name = "ts-sabi-arena"
 version = "0.1.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
-name = "tsc-rs-binder"
+name = "ts-sabi-binder"
 version = "0.1.0"
 dependencies = [
  "hashbrown 0.16.1",
  "indexmap",
  "rustc-hash",
  "smallvec",
- "tsc-rs-diagnostics",
- "tsc-rs-store",
- "tsc-rs-syntax",
- "tsc-rs-types",
+ "ts-sabi-diagnostics",
+ "ts-sabi-store",
+ "ts-sabi-syntax",
+ "ts-sabi-types",
 ]
 
 [[package]]
-name = "tsc-rs-checker"
+name = "ts-sabi-checker"
 version = "0.1.0"
 dependencies = [
  "hashbrown 0.16.1",
@@ -816,32 +816,32 @@ dependencies = [
  "rustc-hash",
  "self_cell",
  "serde_json",
- "tsc-rs-arena",
- "tsc-rs-binder",
- "tsc-rs-diagnostics",
- "tsc-rs-emitter",
- "tsc-rs-program",
- "tsc-rs-syntax",
- "tsc-rs-types",
+ "ts-sabi-arena",
+ "ts-sabi-binder",
+ "ts-sabi-diagnostics",
+ "ts-sabi-emitter",
+ "ts-sabi-program",
+ "ts-sabi-syntax",
+ "ts-sabi-types",
 ]
 
 [[package]]
-name = "tsc-rs-cli"
+name = "ts-sabi-cli"
 version = "0.1.0"
 dependencies = [
  "libc",
  "libmimalloc-sys",
  "serde_json",
- "tsc-rs-api",
- "tsc-rs-compiler",
- "tsc-rs-lsp",
- "tsc-rs-program",
- "tsc-rs-store",
- "tsc-rs-types",
+ "ts-sabi-api",
+ "ts-sabi-compiler",
+ "ts-sabi-lsp",
+ "ts-sabi-program",
+ "ts-sabi-store",
+ "ts-sabi-types",
 ]
 
 [[package]]
-name = "tsc-rs-compiler"
+name = "ts-sabi-compiler"
 version = "0.1.0"
 dependencies = [
  "base64",
@@ -852,78 +852,78 @@ dependencies = [
  "serde_json",
  "sha2",
  "stats_alloc",
- "tsc-rs-binder",
- "tsc-rs-checker",
- "tsc-rs-diagnostics",
- "tsc-rs-emitter",
- "tsc-rs-harness",
- "tsc-rs-host",
- "tsc-rs-incremental",
- "tsc-rs-program",
- "tsc-rs-store",
- "tsc-rs-syntax",
- "tsc-rs-types",
+ "ts-sabi-binder",
+ "ts-sabi-checker",
+ "ts-sabi-diagnostics",
+ "ts-sabi-emitter",
+ "ts-sabi-harness",
+ "ts-sabi-host",
+ "ts-sabi-incremental",
+ "ts-sabi-program",
+ "ts-sabi-store",
+ "ts-sabi-syntax",
+ "ts-sabi-types",
  "zstd",
 ]
 
 [[package]]
-name = "tsc-rs-conformance"
+name = "ts-sabi-conformance"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide",
  "serde",
  "serde_json",
  "sha2",
- "tsc-rs-api",
- "tsc-rs-checker",
- "tsc-rs-compiler",
- "tsc-rs-diagnostics",
- "tsc-rs-emitter",
- "tsc-rs-harness",
- "tsc-rs-host",
- "tsc-rs-incremental",
- "tsc-rs-lsp",
- "tsc-rs-program",
- "tsc-rs-types",
+ "ts-sabi-api",
+ "ts-sabi-checker",
+ "ts-sabi-compiler",
+ "ts-sabi-diagnostics",
+ "ts-sabi-emitter",
+ "ts-sabi-harness",
+ "ts-sabi-host",
+ "ts-sabi-incremental",
+ "ts-sabi-lsp",
+ "ts-sabi-program",
+ "ts-sabi-types",
 ]
 
 [[package]]
-name = "tsc-rs-diagnostics"
+name = "ts-sabi-diagnostics"
 version = "0.1.0"
 dependencies = [
  "memchr",
  "rustc-hash",
- "tsc-rs-store",
+ "ts-sabi-store",
 ]
 
 [[package]]
-name = "tsc-rs-emitter"
+name = "ts-sabi-emitter"
 version = "0.1.0"
 dependencies = [
  "memchr",
  "rustc-hash",
  "serde_json",
- "tsc-rs-binder",
- "tsc-rs-diagnostics",
- "tsc-rs-program",
- "tsc-rs-syntax",
- "tsc-rs-types",
+ "ts-sabi-binder",
+ "ts-sabi-diagnostics",
+ "ts-sabi-program",
+ "ts-sabi-syntax",
+ "ts-sabi-types",
 ]
 
 [[package]]
-name = "tsc-rs-harness"
+name = "ts-sabi-harness"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "tsc-rs-diagnostics",
- "tsc-rs-host",
- "tsc-rs-program",
+ "ts-sabi-diagnostics",
+ "ts-sabi-host",
+ "ts-sabi-program",
 ]
 
 [[package]]
-name = "tsc-rs-host"
+name = "ts-sabi-host"
 version = "0.1.0"
 dependencies = [
  "base64",
@@ -931,60 +931,60 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
- "tsc-rs-diagnostics",
+ "ts-sabi-diagnostics",
 ]
 
 [[package]]
-name = "tsc-rs-incremental"
+name = "ts-sabi-incremental"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "tsc-rs-diagnostics",
- "tsc-rs-program",
- "tsc-rs-types",
+ "ts-sabi-diagnostics",
+ "ts-sabi-program",
+ "ts-sabi-types",
  "xxhash-rust",
 ]
 
 [[package]]
-name = "tsc-rs-ls"
+name = "ts-sabi-ls"
 version = "0.1.0"
 dependencies = [
  "memchr",
  "rustc-hash",
  "serde",
  "serde_json",
- "tsc-rs-binder",
- "tsc-rs-checker",
- "tsc-rs-compiler",
- "tsc-rs-diagnostics",
- "tsc-rs-emitter",
- "tsc-rs-host",
- "tsc-rs-lsproto",
- "tsc-rs-program",
- "tsc-rs-syntax",
- "tsc-rs-types",
+ "ts-sabi-binder",
+ "ts-sabi-checker",
+ "ts-sabi-compiler",
+ "ts-sabi-diagnostics",
+ "ts-sabi-emitter",
+ "ts-sabi-host",
+ "ts-sabi-lsproto",
+ "ts-sabi-program",
+ "ts-sabi-syntax",
+ "ts-sabi-types",
 ]
 
 [[package]]
-name = "tsc-rs-lsp"
+name = "ts-sabi-lsp"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "tsc-rs-api",
- "tsc-rs-compiler",
- "tsc-rs-diagnostics",
- "tsc-rs-harness",
- "tsc-rs-host",
- "tsc-rs-ls",
- "tsc-rs-lsproto",
- "tsc-rs-program",
- "tsc-rs-project",
- "tsc-rs-types",
+ "ts-sabi-api",
+ "ts-sabi-compiler",
+ "ts-sabi-diagnostics",
+ "ts-sabi-harness",
+ "ts-sabi-host",
+ "ts-sabi-ls",
+ "ts-sabi-lsproto",
+ "ts-sabi-program",
+ "ts-sabi-project",
+ "ts-sabi-types",
 ]
 
 [[package]]
-name = "tsc-rs-lsproto"
+name = "ts-sabi-lsproto"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -992,42 +992,42 @@ dependencies = [
 ]
 
 [[package]]
-name = "tsc-rs-program"
+name = "ts-sabi-program"
 version = "0.1.0"
 dependencies = [
  "memchr",
  "rustc-hash",
  "serde",
  "serde_json",
- "tsc-rs-binder",
- "tsc-rs-diagnostics",
- "tsc-rs-host",
- "tsc-rs-syntax",
- "tsc-rs-types",
+ "ts-sabi-binder",
+ "ts-sabi-diagnostics",
+ "ts-sabi-host",
+ "ts-sabi-syntax",
+ "ts-sabi-types",
  "xxhash-rust",
 ]
 
 [[package]]
-name = "tsc-rs-project"
+name = "ts-sabi-project"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "tsc-rs-checker",
- "tsc-rs-compiler",
- "tsc-rs-diagnostics",
- "tsc-rs-emitter",
- "tsc-rs-harness",
- "tsc-rs-host",
- "tsc-rs-ls",
- "tsc-rs-lsproto",
- "tsc-rs-program",
- "tsc-rs-syntax",
- "tsc-rs-types",
+ "ts-sabi-checker",
+ "ts-sabi-compiler",
+ "ts-sabi-diagnostics",
+ "ts-sabi-emitter",
+ "ts-sabi-harness",
+ "ts-sabi-host",
+ "ts-sabi-ls",
+ "ts-sabi-lsproto",
+ "ts-sabi-program",
+ "ts-sabi-syntax",
+ "ts-sabi-types",
  "xxhash-rust",
 ]
 
 [[package]]
-name = "tsc-rs-store"
+name = "ts-sabi-store"
 version = "0.1.0"
 dependencies = [
  "libc",
@@ -1035,32 +1035,32 @@ dependencies = [
 ]
 
 [[package]]
-name = "tsc-rs-syntax"
+name = "ts-sabi-syntax"
 version = "0.1.0"
 dependencies = [
  "memchr",
  "rustc-hash",
  "serde_json",
  "stats_alloc",
- "tsc-rs-diagnostics",
- "tsc-rs-store",
- "tsc-rs-types",
+ "ts-sabi-diagnostics",
+ "ts-sabi-store",
+ "ts-sabi-types",
 ]
 
 [[package]]
-name = "tsc-rs-types"
+name = "ts-sabi-types"
 version = "0.1.0"
 dependencies = [
  "hashbrown 0.16.1",
  "rustc-hash",
- "tsc-rs-arena",
- "tsc-rs-diagnostics",
- "tsc-rs-store",
+ "ts-sabi-arena",
+ "ts-sabi-diagnostics",
+ "ts-sabi-store",
  "xxhash-rust",
 ]
 
 [[package]]
-name = "tsc-rs-xtask"
+name = "ts-sabi-xtask"
 version = "0.1.0"
 
 [[package]]

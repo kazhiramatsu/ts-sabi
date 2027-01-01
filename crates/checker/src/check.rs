@@ -318,7 +318,7 @@ impl<'a> CheckerState<'a> {
                 // aborts mirror tsc behavior and are not published as
                 // partial-model audit records.
                 self.mark_oracle_crash_range(root, err);
-                if std::env::var_os("TSRS_TRACE_CONTAIN").is_some() {
+                if std::env::var_os("TS_SABI_TRACE_CONTAIN").is_some() {
                     eprintln!("contained @{root:?}: {err}");
                 }
             }
@@ -1897,11 +1897,11 @@ impl<'a> CheckerState<'a> {
         let unwind_entry = self.unwind_snapshot();
         // CheckAbort containment boundary: tsc has no failure channel
         // here; an Err abandons this element's remaining checks
-        // and the caller's loop continues. TSRS_TRACE_CONTAIN=1 prints
+        // and the caller's loop continues. TS_SABI_TRACE_CONTAIN=1 prints
         // the typed abort (debug aid).
         if let Err(err) = self.check_source_element_worker(node) {
             self.mark_oracle_crash_range(node, err);
-            if std::env::var_os("TSRS_TRACE_CONTAIN").is_some() {
+            if std::env::var_os("TS_SABI_TRACE_CONTAIN").is_some() {
                 eprintln!("contained @{node:?}: {err}");
             }
         }
@@ -1925,7 +1925,7 @@ impl<'a> CheckerState<'a> {
     /// (marking each reported) so ONE 7027 covers the run.
     /// addErrorOrSuggestion's tri-state option projection is preserved:
     /// absent = suggestion, explicit false = error, true = suppressed.
-    /// Line profile (`TSRS_LINE_PROFILE`): the counters an element's frame
+    /// Line profile (`TS_SABI_LINE_PROFILE`): the counters an element's frame
     /// is measured against.
     fn line_profile_snapshot(&self) -> [u64; crate::line_profile::COUNTERS] {
         let mut snapshot = [0u64; crate::line_profile::COUNTERS];
@@ -4239,7 +4239,7 @@ impl<'a> CheckerState<'a> {
             // 2578 does not report a directive whose suppression
             // target was never checked.
             self.mark_oracle_crash_range(node, err);
-            if std::env::var_os("TSRS_TRACE_CONTAIN").is_some() {
+            if std::env::var_os("TS_SABI_TRACE_CONTAIN").is_some() {
                 eprintln!("contained deferred @{node:?}: {err}");
             }
         }

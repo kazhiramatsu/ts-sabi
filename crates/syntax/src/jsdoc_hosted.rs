@@ -5,7 +5,7 @@
 //! `@satisfies`, `@implements`, `@augments` and the modifier tags into
 //! ordinary syntax of the node they annotate (type annotations, type
 //! parameters, a `this` parameter, question tokens, modifiers, casts and
-//! heritage clauses), and the checker sees only that syntax. tsc-rs keeps the
+//! heritage clauses), and the checker sees only that syntax. ts-sabi keeps the
 //! tree as parsed and records the same decisions here; the binder fills the
 //! table (it needs the assignment-declaration classification), and the
 //! checker reads a declaration's reparsed annotations through it.

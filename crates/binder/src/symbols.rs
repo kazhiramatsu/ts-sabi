@@ -12,7 +12,7 @@ use tsc_types::{
 };
 
 pub use tsc_types::InternalSymbolName;
-/// Symbol allocation identity. Defined in tsc-rs-types (ty.rs) so
+/// Symbol allocation identity. Defined in ts-sabi-types (ty.rs) so
 /// Type.symbol can reference symbols without a dependency cycle; the
 /// binder owns the arena and the id space.
 pub use tsc_types::SymbolId;
@@ -738,7 +738,7 @@ pub(crate) fn relocate_symbol_table_values(
     Ok(())
 }
 
-// The escape lives in tsc-rs-syntax (the parser factory applies it to
+// The escape lives in ts-sabi-syntax (the parser factory applies it to
 // every Identifier escapedText); re-exported here for binder callers.
 pub fn escape_leading_underscores<'a>(raw: impl Into<JsStr<'a>>) -> EscapedName {
     EscapedName::escape(raw.into())

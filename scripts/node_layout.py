@@ -56,7 +56,7 @@ WORD = 4
 COMMENT_TAIL_WORDS = 4  # JSDocComment::Text: text id, pos, end, text_end (Nodes: one array id)
 MIB = 1024 * 1024
 
-# tsc-rs's own VS Code numbers (TSRS_MEMORY_REPORT, node-report.md §2): the
+# ts-sabi's own VS Code numbers (TS_SABI_MEMORY_REPORT, node-report.md §2): the
 # twelve most common kinds and the total.
 VSCODE_TOTAL = 17_193_142
 VSCODE_RECORD_BYTES_TODAY = 48
@@ -260,12 +260,12 @@ def main():
     w("")
     if counts_meta:
         w(f"VS Code counts: TypeScript {counts_meta['typescript']}'s parser over `{Path(counts_meta['config']).name}`")
-        w(f"({counts_meta['files']:,} files, {counts_meta['total']:,} nodes, JSDoc mode {counts_meta['jsdocMode']}; tsc-rs's")
+        w(f"({counts_meta['files']:,} files, {counts_meta['total']:,} nodes, JSDoc mode {counts_meta['jsdocMode']}; ts-sabi's")
         w(f"memory report counts {VSCODE_TOTAL:,}, {VSCODE_TOTAL / counts_meta['total']:.3f}×: speculation garbage, the 7.1")
         w("tree's differences), from `node-layout/count_kinds.js` next to this report, with per-node field-presence masks;")
         w("the counts are in `node-layout/vscode-counts.json` and `vscode-counts-parseall.json`. `count_kinds.js` is an")
         w("analysis-only script (Node and the bench corpus's own TypeScript package; not in the repository, no part of any")
-        w("build or check). The twelve `memreport` counts are tsc-rs's own (node-report.md §2).")
+        w("build or check). The twelve `memreport` counts are ts-sabi's own (node-report.md §2).")
         if full_meta:
             w(f"The ParseAll run (the language service's mode) has {full_meta['total']:,} nodes.")
         w("")
@@ -367,7 +367,7 @@ def main():
             f"- Records {records / MIB:.1f} MiB (−{(today - records) / MIB:.1f}); tails under the M1 rule"
             f" {rows[0][2] * scale / MIB:.1f} MiB in the CLI's JSDoc mode and {rows[1][2] * scale / MIB:.1f} MiB in ParseAll,"
             f" against {rows[2][2] * scale / MIB:.1f} MiB with the preference list and {rows[3][2] * scale / MIB:.1f} MiB if"
-            " every non-hot field always spilled (VS Code, scaled to tsc-rs's count)."
+            " every non-hot field always spilled (VS Code, scaled to ts-sabi's count)."
         )
         headline.append(
             "- The preference list would leave a required field cold in "

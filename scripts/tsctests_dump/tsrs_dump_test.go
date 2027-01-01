@@ -2,7 +2,7 @@
 // tsgo's internal/execute/tsctests package. The tests run as they do
 // upstream (and still compare their baselines); each scenario's inputs and
 // each edit's file operations are recorded and written as JSON for the
-// tsc-rs runner to replay.
+// ts-sabi runner to replay.
 
 package tsctests
 
@@ -25,7 +25,7 @@ import (
 	"github.com/microsoft/TypeScript/tsc/internal/tspath"
 )
 
-const tsrsDumpVariable = "TSRS_TSCTESTS_DUMP"
+const tsrsDumpVariable = "TS_SABI_TSCTESTS_DUMP"
 
 // tsrsText is file text: UTF-8 as is, other bytes in base64.
 type tsrsText struct {

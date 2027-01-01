@@ -1,6 +1,6 @@
 //! The TypeScript test-suite harness: expansion of the vendored native
 //! (TypeScript 7.x) compiler and conformance cases and the compiler-runner
-//! fixture semantics tsc-rs's conformance runner executes them with.
+//! fixture semantics ts-sabi's conformance runner executes them with.
 
 #![forbid(unsafe_code)]
 

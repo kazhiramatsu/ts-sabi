@@ -1,10 +1,10 @@
 [package]
-name = "tsc-rs-ls"
+name = "ts-sabi-ls"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-[package.metadata.tsc-rs]
+[package.metadata.ts-sabi]
 role = "ls"
 
 # tsgo `ls`: the language service.

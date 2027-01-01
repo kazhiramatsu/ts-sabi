@@ -539,7 +539,7 @@ fn duplicate_accessor_declaration_errors_merge_and_sort_their_related_rows() {
 /// async generator's return type `AwaitableIterable<number>` (AllowsAsync
 /// alone) caches "not iterable" for `Iterable<number> | AsyncIterable<number>`,
 /// and the `yield*` and `for await` over the same union (AllowsSync |
-/// AllowsAsync) miss that entry and resolve the sync constituent. tsc-rs kept
+/// AllowsAsync) miss that entry and resolve the sync constituent. ts-sabi kept
 /// one "async iterable" slot per type and reported TS2504 twice (tsgo
 /// aa814927; puppeteer's `AriaQueryHandler.ts` and `AsyncIterableUtil.ts`).
 #[test]

@@ -1,4 +1,4 @@
-# tsgo / tsc-rs checker entry census
+# tsgo / ts-sabi checker entry census
 
 ```sh
 python3 scripts/tsgo_census.py build
@@ -77,7 +77,7 @@ and intentional exclusions for cross-port comparisons.
 `run-rs` reuses step 1 of `scripts/pgo_build.py`: an instrumented release build
 in `target/tsc-census/instrumented` with `-Cprofile-generate` and
 `-Cllvm-args=-pgo-instrument-entry=true`, `cargo build
---release -j 1 -p tsc-rs-cli --offline --locked`, and `CARGO_NET_OFFLINE=true`.
+--release -j 1 -p ts-sabi-cli --offline --locked`, and `CARGO_NET_OFFLINE=true`.
 It stops if a dependency is unavailable locally. The build and measured runs
 try `nice -n 20`, falling back directly if nice is refused. The same lock as the
 tsgo runner prevents concurrent census builds/runs. Projects run serially with
@@ -179,7 +179,7 @@ by the profile-to-JSON producer. Explicit `re:` patterns can match other formats
 Unmapped names remain visible unchanged.
 
 The ratio is **B / A**, sorted by descending `abs(ratio - 1)`, then name.
-Pass tsgo as A and tsc-rs as B for a port comparison. Metadata is ignored;
+Pass tsgo as A and ts-sabi as B for a port comparison. Metadata is ignored;
 unmapped rows are listed separately and excluded from ratios.
 A missing key displays `-` / `missing`, never zero. Missing and infinite ratios
 sort first. `0/0` displays `1.000000`; positive/zero displays `inf`.

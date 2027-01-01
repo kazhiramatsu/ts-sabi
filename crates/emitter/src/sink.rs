@@ -175,7 +175,7 @@ impl OutputSink for SharedFsOutputSink<'_> {
                 // A refused thread is not an error: the remaining threads
                 // share the writes.
                 let _ = std::thread::Builder::new()
-                    .name("tsc-rs-writer".to_owned())
+                    .name("ts-sabi-writer".to_owned())
                     .spawn_scoped(scope, run);
             }
             run();

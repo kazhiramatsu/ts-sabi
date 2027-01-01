@@ -2,12 +2,12 @@
 """Provenance of measured binaries (integrator rule 2026-11-06, after the main-906 mix-up: a "main" binary built from a
 card branch that lacked #905 confounded a pilot window).
 
-Every binary in $TSRS_PERF_ROOT/bin (default target/perf/bin) that a window measures needs a line in its MANIFEST.tsv:
+Every binary in $TS_SABI_PERF_ROOT/bin (default target/perf/bin) that a window measures needs a line in its MANIFEST.tsv:
   name  sha256  commit  patch_sha256  worktree  recorded_at  note
 `commit` is the source tree it was built from; `patch_sha256` is "-" or the sha of a patch applied on that commit (lane builds).
 
   binprov.py record NAME COMMIT [--patch FILE] [--worktree DIR] [--note TEXT]
-      Record $TSRS_PERF_ROOT/bin/NAME. Refuses a dirty worktree unless --patch names the change.
+      Record $TS_SABI_PERF_ROOT/bin/NAME. Refuses a dirty worktree unless --patch names the change.
   binprov.py check NAME [NAME ...]
       Exit 1 unless each binary's sha matches its record, and each main-<sha> binary was built from code equal to that main
       commit (the build-defining paths below are identical).
@@ -18,8 +18,8 @@ Windows call `pair` (or `check`) before measuring and stop on a non-zero exit.
 """
 import hashlib, os, subprocess, sys, time
 
-REPO = os.environ.get('TSRS_REPO') or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-PERF_ROOT = os.environ.get('TSRS_PERF_ROOT') or os.path.join(REPO, 'target', 'perf')
+REPO = os.environ.get('TS_SABI_REPO') or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PERF_ROOT = os.environ.get('TS_SABI_PERF_ROOT') or os.path.join(REPO, 'target', 'perf')
 BIN = os.path.join(PERF_ROOT, 'bin')
 MANIFEST = os.path.join(BIN, 'MANIFEST.tsv')
 CODE = ['crates', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo', 'vendor']   # what a release build reads

@@ -8,9 +8,9 @@ Roots (environment variables, all optional):
 
 | variable | default | meaning |
 | --- | --- | --- |
-| `TSRS_REPO` | the repository this directory lives in | where `build-patches.sh` adds its measurement worktree and `binprov.py` reads commits |
-| `TSRS_PERF_ROOT` | `$TSRS_REPO/target/perf` | `bin/` (measured binaries + `MANIFEST.tsv` provenance), `logs/`, `results/` |
-| `TSRS_BENCH_ROOT` | `~/dev/bench-corpora` | the eight bench projects (`vscode/src`, `TypeScript-6.0/src/compiler`, `next.js/packages/next`, `zod`, `effect.noindex/packages/effect`, `hono`, `vue`, `playwright`) with their `tsconfig.bench-<variant>.json` |
+| `TS_SABI_REPO` | the repository this directory lives in | where `build-patches.sh` adds its measurement worktree and `binprov.py` reads commits |
+| `TS_SABI_PERF_ROOT` | `$TS_SABI_REPO/target/perf` | `bin/` (measured binaries + `MANIFEST.tsv` provenance), `logs/`, `results/` |
+| `TS_SABI_BENCH_ROOT` | `~/dev/bench-corpora` | the eight bench projects (`vscode/src`, `TypeScript-6.0/src/compiler`, `next.js/packages/next`, `zod`, `effect.noindex/packages/effect`, `hono`, `vue`, `playwright`) with their `tsconfig.bench-<variant>.json` |
 
 | tool | what it does |
 | --- | --- |
@@ -26,8 +26,8 @@ Roots (environment variables, all optional):
 Recording a profile (samply, 4 kHz, one thread), from the project directory:
 
 ```sh
-TSRS_WORKERS=1 TSRS_CHECKERS=1 samply record --save-only --no-open --unstable-presymbolicate --rate 4000 \
-  -o out.json.gz -- <tsc-rs binary> -p tsconfig.bench-stable.json --pretty false
+TS_SABI_WORKERS=1 TS_SABI_CHECKERS=1 samply record --save-only --no-open --unstable-presymbolicate --rate 4000 \
+  -o out.json.gz -- <ts-sabi binary> -p tsconfig.bench-stable.json --pretty false
 ```
 
 Entry counts per function (true invocation counts, not CFG-edge counters): build with

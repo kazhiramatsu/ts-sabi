@@ -157,7 +157,7 @@ fn language_id(name: &str) -> &'static str {
     }
 }
 
-/// tsc-rs's language server over stdio, driven as the recorder drives one:
+/// ts-sabi's language server over stdio, driven as the recorder drives one:
 /// configuration answered with nulls, every other server request with null.
 struct Server {
     child: Child,
@@ -168,14 +168,14 @@ struct Server {
 
 impl Server {
     fn start(root: &Path) -> Server {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_tsc-rs"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ts-sabi"))
             .args(["--lsp", "--stdio"])
             .current_dir(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .expect("run tsc-rs --lsp --stdio");
+            .expect("run ts-sabi --lsp --stdio");
         let stdin = child.stdin.take().expect("stdin");
         let stdout = child.stdout.take().expect("stdout");
         let (sender, messages) = mpsc::channel();
@@ -328,11 +328,11 @@ fn read_known(case: &Path) -> BTreeSet<String> {
 fn run_case(case: &Path) -> (String, BTreeMap<String, String>) {
     let root = case.to_string_lossy().to_string();
     let root_uri = file_uri(case);
-    let cli = Command::new(env!("CARGO_BIN_EXE_tsc-rs"))
+    let cli = Command::new(env!("CARGO_BIN_EXE_ts-sabi"))
         .args(["-p", ".", "--pretty", "false"])
         .current_dir(case)
         .output()
-        .expect("run tsc-rs -p .");
+        .expect("run ts-sabi -p .");
     let mut cli_text = format!(
         "{}{}",
         String::from_utf8_lossy(&cli.stdout),
@@ -468,7 +468,7 @@ fn every_case_answers_as_tsgo_did() {
                 )
             };
             report.push_str(&format!(
-                "  differs: {id}\n    tsgo  : {}\n    tsc-rs: {}\n",
+                "  differs: {id}\n    tsgo  : {}\n    ts-sabi: {}\n",
                 truncate(&want, 400),
                 truncate(&got, 400)
             ));

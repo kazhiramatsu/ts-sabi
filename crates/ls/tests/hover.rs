@@ -1765,7 +1765,7 @@ fn a_later_hover_reuses_the_checker_s_built_nodes() {
 
 /// A JavaScript function's `@returns {name is T}` is its signature's type
 /// predicate, which the hover prints as tsgo does (found by the LSP test on
-/// svelte; tsc-rs printed `boolean`).
+/// svelte; ts-sabi printed `boolean`).
 #[test]
 fn javascript_return_type_predicate() {
     let files = [(
@@ -1797,7 +1797,7 @@ fn javascript_return_type_predicate() {
 /// of a `@property` type in a declaration file generated from JavaScript is
 /// the host function's type parameter, not the global `Response` (tsgo
 /// aa814927; webpack-dev-middleware's `middleware.d.ts` in nuxt's session,
-/// where tsc-rs counted it among the global's references).
+/// where ts-sabi counted it among the global's references).
 #[test]
 fn a_jsdoc_typedef_in_a_declaration_file_sees_its_host_s_type_parameters() {
     let files = [(
@@ -2027,7 +2027,7 @@ fn a_javascript_returns_index_access_is_instantiated_in_a_call_s_hover() {
 
 /// A JavaScript `@template {X} C` constraint is reused as the type inside
 /// its braces, so it charges that type's span toward the hover's budget
-/// (tsgo's reparser clones `constraint.Type()`); tsc-rs reused the braced
+/// (tsgo's reparser clones `constraint.Type()`); ts-sabi reused the braced
 /// expression and charged two more per constraint, and a member whose type
 /// was visited exactly at the 500-character hover budget printed `...`
 /// (tsgo aa814927; webpack's `htmlMinify.js` hover of `util` elided
@@ -2075,7 +2075,7 @@ fn a_javascript_template_constraint_charges_the_type_inside_its_braces() {
 /// `Record<string, number>` it names prints without the alias — as a local
 /// `type` alias does (getTypeFromTypeAliasReference's isLocalTypeAlias): tsgo
 /// hovers `const values: Record<string, number>`; a top-level typedef keeps
-/// its name. tsc-rs counted only `type` declarations as aliases and hovered
+/// its name. ts-sabi counted only `type` declarations as aliases and hovered
 /// `const values: LocalValues` (tsgo aa814927; webpack's
 /// `WorkerAndWorkletPlugin.js` `values: Values` signature help).
 #[test]
@@ -2101,7 +2101,7 @@ fn a_typedef_inside_a_function_is_a_local_type_alias() {
 /// top-level `type` alias is (tsgo's isNonGenericTopLevelType also accepts
 /// the reparsed JSTypeAliasDeclaration), so instantiating a signature that
 /// mentions it leaves the type itself: the parameter's written
-/// `PartialContextDependencyOptions` is reused in the call's hover. tsc-rs
+/// `PartialContextDependencyOptions` is reused in the call's hover. ts-sabi
 /// re-instantiated `Partial<Omit<ContextDependencyOptions, "resource">>`
 /// under the call's mapper into a second object and printed that (tsgo
 /// aa814927; webpack's `ContextDependencyHelpers.create` signature help).
@@ -2126,7 +2126,7 @@ fn a_top_level_typedef_alias_survives_a_generic_call_s_instantiation() {
 
 /// An `@example` tag's text is its comment's source text (tsgo
 /// scanner.GetTextOfJSDocComment writes a link with GetTextOfNode), so
-/// `{@link Page | page}` keeps the space before its `|`; tsc-rs rebuilt the
+/// `{@link Page | page}` keeps the space before its `|`; ts-sabi rebuilt the
 /// link from its name and text and printed `{@link Page| page}` (tsgo
 /// aa814927; puppeteer's `Frame`, `Page` and `ScreenRecorder` hovers).
 #[test]
@@ -2146,7 +2146,7 @@ fn an_example_tag_keeps_a_link_s_source_text() {
 /// A property name charges its UTF-8 byte count toward the hover's 500
 /// budget (tsgo `len(ast.SymbolName(propertySymbol)) + 1`, Go bytes): forty
 /// three-byte characters charge 121 each, so the sixth member is over the
-/// budget and the literal elides `... 6 more ...`. tsc-rs charged UTF-16
+/// budget and the literal elides `... 6 more ...`. ts-sabi charged UTF-16
 /// units (41) and printed all twelve (tsgo aa814927; excalidraw's
 /// `deburredLetters` hover, 190 two-byte names).
 #[test]

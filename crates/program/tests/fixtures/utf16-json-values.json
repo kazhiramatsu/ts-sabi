@@ -311,7 +311,7 @@
     },
     {
       "id": "jsonc-inherited-and-marker",
-      "source": "{/* convertToJson */\"__proto__\":{\"\\uD800\":\"inherited\"},\"\\u0000tsc-rs:jsonc-prototype\\u0000\":\"\\uD801\",\"own\":\"\\uDC00\"}",
+      "source": "{/* convertToJson */\"__proto__\":{\"\\uD800\":\"inherited\"},\"\\u0000ts-sabi:jsonc-prototype\\u0000\":\"\\uD801\",\"own\":\"\\uDC00\"}",
       "expected": [
         "object",
         [

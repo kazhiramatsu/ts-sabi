@@ -5,7 +5,7 @@
 //! service ([`tsc_ls`]) of a project's program.
 //!
 //! A request whose results or inputs are symbol handles runs on the
-//! program's API checker (tsgo's `CheckerLifetimeAPI`): tsc-rs's handles
+//! program's API checker (tsgo's `CheckerLifetimeAPI`): ts-sabi's handles
 //! name a checker's symbols by that checker, where tsgo's global symbol ids
 //! let any checker's symbol through.
 

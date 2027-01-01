@@ -213,7 +213,7 @@ impl Notifier {
         let (sender, receiver) = mpsc::channel();
         let registry = Arc::clone(registry);
         std::thread::Builder::new()
-            .name("tsc-rs watch".to_owned())
+            .name("ts-sabi watch".to_owned())
             .spawn(move || {
                 // Ends when the notifier goes, with its sender.
                 for result in receiver {

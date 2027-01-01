@@ -17,7 +17,7 @@ impl TempTree {
         loop {
             let sequence = NEXT_TEMP_TREE.fetch_add(1, Ordering::Relaxed);
             let candidate = std::env::temp_dir().join(format!(
-                "tsc-rs-program-host-smoke-{}-{sequence}",
+                "ts-sabi-program-host-smoke-{}-{sequence}",
                 std::process::id()
             ));
             match fs::create_dir(&candidate) {

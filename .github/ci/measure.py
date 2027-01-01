@@ -122,7 +122,7 @@ def measure_project(part, name, directory, compilers, out, amount, minutes=None,
     directory = directory / project.directory
     binaries = compilers_in(compilers)
     built = [side for side in binaries if side != "again"]
-    environment = {key: value for key, value in os.environ.items() if not key.startswith("TSRS_")}
+    environment = {key: value for key, value in os.environ.items() if not key.startswith(compare.PREFIXES)}
     for side in built:
         files = compare.counters(compare.compile_project(
             binaries[side], directory, compare.NO_EMIT_CONFIG, {}, arguments=("--extendedDiagnostics",))).get("Files", 0)
@@ -268,7 +268,7 @@ def compiler_table(measurements, mode, setting):
     if "tsrs" not in others:
         return []
     names = [" ".join((name, *OTHERS[name][setting])) for name in others]
-    lines = [f"| Project | {' | '.join(names)} | tsc-rs | Wall against tsrs | CPU time against tsrs | Peak against tsrs |",
+    lines = [f"| Project | {' | '.join(names)} | ts-sabi | Wall against tsrs | CPU time against tsrs | Peak against tsrs |",
              "| --- |" + " ---: |" * (len(others) + 4)]
     columns = []
     for measurement in measurements:
@@ -330,7 +330,7 @@ def report(parts):
                   "against itself (the noise) and in how many of the comparisons the change was lower; every run of the "
                   "change is compared with the two runs of the base in its round. Bold: chance alone gives this less "
                   f"than once in {1 / RESOLVED:.0f} cells. The second table shows the compilers side by side (median "
-                  "wall time and peak; tsc-rs is the change), and the change against tsrs with the number of rounds in "
+                  "wall time and peak; ts-sabi is the change), and the change against tsrs with the number of rounds in "
                   "which it was lower. Negative is faster or lighter.", ""]
         for setting in (DEFAULT, PRESET, ONE_THREAD):
             for mode in MODES:

@@ -1,4 +1,4 @@
-//! tsgo `runLSP` (`cmd/tsc/lsp.go`): `tsc-rs --lsp --stdio` serves the
+//! tsgo `runLSP` (`cmd/tsc/lsp.go`): `ts-sabi --lsp --stdio` serves the
 //! language server protocol over the standard streams.
 
 use std::io::{self, Write};
@@ -200,7 +200,7 @@ fn start_parent_process_watchdog(
     }
     let server = Arc::clone(server);
     let _ = std::thread::Builder::new()
-        .name("tsc-rs-lsp-watchdog".to_owned())
+        .name("ts-sabi-lsp-watchdog".to_owned())
         .spawn(move || loop {
             std::thread::sleep(Duration::from_secs(5));
             let Some(server) = server.get().and_then(Weak::upgrade) else {

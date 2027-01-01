@@ -1,7 +1,7 @@
 //! tsgo `internal/pprof`: CPU profiles in Go's pprof format (a gzipped
 //! `perftools.profiles.Profile`, sampled 100 times a second as Go's
 //! `pprof.StartCPUProfile`), for `--pprofDir` and the language server's
-//! profile commands. tsc-rs has no runtime that records its allocations, so
+//! profile commands. ts-sabi has no runtime that records its allocations, so
 //! heap and allocation profiles are not supported; CPU profiles need Unix
 //! signals.
 
@@ -110,15 +110,15 @@ impl CpuProfiler {
     }
 }
 
-/// tsgo `SaveHeapProfile`: not supported (tsc-rs's allocator records no
+/// tsgo `SaveHeapProfile`: not supported (ts-sabi's allocator records no
 /// allocations).
 pub fn save_heap_profile(_profile_dir: &str) -> Result<String, String> {
-    Err("heap profiles are not supported by tsc-rs".to_owned())
+    Err("heap profiles are not supported by ts-sabi".to_owned())
 }
 
 /// tsgo `SaveAllocProfile`: not supported, as heap profiles.
 pub fn save_alloc_profile(_profile_dir: &str) -> Result<String, String> {
-    Err("allocation profiles are not supported by tsc-rs".to_owned())
+    Err("allocation profiles are not supported by ts-sabi".to_owned())
 }
 
 /// What frees the memory the process no longer uses (the binary's
@@ -130,7 +130,7 @@ pub fn set_gc(gc: fn()) {
     let _ = GC.set(gc);
 }
 
-/// tsgo `RunGC`: tsc-rs has no garbage collector; the allocator returns the
+/// tsgo `RunGC`: ts-sabi has no garbage collector; the allocator returns the
 /// memory it no longer uses.
 pub fn run_gc() {
     if let Some(gc) = GC.get() {

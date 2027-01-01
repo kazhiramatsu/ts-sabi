@@ -1,4 +1,4 @@
-//! Comparison of tsc-rs's encodings with tsgo's (tsgo_fixtures.rs,
+//! Comparison of ts-sabi's encodings with tsgo's (tsgo_fixtures.rs,
 //! tsgo_corpus.rs).
 
 #![allow(dead_code)]
@@ -13,7 +13,7 @@ use tsc_api::encoder::{
 use tsc_api::parse_source_file;
 use tsc_api::references::collect_external_module_references;
 
-/// tsc-rs's encoding of `text` as tsgo's API session encodes a file named
+/// ts-sabi's encoding of `text` as tsgo's API session encodes a file named
 /// `name` (parsed by its extension, with the module references its parser
 /// records).
 pub fn encode(name: &str, text: &str) -> Vec<u8> {
@@ -123,7 +123,7 @@ pub fn difference(ours: &[u8], theirs: &[u8]) -> (String, String) {
             _ => format!("nodes.{} {kind}", FIELDS[field]),
         };
         let detail = format!(
-            "record {index} under {}\n    tsc-rs: {}\n    tsgo:   {}",
+            "record {index} under {}\n    ts-sabi: {}\n    tsgo:   {}",
             path(b.nodes, index),
             describe(x),
             describe(y)

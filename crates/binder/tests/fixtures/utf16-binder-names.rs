@@ -2,7 +2,7 @@
 // TypeScript 6.0.3 SHA-256: 569177652966bd528c319171c7dd22860dbf72bde116cbc4f644f1d02bb12e39
 // Observer SHA-256: 56cbcfd2327fb8bacda7cee2327e9f31a53b2fe8a04ee886b9fa416f5be4eb07
 // 7 cases, each observed twice in a fresh process. Binder API only.
-// Kinds are tsc-rs SyntaxKind values: 6.0.3's from 167 on are one higher
+// Kinds are ts-sabi SyntaxKind values: 6.0.3's from 167 on are one higher
 // since SourceKeyword (tsgo #63915).
 const CASES: &[Case] = &[
     Case {

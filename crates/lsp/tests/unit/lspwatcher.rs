@@ -24,7 +24,7 @@ impl TempDir {
     fn new() -> Self {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let directory = std::env::temp_dir().join(format!(
-            "tsc-rs-lspwatcher-{}-{}",
+            "ts-sabi-lspwatcher-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
         ));

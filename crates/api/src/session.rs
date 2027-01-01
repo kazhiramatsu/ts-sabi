@@ -757,7 +757,7 @@ impl Session {
 
     /// tsgo `handleParseJsonConfigFileContent`: a config's JSON value,
     /// parsed in the config directory or as the named config. tsgo parses
-    /// the value itself; tsc-rs parses its JSON text, so its errors lose
+    /// the value itself; ts-sabi parses its JSON text, so its errors lose
     /// the locations the value does not have.
     fn handle_parse_json_config_file_content(
         &self,

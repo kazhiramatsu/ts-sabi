@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase and leaf-name comparison of two samply profiles (tsc-rs and tsrs).
+"""Phase and leaf-name comparison of two samply profiles (ts-sabi and tsrs).
 
 phasecmp.py A.json.gz B.json.gz [--top N] [--roots] [--grep RE]
 Each sample is charged to the outermost frame whose leaf name is a phase root

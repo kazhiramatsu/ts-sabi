@@ -486,7 +486,7 @@ pub(crate) fn canonical_path(prepared: &PreparedProgram, file_name: &str) -> Opt
 }
 
 /// What tsgo's `GetTouchingPropertyName` finds, as the definition reads it:
-/// a node, or a token tsc-rs's tree does not keep (tsgo's source file
+/// a node, or a token ts-sabi's tree does not keep (tsgo's source file
 /// creates one for the scanner's token).
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Touching {
@@ -499,7 +499,7 @@ pub(crate) enum Touching {
     },
 }
 
-/// What astnav found, as a node or token of tsc-rs's tree; none for a view
+/// What astnav found, as a node or token of ts-sabi's tree; none for a view
 /// without a node (a list or a JSDoc comment's text).
 pub(crate) fn touching(found: Found) -> Option<Touching> {
     match found {
