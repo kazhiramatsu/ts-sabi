@@ -1510,8 +1510,10 @@ fn flaky_diagnostic_tracking_parallel_emit() {
 #[test]
 fn the_builtin_watcher_reports_changes_on_disk() {
     use tsc_host::vfs::OsFs;
-    let directory =
-        std::env::temp_dir().join(format!("ts-sabi-lsp-builtin-watcher-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!(
+        "ts-sabi-lsp-builtin-watcher-{}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(
         directory.join("tsconfig.json"),
