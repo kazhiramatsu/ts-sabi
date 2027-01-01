@@ -104,7 +104,7 @@ EMIT_CONFIG = "tsconfig.compare-emit.json"
 
 # The compiler's environment variables; a revision from before its rename to
 # ts-sabi (January 2027) reads them under the second prefix.
-PREFIXES = ("TS_SABI_", "TS_SABI_")
+PREFIXES = ("TS_SABI_", "TSRS_")
 
 
 def variables(**settings):

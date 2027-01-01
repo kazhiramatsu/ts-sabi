@@ -1,7 +1,7 @@
 # ts-sabi
 
-A Rust port of the TypeScript compiler, called ts-sabi until January 2027 (the
-records under `docs/design` keep that name; the variables `TS_SABI_*` are now
+A Rust port of the TypeScript compiler, called tsc-rs until January 2027 (the
+records under `docs/design` keep that name; the variables `TSRS_*` are now
 `TS_SABI_*`). The reference is TypeScript 7.1 (`tsgo`) at the commit vendored
 in `vendor/typescript-native/<profile>`;
 `scripts/typescript7.py` builds it when you need its exact behavior. The tsc
