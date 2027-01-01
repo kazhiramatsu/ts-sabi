@@ -25,7 +25,7 @@
 //!
 //! Printed text only: supplementary to the complete-command witnesses of
 //! `crates/compiler/tests/decorator_binding_pipeline_contract.rs`. Set
-//! `TSC_RS_DECORATOR_BINDING_REPORT_DIR` to write the native observations.
+//! `TS_SABI_DECORATOR_BINDING_REPORT_DIR` to write the native observations.
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -1098,7 +1098,7 @@ fn decorator_binding_direct_controls_match_typescript() {
             observations.push(json!({"case_id": id, "route": route, "actual": first}));
         }
     }
-    if let Some(directory) = std::env::var_os("TSC_RS_DECORATOR_BINDING_REPORT_DIR") {
+    if let Some(directory) = std::env::var_os("TS_SABI_DECORATOR_BINDING_REPORT_DIR") {
         let directory = std::path::PathBuf::from(directory);
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::write(

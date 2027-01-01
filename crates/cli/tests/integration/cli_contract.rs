@@ -19,7 +19,7 @@ impl TempTree {
                 .expect("system clock is after the Unix epoch")
                 .as_nanos();
             let root = std::env::temp_dir().join(format!(
-                "tsc-rs-cli-{timestamp}-{sequence}-{}",
+                "ts-sabi-cli-{timestamp}-{sequence}-{}",
                 std::process::id()
             ));
             match fs::create_dir(&root) {
@@ -50,11 +50,11 @@ fn run(tree: &TempTree, arguments: &[&str]) -> std::process::Output {
 }
 
 fn run_from(tree: &TempTree, relative_directory: &str, arguments: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_tsc-rs"))
+    Command::new(env!("CARGO_BIN_EXE_ts-sabi"))
         .current_dir(tree.path(relative_directory))
         .args(arguments)
         .output()
-        .expect("run tsc-rs binary")
+        .expect("run ts-sabi binary")
 }
 
 fn snapshot_files(root: &std::path::Path) -> Vec<(String, Vec<u8>)> {
@@ -3453,7 +3453,7 @@ fn config_file_names_are_absolute_and_print_relative_like_tsgo() {
     }
 }
 
-/// Run `tsc-rs --pretty false` over a one-file noEmit project and return its
+/// Run `ts-sabi --pretty false` over a one-file noEmit project and return its
 /// exit status and stdout.
 fn check_one_file(file_name: &str, text: &str, options: &str) -> (Option<i32>, String) {
     let tree = TempTree::new();
@@ -11136,12 +11136,12 @@ fn an_options_diagnostic_closes_the_check_of_the_sources_after_binding_like_tsgo
         r#"{"compilerOptions":{"moduleResolution":"node","module":"esnext","target":"es2020","lib":["es2020"],"types":[],"noEmit":true,"strict":true},"files":["a.ts"]}"#,
     )
     .expect("write tsconfig.json");
-    let output = Command::new(env!("CARGO_BIN_EXE_tsc-rs"))
+    let output = Command::new(env!("CARGO_BIN_EXE_ts-sabi"))
         .current_dir(tree.path("."))
         .args(["--pretty", "false"])
-        .env("TSRS_PHASE_TRACE", "1")
+        .env("TS_SABI_PHASE_TRACE", "1")
         .output()
-        .expect("run tsc-rs binary");
+        .expect("run ts-sabi binary");
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
@@ -22017,7 +22017,7 @@ TSFILE: <ROOT>/out/a.d.ts
 
 // === end of the incremental steps ===
 
-/// One exchange with `tsc-rs --api` over MessagePack (tsgo's tuple
+/// One exchange with `ts-sabi --api` over MessagePack (tsgo's tuple
 /// `[type, method, payload]`): each request's response type and payload.
 fn api_exchange(tree: &TempTree, requests: &[(&str, &str)]) -> Vec<(u8, String)> {
     use std::io::{Read, Write};
@@ -22035,13 +22035,13 @@ fn api_exchange(tree: &TempTree, requests: &[(&str, &str)]) -> Vec<(u8, String)>
         input.extend(bin(method.as_bytes()));
         input.extend(bin(payload.as_bytes()));
     }
-    let mut child = Command::new(env!("CARGO_BIN_EXE_tsc-rs"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ts-sabi"))
         .args(["--api", "--cwd"])
         .arg(&tree.root)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .spawn()
-        .expect("run tsc-rs --api");
+        .expect("run ts-sabi --api");
     child.stdin.take().unwrap().write_all(&input).unwrap();
     let mut output = Vec::new();
     child

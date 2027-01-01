@@ -141,14 +141,14 @@ impl OrderReason {
     ];
 }
 
-/// Feature-only trace: with `TSRS_ORDER_GUARD_TRACE=1`, print the reason and a
+/// Feature-only trace: with `TS_SABI_ORDER_GUARD_TRACE=1`, print the reason and a
 /// backtrace to stderr the first time a shard sets each reason bit. Never
 /// compiled into release timing candidates; the release path is one branch.
 #[cfg(feature = "perf-counters")]
 fn trace_first_fire(reason: OrderReason) {
-    if std::env::var_os("TSRS_ORDER_GUARD_TRACE").is_some() {
+    if std::env::var_os("TS_SABI_ORDER_GUARD_TRACE").is_some() {
         eprintln!(
-            "TSRS_ORDER_GUARD first fire: reason bits {:#x} on {:?}\n{}",
+            "TS_SABI_ORDER_GUARD first fire: reason bits {:#x} on {:?}\n{}",
             reason.0,
             std::thread::current().id(),
             std::backtrace::Backtrace::force_capture()

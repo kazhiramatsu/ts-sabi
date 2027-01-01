@@ -86,7 +86,7 @@ fn build_node_index_table_matches_encode() {
 
 /// The protocol version and the source file's content-mapper fields of
 /// tsgo TestEncodeContentMapperSourceFileMetadata, for a file without a
-/// content mapper (tsc-rs has none).
+/// content mapper (ts-sabi has none).
 #[test]
 fn source_file_metadata_without_content_mapper() {
     assert_eq!(PROTOCOL_VERSION, 9);
@@ -112,7 +112,7 @@ fn source_file_metadata_without_content_mapper() {
 
 /// tsgo TestEncodeContentMapperSourceFileMetadata: a content mapper's
 /// output carries its mapper's identity, its virtual name and its
-/// diagnostic directives, at UTF-16 positions (tsc-rs keeps a mapped file's
+/// diagnostic directives, at UTF-16 positions (ts-sabi keeps a mapped file's
 /// positions in UTF-16; tsgo converts its UTF-8 ones).
 #[test]
 fn source_file_metadata_of_a_content_mapper_output() {

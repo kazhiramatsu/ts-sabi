@@ -68,7 +68,7 @@ fn ellipsis_comment_printer_metadata_matches_typescript() {
                 .print(&mut result, PrintRequest::SourceFile(source), None);
                 if let Err(error) = &printed {
                     if let Some(directory) =
-                        std::env::var_os("TSC_RS_H2_8A_ELLIPSIS_COMMENT_PRINTER_FAILURE_DIR")
+                        std::env::var_os("TS_SABI_H2_8A_ELLIPSIS_COMMENT_PRINTER_FAILURE_DIR")
                     {
                         let directory = std::path::PathBuf::from(directory);
                         assert!(directory.is_absolute());
@@ -99,7 +99,7 @@ fn ellipsis_comment_printer_metadata_matches_typescript() {
                 });
                 if actual != case["typescript_observation"] {
                     if let Some(directory) =
-                        std::env::var_os("TSC_RS_H2_8A_ELLIPSIS_COMMENT_PRINTER_FAILURE_DIR")
+                        std::env::var_os("TS_SABI_H2_8A_ELLIPSIS_COMMENT_PRINTER_FAILURE_DIR")
                     {
                         let directory = std::path::PathBuf::from(directory);
                         assert!(directory.is_absolute());

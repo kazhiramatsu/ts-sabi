@@ -6,7 +6,7 @@ use tsc_syntax::{NodeData, SyntaxKind};
 
 use super::Children;
 
-/// The tsc-rs kind of a tsgo kind number (`None`: tsc-rs has no such kind).
+/// The ts-sabi kind of a tsgo kind number (`None`: ts-sabi has no such kind).
 pub(crate) fn port_kind(kind: u32) -> Option<SyntaxKind> {
     Some(match kind {
         0 => SyntaxKind::Unknown,

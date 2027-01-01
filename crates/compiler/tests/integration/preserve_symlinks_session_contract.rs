@@ -76,7 +76,7 @@ impl TempTree {
                 .expect("system clock is after the Unix epoch")
                 .as_nanos();
             let candidate = std::env::temp_dir().join(format!(
-                "tsc-rs-preserve-symlinks-canary-{}-{timestamp}-{sequence}",
+                "ts-sabi-symlinks-canary-{}-{timestamp}-{sequence}",
                 std::process::id()
             ));
             match fs::create_dir(&candidate) {
@@ -104,7 +104,7 @@ impl Drop for TempTree {
     fn drop(&mut self) {
         let file_name = self.root.file_name().and_then(|name| name.to_str());
         assert_eq!(self.root.parent(), Some(self.cleanup_parent.as_path()));
-        assert!(file_name.is_some_and(|name| name.starts_with("tsc-rs-preserve-symlinks-canary-")));
+        assert!(file_name.is_some_and(|name| name.starts_with("ts-sabi-symlinks-canary-")));
         if let Err(error) = fs::remove_dir_all(&self.root) {
             if !std::thread::panicking() {
                 panic!("remove temp tree {}: {error}", self.root.display());

@@ -1,7 +1,7 @@
 //! Per-source-line check profile: an interpreter's line profiler for the
 //! type checker.
 //!
-//! With `TSRS_LINE_PROFILE=<path>` in the environment, every statement-level
+//! With `TS_SABI_LINE_PROFILE=<path>` in the environment, every statement-level
 //! check (`check_source_element`, deferred checks) is timed and its work
 //! counted — instantiations, types created, call signatures resolved,
 //! conditional types evaluated, relation checks, name resolutions, mapped
@@ -52,12 +52,12 @@ pub const COUNTER_NAMES: [&str; COUNTERS] = [
 fn report_path() -> Option<&'static str> {
     static PATH: OnceLock<Option<String>> = OnceLock::new();
     PATH.get_or_init(|| {
-        std::env::var_os("TSRS_LINE_PROFILE").map(|value| value.to_string_lossy().into_owned())
+        std::env::var_os("TS_SABI_LINE_PROFILE").map(|value| value.to_string_lossy().into_owned())
     })
     .as_deref()
 }
 
-/// Whether `TSRS_LINE_PROFILE` selected a report path.
+/// Whether `TS_SABI_LINE_PROFILE` selected a report path.
 pub fn enabled() -> bool {
     report_path().is_some()
 }
@@ -241,7 +241,7 @@ fn line_text(source: &SourceFile, line: u32) -> String {
 }
 
 /// Merge every flushed row by file and line, write the TSV report to the
-/// `TSRS_LINE_PROFILE` path (sorted by self time, descending) and print the
+/// `TS_SABI_LINE_PROFILE` path (sorted by self time, descending) and print the
 /// heaviest lines to stderr. Returns the number of rows written.
 pub fn write_report() -> Option<usize> {
     let path = report_path()?;
@@ -305,11 +305,11 @@ pub fn write_report() -> Option<usize> {
         ));
     }
     if let Err(error) = std::fs::write(path, out) {
-        eprintln!("tsc-rs: line profile: cannot write {path}: {error}");
+        eprintln!("ts-sabi: line profile: cannot write {path}: {error}");
         return None;
     }
     eprintln!(
-        "tsc-rs line profile: {} lines, {:.1} ms self time in statements; heaviest:",
+        "ts-sabi line profile: {} lines, {:.1} ms self time in statements; heaviest:",
         rows.len(),
         total_self
     );

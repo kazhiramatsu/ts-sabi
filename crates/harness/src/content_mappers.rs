@@ -128,7 +128,7 @@ impl Spawner for TestSpawner {
         let (mapper_reader, mapper_writer) = pipe();
         let server = AsyncConn::new(host_writer, handler);
         std::thread::Builder::new()
-            .name("tsc-rs-test-content-mapper".to_owned())
+            .name("ts-sabi-test-content-mapper".to_owned())
             .spawn(move || {
                 let _ = server.run(&mut MessageReader::new(mapper_reader));
             })

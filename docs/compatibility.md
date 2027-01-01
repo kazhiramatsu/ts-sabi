@@ -1,6 +1,6 @@
 # Compatibility
 
-tsc-rs follows TypeScript 7.1's `tsc` (the native compiler, `tsgo`): the same options, diagnostics and output files. This
+ts-sabi follows TypeScript 7.1's `tsc` (the native compiler, `tsgo`): the same options, diagnostics and output files. This
 page records how that is checked, and the differences that remain.
 
 ## Status
@@ -13,20 +13,20 @@ page records how that is checked, and the differences that remain.
   matches `tsgo`'s baselines: diagnostics, emitted files, source maps,
   module resolution traces, `.types` and `.symbols`, and content mapper
   output.
-- **Real projects:** `tsc-rs --noEmit` printed the same output as `tsgo` on
+- **Real projects:** `ts-sabi --noEmit` printed the same output as `tsgo` on
   all 9,067 DefinitelyTyped packages, all 2,756 azure-sdk-for-js
   configurations and all 38 material-ui projects (October 2026, one
   checker). On the 157 tsconfigs of astro, remix, nuxt, SolidJS and svelte,
   the diagnostics and the emitted JavaScript and declaration files are the
   same as `tsgo`'s (October 17, 2026).
 - **Language server:** in 4,583 of the 4,584 sessions of TypeScript 7.1's
-  language server tests, tsc-rs answers exactly as `tsgo` does; `tsgo`'s
+  language server tests, ts-sabi answers exactly as `tsgo` does; `tsgo`'s
   own answer to the last one varies from run to run (October 15, 2026). In
   generated sessions over eight real projects (hono, zod, effect, the
   TypeScript compiler, playwright-core, vue, next.js and VS Code's
   `src/vs/base`; 653,464 requests), 69 answers differ (hono 18, vue 1,
   playwright-core 50): 68 completions whose auto-import module specifier
-  `tsgo` itself picks differently from session to session (tsc-rs gives its
+  `tsgo` itself picks differently from session to session (ts-sabi gives its
   most frequent answer, and where one of `tsgo`'s answers names a module
   that does not export the symbol, the one that does) and one hover whose
   display depends on which files `tsgo`'s checker saw first (October 17,
@@ -92,7 +92,7 @@ tsc 6.0.3 compatibility is complete in release
   [#1005](https://github.com/kazhiramatsu/tsc-rs/pull/1005) and
   [#1010](https://github.com/kazhiramatsu/tsc-rs/pull/1010).
 - Windows is not supported: the storage crate `arena` supports 64-bit Unix and
-  wasm32 only, so tsc-rs does not build there (checked on January 1, 2027).
+  wasm32 only, so ts-sabi does not build there (checked on January 1, 2027).
 - The [language server](usage.md#language-server-experimental) is incomplete and
   untested in editors.
 - `-b` builds projects one at a time.
@@ -105,6 +105,6 @@ tsc 6.0.3 compatibility is complete in release
   equal to, `tsgo`'s (Vue's sources at one checker: 511,126 / 201,685 / 545,914
   against 617,212 / 202,749 / 549,756).
 - Memory grows with the number of checkers.
-- `tsc-rs --api --pipe` does not support Windows named pipes.
+- `ts-sabi --api --pipe` does not support Windows named pipes.
 - `--pprofDir` (and the language server's profile commands) writes CPU
   profiles only, on Unix; heap and allocation profiles are not supported.

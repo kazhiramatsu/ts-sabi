@@ -1,17 +1,17 @@
-# tsc-rs
+# ts-sabi
 
-## What is tsc-rs?
+## What is ts-sabi?
 
-A TypeScript compiler written in Rust. It does what `tsc` of TypeScript 7.1
-does (the native compiler, `tsgo`), with the same `tsconfig.json`, the same
-command line and the same output, in [about a third of the time and
-memory](#performance).
+A TypeScript compiler written in Rust (*sabi*, さび, is Japanese for "rust").
+It does what `tsc` of TypeScript 7.1 does (the native compiler, `tsgo`), with
+the same `tsconfig.json`, the same command line and the same output, in
+[about a third of the time and memory](#performance).
 
 It type-checks, writes JavaScript, declaration files and source maps, watches,
 builds project references and serves editors, all from one executable that does
 not need Node.js.
 
-## Why tsc-rs?
+## Why ts-sabi?
 
 - **`tsgo` is the specification.** Diagnostics and output files are to be the
   same byte for byte. There is no dialect, no extra rule and no stricter mode;
@@ -35,7 +35,7 @@ prebuilt binaries for TypeScript 7.1 yet.
 ```sh
 git clone https://github.com/kazhiramatsu/tsc-rs.git && cd tsc-rs
 cargo install --locked --path crates/cli   # builds for some minutes, installs into ~/.cargo/bin
-tsc-rs --noEmit -p examples/type-check     # check the example project
+ts-sabi --noEmit -p examples/type-check     # check the example project
 ```
 
 The example contains one mistake:
@@ -53,46 +53,46 @@ Found 1 error in examples/type-check/main.ts:1
 Then run it in a project of your own, with its dependencies installed:
 
 ```sh
-tsc-rs --noEmit -p .
+ts-sabi --noEmit -p .
 ```
 
 ## Examples
 
-**In `package.json`.** Write `tsc-rs` where the scripts say `tsc`:
+**In `package.json`.** Write `ts-sabi` where the scripts say `tsc`:
 
 ```json
-{ "scripts": { "build": "tsc-rs -p .", "typecheck": "tsc-rs --noEmit -p ." } }
+{ "scripts": { "build": "ts-sabi -p .", "typecheck": "ts-sabi --noEmit -p ." } }
 ```
 
 **While you work, and in a monorepo:**
 
 ```sh
-tsc-rs --noEmit --watch -p .   # check again on every change
-tsc-rs -b                      # build the project and the projects it references
+ts-sabi --noEmit --watch -p .   # check again on every change
+ts-sabi -b                      # build the project and the projects it references
 ```
 
 **On a machine with many cores,** let the check use more of them:
 
 ```sh
-TSRS_FAST=1 tsc-rs --noEmit -p .
+TS_SABI_FAST=1 ts-sabi --noEmit -p .
 ```
 
 **With Astro or Vue files,** list the npm package that turns them into
-TypeScript (a content mapper) in `tsconfig.json`, and allow tsc-rs to start it:
+TypeScript (a content mapper) in `tsconfig.json`, and allow ts-sabi to start it:
 
 ```json
 { "contentMappers": [{ "package": "@astrojs/ts-content-mapper", "extensions": [".astro"] }] }
 ```
 
 ```sh
-tsc-rs --runExternalCode --noEmit -p .
+ts-sabi --runExternalCode --noEmit -p .
 ```
 
 **From a Rust program,** without starting another process:
 
 ```toml
 [dependencies]
-tsc-compiler = { package = "tsc-rs-compiler", git = "https://github.com/kazhiramatsu/tsc-rs" }
+tsc-compiler = { package = "ts-sabi-compiler", git = "https://github.com/kazhiramatsu/tsc-rs" }
 ```
 
 ```rust
@@ -113,11 +113,11 @@ More options: [Usage](docs/usage.md).
   output files in memory. The file system, clock and environment can be your
   own, so a project need not exist on disk.
   [Rust API](docs/rust-api.md) (experimental)
-- **A fast preset.** `TSRS_FAST=1` runs as many checkers as the machine and
+- **A fast preset.** `TS_SABI_FAST=1` runs as many checkers as the machine and
   the program can use, keeps related files together and lets a checker that is
   done take work from the others.
   [How it works](docs/performance.md#the-fast-preset)
-- **A check that learns the project.** With `TSRS_LANE_PROFILE=<file>` a run
+- **A check that learns the project.** With `TS_SABI_LANE_PROFILE=<file>` a run
   records what each file cost, and later runs level their checkers by it:
   6 to 17 % less time on six of the eight projects below, no gain on the other
   two, and the same diagnostics.
@@ -131,7 +131,7 @@ Type check (`--noEmit`) of eight open-source projects: wall-clock time and
 peak memory at the default settings, median of 27 runs on an Apple M5 (4
 performance and 6 efficiency cores, 32 GiB), November 28, 2026.
 
-| Project | tsgo | tsrs | tsc-rs |
+| Project | tsgo | tsrs | ts-sabi |
 | --- | ---: | ---: | ---: |
 | VS Code `src` | 4.43 s · 6,225 MiB | 1.86 s · 2,281 MiB | 1.67 s · 2,181 MiB |
 | Next.js `packages/next` | 1.28 s · 1,510 MiB | 0.48 s · 576 MiB | 0.44 s · 478 MiB |
@@ -142,11 +142,11 @@ performance and 6 efficiency cores, 32 GiB), November 28, 2026.
 | TypeScript `src/compiler` | 0.35 s · 367 MiB | 0.14 s · 139 MiB | 0.14 s · 154 MiB |
 | hono | 0.16 s · 261 MiB | 0.06 s · 109 MiB | 0.05 s · 103 MiB |
 
-tsc-rs printed exactly `tsgo`'s diagnostics on all eight.
+ts-sabi printed exactly `tsgo`'s diagnostics on all eight.
 
 With the opt-in modes that use more cores:
 
-| Project | tsrs `--fast` | tsc-rs `TSRS_FAST=1` |
+| Project | tsrs `--fast` | ts-sabi `TS_SABI_FAST=1` |
 | --- | ---: | ---: |
 | VS Code `src` | 1.07 s · 1,836 MiB | 1.12 s · 2,149 MiB |
 | Next.js `packages/next` | 0.26 s · 560 MiB | 0.25 s · 623 MiB |
@@ -157,12 +157,12 @@ With the opt-in modes that use more cores:
 | TypeScript `src/compiler` | 0.12 s · 137 MiB | 0.12 s · 158 MiB |
 | hono | 0.04 s · 95 MiB | 0.05 s · 103 MiB |
 
-- `tsgo` is TypeScript 7.1 at the commit tsc-rs follows (`aa814927`).
+- `tsgo` is TypeScript 7.1 at the commit ts-sabi follows (`aa814927`).
   [tsrs](https://github.com/oxc-project/tsrs), another port to Rust, is
   version 7.1.0-beta.tsrs3.
 - Both Rust compilers are plain release builds, without profile-guided
   optimization (PGO). The binaries tsrs publishes are PGO builds.
-- On Linux tsc-rs is faster than tsrs on all eight as well, by 7 to 20 %, and
+- On Linux ts-sabi is faster than tsrs on all eight as well, by 7 to 20 %, and
   by 5 to 22 % when it writes the output files. It needs more memory on seven
   of them for the type check, up to 2.3 times as much (default settings,
   [GitHub's hosted machines](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53047734157),
@@ -173,7 +173,7 @@ time from its start to the first file's diagnostics, and from a typed character
 until the six requests an editor then sends are answered (medians of 10
 sessions).
 
-| Project | Opening: tsrs | tsc-rs | Keystroke: tsrs | tsc-rs |
+| Project | Opening: tsrs | ts-sabi | Keystroke: tsrs | ts-sabi |
 | --- | ---: | ---: | ---: | ---: |
 | VS Code `src` | 1,139 ms | 1,083 ms | 34 ms | 26 ms |
 | Next.js `packages/next` | 326 ms | 280 ms | 149 ms | 74 ms |
@@ -191,7 +191,7 @@ Method and more measurements: [docs/performance.md](docs/performance.md).
 
 ## Compatibility & Limitations
 
-tsc-rs follows TypeScript 7.1 at commit `aa814927`, a development version.
+ts-sabi follows TypeScript 7.1 at commit `aa814927`, a development version.
 
 | Compared with `tsgo` | Same |
 | --- | --- |
@@ -202,7 +202,7 @@ tsc-rs follows TypeScript 7.1 at commit `aa814927`, a development version.
 
 What to know before you use it:
 
-- **Output can differ under `TSRS_FAST=1`.** A program whose diagnostics
+- **Output can differ under `TS_SABI_FAST=1`.** A program whose diagnostics
   depend on the order of checking may print a few of them differently, also
   from run to run. The default does not have this.
 - **The language server, the API server and the Rust API are experimental.**
@@ -210,7 +210,7 @@ What to know before you use it:
 - **TypeScript 7 removed options,** such as `baseUrl`, `outFile` and
   `target: "es5"`; they are errors here too. For TypeScript 6.0 there is
   [release v0.1.0](https://github.com/kazhiramatsu/tsc-rs/releases/tag/v0.1.0).
-- **Windows is not supported yet.** tsc-rs does not build there.
+- **Windows is not supported yet.** ts-sabi does not build there.
 - `-b` builds one project at a time.
 
 The full account, with every known difference:
@@ -244,8 +244,8 @@ start at [docs/design](docs/design/README.md).
 ## Development & License
 
 ```sh
-cargo build --release          # target/release/tsc-rs
-cargo test -p tsc-rs-checker   # the tests of one crate
+cargo build --release          # target/release/ts-sabi
+cargo test -p ts-sabi-checker   # the tests of one crate
 ```
 
 A pull request runs the workspace's tests, TypeScript's test suite, and the
@@ -253,7 +253,7 @@ comparison and the [measurement](docs/kpi.md) on the eight projects on GitHub
 Actions. Requirements, the checks and how to run them:
 [docs/setup.md](docs/setup.md).
 
-tsc-rs is released under the [MIT license](LICENSE). The TypeScript files
+ts-sabi is released under the [MIT license](LICENSE). The TypeScript files
 under `vendor/`, among them the standard library declarations built into the
 executable, are Microsoft's
 ([TypeScript](https://github.com/microsoft/TypeScript), Apache License 2.0).

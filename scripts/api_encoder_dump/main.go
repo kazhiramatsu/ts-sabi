@@ -1,5 +1,5 @@
 // tsrsencdump writes TypeScript 7.1's API encoding of source files, for
-// tsc-rs's encoder tests (scripts/api_encoder_dump.py copies it into the
+// ts-sabi's encoder tests (scripts/api_encoder_dump.py copies it into the
 // pinned checkout as cmd/tsrsencdump, builds it and removes it).
 //
 // usage: tsrsencdump <list file> <out dir>

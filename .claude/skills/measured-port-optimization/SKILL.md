@@ -1,6 +1,6 @@
 ---
 name: measured-port-optimization
-description: The measured-optimization loop for a port with a reference implementation (tsc-rs vs tsgo/tsrs) — first an account of the whole gap that adds up on both ports, then one-row patches each bounded by a row of that account, merged only when time and peak memory measure better and every output stays byte-identical. Use when asked to make the compiler faster or lighter, to find why it is slower than tsrs/tsgo, to compare against them, to run a "lane" of perf rows, or to measure a candidate.
+description: The measured-optimization loop for a port with a reference implementation (ts-sabi vs tsgo/tsrs) — first an account of the whole gap that adds up on both ports, then one-row patches each bounded by a row of that account, merged only when time and peak memory measure better and every output stays byte-identical. Use when asked to make the compiler faster or lighter, to find why it is slower than tsrs/tsgo, to compare against them, to run a "lane" of perf rows, or to measure a candidate.
 ---
 
 # Measured port optimization

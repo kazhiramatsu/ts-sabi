@@ -4,7 +4,7 @@
 //! usage: syntax_fingerprint [--profile <name>] --conformance
 //!        syntax_fingerprint --files <list file or -> [--root <directory>]
 //!
-//! Build it alone: `cargo build --release -p tsc-rs-binder --example
+//! Build it alone: `cargo build --release -p ts-sabi-binder --example
 //! syntax_fingerprint` (it needs only the syntax, binder, diagnostics and
 //! types crates).
 //!

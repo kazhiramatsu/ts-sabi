@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the command-line option declarations of TypeScript 7.1 for tsc-rs.
+"""Generate the command-line option declarations of TypeScript 7.1 for ts-sabi.
 
 usage: tsgo_option_declarations.py [--profile <name>] [--check]
 

@@ -94,7 +94,7 @@ fn baseline(test_name: &str, find: impl Fn(&Navigator<'_>, u32) -> Option<Found>
                 .join("\n")
         };
         panic!(
-            "{test_name}: differs at line {line}\n--- tsc-rs\n{}\n--- tsgo\n{}",
+            "{test_name}: differs at line {line}\n--- ts-sabi\n{}\n--- tsgo\n{}",
             context(&output),
             context(&expected)
         );

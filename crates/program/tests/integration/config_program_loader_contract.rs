@@ -269,7 +269,7 @@ impl TempTree {
                 .expect("system clock is after the Unix epoch")
                 .as_nanos();
             let candidate = std::env::temp_dir().join(format!(
-                "tsc-rs-config-program-{timestamp}-{sequence}-{}",
+                "ts-sabi-config-program-{timestamp}-{sequence}-{}",
                 std::process::id()
             ));
             match fs::create_dir(&candidate) {

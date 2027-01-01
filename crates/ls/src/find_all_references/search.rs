@@ -3507,7 +3507,7 @@ fn class_members(request: &Request<'_, '_>, class_like: NodeId) -> Vec<NodeId> {
         .unwrap_or_default()
 }
 
-/// tsgo `Checker.GetReferencesToSymbolInFile` (checker/services.go; tsc-rs's
+/// tsgo `Checker.GetReferencesToSymbolInFile` (checker/services.go; ts-sabi's
 /// tree navigation is the language service's): the identifiers of the file
 /// spelled as the symbol's name that name it — by their symbol, as a
 /// shorthand property's value, or as an export specifier's local target.

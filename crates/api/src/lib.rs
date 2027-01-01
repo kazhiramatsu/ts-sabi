@@ -1,7 +1,7 @@
 //! TypeScript 7.1's API (tsgo `internal/api` and `internal/ipc`) for
-//! tsc-rs.
+//! ts-sabi.
 //!
-//! [`server`] runs `tsc-rs --api`: a [`session::Session`] over tsgo's
+//! [`server`] runs `ts-sabi --api`: a [`session::Session`] over tsgo's
 //! project system ([`tsc_project`]), reached through an [`ipc::Conn`] with
 //! the MessagePack ([`msgpack`]) or JSON-RPC ([`ipc::jsonrpc`]) protocol.
 //! [`encoder`] writes a source file in the binary format tsgo's API sends

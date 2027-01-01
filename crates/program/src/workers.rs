@@ -25,7 +25,7 @@ use std::sync::{Condvar, Mutex};
 pub const MAX_WORKERS: usize = 16;
 
 /// Stack reserved for every thread the compiler starts: the workers, the
-/// checker shards and the thread the `tsc-rs` command runs its work on.
+/// checker shards and the thread the `ts-sabi` command runs its work on.
 ///
 /// The parser, binder, checker and emitter recurse on the native stack in
 /// proportion to the nesting depth of the source, without a depth bound of
@@ -151,7 +151,7 @@ impl WorkerBudget {
     /// [`WORKER_STACK_BYTES`] of stack, join it; if the OS refuses a thread,
     /// the remaining threads simply share the jobs. A panic in any job
     /// propagates to the caller after every thread has finished; the panic
-    /// hook's message then names the worker thread (`tsc-rs-worker`) rather
+    /// hook's message then names the worker thread (`ts-sabi-worker`) rather
     /// than the calling thread, which is the one observable difference from
     /// a sequential panic.
     pub fn map_ordered<J, T>(
@@ -192,7 +192,7 @@ impl WorkerBudget {
                 // A refused thread is not an error: the calling thread and
                 // the threads already started finish the jobs.
                 let _ = std::thread::Builder::new()
-                    .name("tsc-rs-worker".to_owned())
+                    .name("ts-sabi-worker".to_owned())
                     .stack_size(WORKER_STACK_BYTES)
                     .spawn_scoped(scope, || {
                         run_thread_start_hook();
@@ -295,7 +295,7 @@ impl WorkerBudget {
                 // A refused thread is not an error: the calling thread and
                 // the threads already started finish the jobs.
                 let _ = std::thread::Builder::new()
-                    .name("tsc-rs-worker".to_owned())
+                    .name("ts-sabi-worker".to_owned())
                     .stack_size(WORKER_STACK_BYTES)
                     .spawn_scoped(scope, || {
                         run_thread_start_hook();
@@ -445,7 +445,7 @@ impl WorkerBudget {
                 .map(|worker| {
                     let run = &run;
                     std::thread::Builder::new()
-                        .name("tsc-rs-worker".to_owned())
+                        .name("ts-sabi-worker".to_owned())
                         .stack_size(WORKER_STACK_BYTES)
                         .spawn_scoped(scope, move || {
                             run_thread_start_hook();

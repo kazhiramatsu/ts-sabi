@@ -124,8 +124,8 @@ def _run_recorded(args, test_prefix):
     metadata = {
         "upstream_commit": PIN, "toolchain": version, "command": command,
         "source_status": git("status", "--porcelain"),
-        "trace_file": env.get("TSRS_TRACE_FILE"),
-        "trace_stack": env.get("TSRS_TRACE_STACK"),
+        "trace_file": env.get("TS_SABI_TRACE_FILE"),
+        "trace_stack": env.get("TS_SABI_TRACE_STACK"),
         "environment": {key: env[key] for key in (
             "GOTOOLCHAIN", "GOCACHE", "GOMODCACHE", "GOPATH", "GOMAXPROCS",
             "CGO_ENABLED", "GOFLAGS", "GOWORK",

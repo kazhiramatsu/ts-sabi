@@ -368,7 +368,7 @@ pub const KIND_NAMES: [&str; 353] = [
     "KindCount",
 ];
 
-/// tsgo's kind number of a tsc-rs kind (`None`: tsgo has no such kind).
+/// tsgo's kind number of a ts-sabi kind (`None`: tsgo has no such kind).
 pub fn tsgo_kind(kind: SyntaxKind) -> Option<u32> {
     Some(match kind {
         SyntaxKind::Unknown => 0,

@@ -110,7 +110,7 @@ def rust():
 def conformance_ts71():
     """Build the release runners and compare lane A, then the other suites,
     with the vendored 7.1 baselines."""
-    run(["cargo", "build", "--release", "-p", "tsc-rs-conformance",
+    run(["cargo", "build", "--release", "-p", "ts-sabi-conformance",
          "--bin", "conformance-ts71", "--bin", "suites-ts71"])
     run([sys.executable, "scripts/conformance_ts71.py", "--workers", CONFORMANCE_TS71_WORKERS, "--check"])
     run([sys.executable, "scripts/suites_ts71.py", "--check"])

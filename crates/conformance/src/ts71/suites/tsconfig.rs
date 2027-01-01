@@ -204,7 +204,7 @@ fn render_config(
     Ok(text)
 }
 
-/// tsc-rs's parse of the config over the in-memory files.
+/// ts-sabi's parse of the config over the in-memory files.
 fn parse(
     files: &BTreeMap<String, String>,
     config_file_name: &str,

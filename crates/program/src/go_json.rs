@@ -37,7 +37,7 @@ impl GoJson {
         Self::Number(value.to_string())
     }
 
-    /// A tsc-rs JSON value; a number takes Go's shortest form (an integral
+    /// A ts-sabi JSON value; a number takes Go's shortest form (an integral
     /// `float64` has no fraction).
     pub fn from_json(value: &JsonValue) -> Self {
         match value {

@@ -1,7 +1,7 @@
 //! tsgo `api/session.go` (19dadef8) build orchestrators
 //! (session.go:1621-1745): `createBuildOrchestrator`,
 //! `disposeBuildOrchestrator`, `build`, `buildReferences`, `cleanBuild` and
-//! `cleanReferences`, over tsc-rs's `tsc -b` orchestrator
+//! `cleanReferences`, over ts-sabi's `tsc -b` orchestrator
 //! ([`ApiOrchestrator`]) and a build system over the session's file system
 //! (tsgo `apiBuildSystem`).
 

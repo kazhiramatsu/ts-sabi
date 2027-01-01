@@ -79,10 +79,13 @@ jobs:
       - name: Build the compiler and the fingerprint tool
         run: |
           set -euo pipefail
-          cargo build --release --locked -p tsc-rs-cli --bin tsc-rs
-          cargo build --release --locked -p tsc-rs-binder --example syntax_fingerprint
+          # The base may be a revision from before a rename.
+          name=$(sed -n '/^\[\[bin\]\]/,$ s/^name = "\(.*\)"$/\1/p' crates/cli/Cargo.toml)
+          cargo build --release --locked -p "$name-cli" --bin "$name"
+          cargo build --release --locked -p "$name-binder" --example syntax_fingerprint
           mkdir compiler
-          cp target/release/tsc-rs target/release/examples/syntax_fingerprint compiler/
+          cp "target/release/$name" compiler/compiler
+          cp target/release/examples/syntax_fingerprint compiler/
           git rev-parse HEAD > compiler/revision
           sha256sum compiler/*
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -119,7 +122,7 @@ jobs:
       - name: Compare diagnostics, emitted files and fingerprints
         run: |
           set -euo pipefail
-          chmod +x "$RUNNER_TEMP"/compilers/*/{tsc-rs,syntax_fingerprint}
+          chmod +x "$RUNNER_TEMP"/compilers/*/{compiler,syntax_fingerprint}
           python3 .github/ci/compare.py project "${{ matrix.project }}" "$RUNNER_TEMP/project" \
             "$RUNNER_TEMP/compilers/compiler-base" "$RUNNER_TEMP/compilers/compiler-head"
 
@@ -159,7 +162,7 @@ jobs:
           ref: ${{ needs.plan.outputs.head }}
           persist-credentials: false
       - name: Build the conformance runner
-        run: cargo build --release --locked -p tsc-rs-conformance --bin conformance-ts71
+        run: cargo build --release --locked -p ts-sabi-conformance --bin conformance-ts71
       - name: Run every case on one checker
         run: python3 scripts/conformance_ts71.py --workers 4
       - name: Run every case on four checkers

@@ -11,8 +11,8 @@ Provide a JSON plan with absolute paths to fixed binaries and input directories:
 ```json
 {
   "variants": {
-    "before": {"command": ["/absolute/baseline/tsc-rs"]},
-    "after": {"command": ["/absolute/candidate/tsc-rs"]},
+    "before": {"command": ["/absolute/baseline/ts-sabi"]},
+    "after": {"command": ["/absolute/candidate/ts-sabi"]},
     "tsgo": {
       "command": ["/absolute/tsgo"],
       "env": {"GOMAXPROCS": null}

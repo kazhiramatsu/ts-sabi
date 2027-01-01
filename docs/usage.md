@@ -1,6 +1,6 @@
 # Usage
 
-tsc-rs is used like `tsc`: the same `tsconfig.json` and the same command line. This page has the installation, the options
+ts-sabi is used like `tsc`: the same `tsconfig.json` and the same command line. This page has the installation, the options
 worth knowing, and the parts that go beyond the command line (content mappers, the language server, the API server,
 the Rust API). What differs from `tsc`: [compatibility.md](compatibility.md).
 
@@ -12,8 +12,8 @@ Git and a native linker (on macOS, the Xcode Command Line Tools).
 ```sh
 git clone https://github.com/kazhiramatsu/tsc-rs.git
 cd tsc-rs
-cargo install --locked --path crates/cli   # installs tsc-rs into ~/.cargo/bin
-tsc-rs --version                           # Version 7.1.0-dev
+cargo install --locked --path crates/cli   # installs ts-sabi into ~/.cargo/bin
+ts-sabi --version                           # Version 7.1.0-dev
 ```
 
 ## Command line
@@ -21,18 +21,18 @@ tsc-rs --version                           # Version 7.1.0-dev
 Use it like `tsc`:
 
 ```sh
-tsc-rs -p .                 # compile the project of ./tsconfig.json
-tsc-rs --noEmit -p .        # type-check only
-tsc-rs --watch -p .         # compile again on every change
-tsc-rs -b                   # build the project and the projects it references
-tsc-rs --ignoreConfig a.ts  # compile single files, ignoring tsconfig.json
+ts-sabi -p .                 # compile the project of ./tsconfig.json
+ts-sabi --noEmit -p .        # type-check only
+ts-sabi --watch -p .         # compile again on every change
+ts-sabi -b                   # build the project and the projects it references
+ts-sabi --ignoreConfig a.ts  # compile single files, ignoring tsconfig.json
 ```
 
-In `package.json`, replace `tsc` with `tsc-rs`. Write `tsc-rs`, not `tsc`
+In `package.json`, replace `tsc` with `ts-sabi`. Write `ts-sabi`, not `tsc`
 or `npx tsc`, which run the installed `typescript` package.
 
 ```json
-{ "scripts": { "build": "tsc-rs -p .", "typecheck": "tsc-rs --noEmit -p ." } }
+{ "scripts": { "build": "ts-sabi -p .", "typecheck": "ts-sabi --noEmit -p ." } }
 ```
 
 Every `tsconfig.json` option can also be given on the command line
@@ -47,15 +47,15 @@ Every `tsconfig.json` option can also be given on the command line
 | `--showConfig`, `--init` | Print the configuration in effect, create a `tsconfig.json` |
 | `--diagnostics`, `--generateTrace <dir>` | Statistics, performance trace |
 | `--locale <tag>` | Translated messages (`ja`, `de`, `zh-CN`, …) |
-| `--checkers <n>` | Checker threads (default: 4; clamped to 1–256 and the file count; also `TSRS_CHECKERS`) |
+| `--checkers <n>` | Checker threads (default: 4; clamped to 1–256 and the file count; also `TS_SABI_CHECKERS`) |
 | `--runExternalCode` | Run the [content mappers](#content-mappers) of `tsconfig.json` |
 
 Exit status: `0` no errors, `1` errors and nothing written, `2` errors and
 output written, `4` (`-b` only) a cycle of project references.
 
 Two environment variables choose how the files are dealt to the checkers,
-both opt-in: `TSRS_FAST=1` ([the fast preset](performance.md#the-fast-preset))
-and `TSRS_LANE_PROFILE=<file>`, with which a command records what each
+both opt-in: `TS_SABI_FAST=1` ([the fast preset](performance.md#the-fast-preset))
+and `TS_SABI_LANE_PROFILE=<file>`, with which a command records what each
 file's check cost and later runs of the same program level their checkers by
 that record ([the lane profile](performance.md#the-lane-profile)).
 
@@ -64,7 +64,7 @@ that record ([the lane profile](performance.md#the-lane-profile)).
 TypeScript 7.1 checks other languages' files, such as `.vue` and `.astro`,
 through content mappers: programs from npm packages that turn each file
 into TypeScript. List them in `tsconfig.json` and run with
-`--runExternalCode`, which allows tsc-rs to start them:
+`--runExternalCode`, which allows ts-sabi to start them:
 
 ```json
 { "contentMappers": [{ "package": "@astrojs/ts-content-mapper", "extensions": [".astro"] }] }
@@ -74,13 +74,13 @@ As with `tsgo`, errors point into the original files, and with
 `declaration` a mapped file gets a declaration file (`Card.d.astro.ts`) but
 no JavaScript. On two Astro and two Vue projects, the output matched
 `tsgo`'s. Content mappers also run in `-b` builds, under `--watch` and in
-the API server (`tsc-rs --api --runExternalCode`): `--incremental` and
+the API server (`ts-sabi --api --runExternalCode`): `--incremental` and
 `-b` build again when a mapper's version or options change, and `--watch`
 restarts a mapper whose package changes.
 
 ## Language server (experimental)
 
-`tsc-rs --lsp --stdio` serves the Language Server Protocol over stdio, like
+`ts-sabi --lsp --stdio` serves the Language Server Protocol over stdio, like
 `tsgo --lsp --stdio`. Implemented: diagnostics, hover, completion (with
 auto-imports and snippets), signature help, go to definition (also type definition,
 implementation and source definition), references, rename (also of files),
@@ -95,11 +95,11 @@ Windows, as `tsgo` does. It has not been tried with editors yet.
 
 ## API server (experimental)
 
-`tsc-rs --api` serves TypeScript 7.1's JavaScript API client, like
+`ts-sabi --api` serves TypeScript 7.1's JavaScript API client, like
 `tsgo --api`:
 
 ```sh
-tsc-rs --api --cwd /path/to/workspace   # MessagePack over stdio (--async: JSON-RPC, --pipe <path>: socket)
+ts-sabi --api --cwd /path/to/workspace   # MessagePack over stdio (--async: JSON-RPC, --pipe <path>: socket)
 ```
 
 With `--runExternalCode`, projects run their [content mappers](#content-mappers).
@@ -117,8 +117,8 @@ Details: [design notes](design/greenfield/slices/ts71-api-server/README.md).
 
 ## Rust API (experimental)
 
-The compiler is a set of crates (`tsc-rs-compiler`, `tsc-rs-program`,
-`tsc-rs-host`, `tsc-rs-diagnostics`, `tsc-rs-api`) that Rust programs can
+The compiler is a set of crates (`ts-sabi-compiler`, `ts-sabi-program`,
+`ts-sabi-host`, `ts-sabi-diagnostics`, `ts-sabi-api`) that Rust programs can
 use to check and compile projects in-process. Interfaces may change. Try
 the [type-check example](../crates/compiler/examples/type_check.rs):
 

@@ -701,7 +701,7 @@ impl<'a> Request<'_, 'a> {
             // (webpack's `callback(…)` listed the callback's tag too), and an
             // `@overload`'s into a function or method declaration at the
             // tag's name, the one a call resolving to it goes to
-            // (`hash.digest("hex")` → the second overload). tsc-rs's node
+            // (`hash.digest("hex")` → the second overload). ts-sabi's node
             // for that declaration is the tag's name.
             let Some(tag) = self.parent_of(declaration) else {
                 return Ok(None);

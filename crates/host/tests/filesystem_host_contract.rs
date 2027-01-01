@@ -57,7 +57,7 @@ impl TempTree {
         loop {
             let sequence = NEXT_TEMP_TREE.fetch_add(1, Ordering::Relaxed);
             let candidate = std::env::temp_dir()
-                .join(format!("tsc-rs-fs-host-{}-{sequence}", std::process::id()));
+                .join(format!("ts-sabi-fs-host-{}-{sequence}", std::process::id()));
             match fs::create_dir(&candidate) {
                 Ok(()) => {
                     #[cfg(windows)]

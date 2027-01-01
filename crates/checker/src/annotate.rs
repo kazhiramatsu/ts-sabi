@@ -3759,7 +3759,7 @@ impl<'a> CheckerState<'a> {
             // reference nested in it is deferred and every instantiation of
             // the alias's conditional type makes a new one: webpack's
             // `RecordFactoryFromTuple` keeps 17 `SyncBailHook<…>` members
-            // that print alike (tsc-rs merged them). A `@callback`'s
+            // that print alike (ts-sabi merged them). A `@callback`'s
             // function type and a type literal's `@property` types are not
             // in this chain in tsgo either.
             SyntaxKind::JSDocTypeExpression => self

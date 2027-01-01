@@ -162,7 +162,7 @@ fn module_transforms_preserve_js_name_values() {
 
 /// tsgo writes a named export list's sibling space before a line comment
 /// that follows the comma, so the specifier after the comment starts its
-/// line at the indentation (remix's `fetch-router/src/routes.ts`); tsc-rs
+/// line at the indentation (remix's `fetch-router/src/routes.ts`); ts-sabi
 /// wrote the space after the comment's newline.
 #[test]
 fn export_list_item_after_a_line_comment_starts_its_line() {

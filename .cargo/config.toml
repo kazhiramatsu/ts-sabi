@@ -1,2 +1,2 @@
 [alias]
-xtask = "run -p tsc-rs-xtask --"
+xtask = "run -p ts-sabi-xtask --"

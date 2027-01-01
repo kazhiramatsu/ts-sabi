@@ -1,10 +1,10 @@
 [package]
-name = "tsc-rs-arena"
+name = "ts-sabi-arena"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-[package.metadata.tsc-rs]
+[package.metadata.ts-sabi]
 role = "arena"
 dev-profile-opt-level = 3
 

@@ -5,7 +5,7 @@ usage: conformance_ts71.py [--profile <name>] [--workers <n>] [--timeout <second
                            [--max-rss-mib <n>] [--filter <path substring>]
                            [--checkers <n>] [--check | --update]
 
-Some cases make tsc-rs (like TypeScript 6.0.3) recurse without bound or expand
+Some cases make ts-sabi (like TypeScript 6.0.3) recurse without bound or expand
 types without end: a stack overflow aborts the process, and a runaway case
 never finishes. The supervisor therefore lists the cases (`conformance-ts71
 --list`), deals them into shards and runs each shard in a `conformance-ts71
@@ -33,7 +33,7 @@ skipped, the ones it never produces baselines for as not run.
 The ratchet ratchets/ts71/<profile>.tsv lists every lane-A configuration that
 agrees with its baseline at least on locations, with the deepest tier it
 reached (location < category < text < full) and, in a third column, its emit
-tier: `js` when tsc-rs's JavaScript emit baseline (the `.js` reference, with
+tier: `js` when ts-sabi's JavaScript emit baseline (the `.js` reference, with
 the declaration files) matches byte for byte, `none` otherwise. The fourth to
 ninth columns are the `.types`, `.symbols`, `.sourcemap.txt`, `.trace.json`,
 `.js.map` and `.contentmapper` tiers: `full` when the rendered baseline
@@ -327,7 +327,7 @@ def main():
     ratchet_mode.add_argument("--update", action="store_true")
     args = parser.parse_args()
     if not BINARY.exists():
-        sys.exit("build first: cargo build --release -p tsc-rs-conformance --bin conformance-ts71")
+        sys.exit("build first: cargo build --release -p ts-sabi-conformance --bin conformance-ts71")
     listing = [str(BINARY), "--profile", args.profile, "--list"]
     if args.filter:
         listing += ["--filter", args.filter]

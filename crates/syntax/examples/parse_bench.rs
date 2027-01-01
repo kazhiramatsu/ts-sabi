@@ -1,5 +1,5 @@
 //! Parse-only benchmark: `nice -n 20 cargo build --release -j 1 -p
-//! tsc-rs-syntax --example parse_bench`, then `/usr/bin/time -l
+//! ts-sabi-syntax --example parse_bench`, then `/usr/bin/time -l
 //! target/release/examples/parse_bench DIR [DIR ...]`.
 //!
 //! Inputs are sorted and loaded before timing. Reported nanoseconds cover

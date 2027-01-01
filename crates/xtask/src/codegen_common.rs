@@ -15,7 +15,7 @@ pub(crate) fn find_workspace_root() -> Result<PathBuf, Box<dyn Error>> {
             return Ok(dir.to_owned());
         }
     }
-    Err("could not find the tsc-rs workspace root".into())
+    Err("could not find the ts-sabi workspace root".into())
 }
 
 pub(crate) fn write_generated(path: &Path, text: &str, check: bool) -> Result<(), Box<dyn Error>> {

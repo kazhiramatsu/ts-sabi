@@ -65,8 +65,8 @@ impl MemorySystem {
             fs,
             clock,
             env: BTreeMap::from([
-                ("TSRS_WORKERS".to_owned(), "1".to_owned()),
-                ("TSRS_CHECKERS".to_owned(), "1".to_owned()),
+                ("TS_SABI_WORKERS".to_owned(), "1".to_owned()),
+                ("TS_SABI_CHECKERS".to_owned(), "1".to_owned()),
             ]),
             output: Mutex::new(String::new()),
             programs: Mutex::new(Vec::new()),
@@ -236,10 +236,10 @@ fn statistics_report_every_checker_before_its_state_is_released() {
                 ("/work/c.ts", "export type Choice = 'c' | 'd'; export const c: Choice = 'c';"),
                 ("/work/d.ts", "export const d: number[] = [1, 2];"),
             ]);
-            system.env.insert("TSRS_WORKERS".into(), "4".into());
+            system.env.insert("TS_SABI_WORKERS".into(), "4".into());
             system
                 .env
-                .insert("TSRS_CHECKERS".into(), checkers.to_string());
+                .insert("TS_SABI_CHECKERS".into(), checkers.to_string());
             let mut arguments = args(&[
                 "a.ts",
                 "b.ts",
@@ -1517,7 +1517,7 @@ fn processing_explanations_follow_command_build_and_watch_consumers() {
                 .map(|(path, text)| (format!("/work/{path}"), Seed::file(text.as_str().unwrap())))
                 .collect();
             let mut system = MemorySystem::from_seeds(files, false);
-            for name in ["TSRS_WORKERS", "TSRS_CHECKERS"] {
+            for name in ["TS_SABI_WORKERS", "TS_SABI_CHECKERS"] {
                 match budget {
                     Some(value) => {
                         system.env.insert(name.to_owned(), value.to_owned());
@@ -1581,7 +1581,7 @@ fn processing_explanations_follow_command_build_and_watch_consumers() {
     }
 }
 
-/// `TSRS_LANE_PROFILE` (tsrs-native, opt-in): a first run records what the
+/// `TS_SABI_LANE_PROFILE` (tsrs-native, opt-in): a first run records what the
 /// check of every file cost its checker; the same program again prints the
 /// same rows and keeps its record byte for byte; a file whose length changed
 /// is recorded anew while the others keep their entries; a directory holds
@@ -1607,8 +1607,8 @@ fn a_lane_profile_is_recorded_once_and_kept() {
     const LONGER_D: &str = "export const d: number[] = [1, 2, 3];";
     for no_emit in [true, false] {
         let mut system = MemorySystem::new(&FILES);
-        system.env.insert("TSRS_WORKERS".into(), "4".into());
-        system.env.insert("TSRS_CHECKERS".into(), "4".into());
+        system.env.insert("TS_SABI_WORKERS".into(), "4".into());
+        system.env.insert("TS_SABI_CHECKERS".into(), "4".into());
         let mut arguments = args(&[
             "a.ts", "b.ts", "c.ts", "d.ts", "e.ts", "--pretty", "false", "--outDir", "out",
         ]);
@@ -1635,14 +1635,14 @@ fn a_lane_profile_is_recorded_once_and_kept() {
         // above a file's static part.
         system
             .env
-            .insert("TSRS_LANE_PROFILE".into(), "lane.profile".into());
+            .insert("TS_SABI_LANE_PROFILE".into(), "lane.profile".into());
         assert_eq!(run(&system), reference, "no_emit={no_emit}");
         let record =
             String::from_utf8(system.fs.read("/work/lane.profile").expect("a record")).unwrap();
         let mut rows = record.lines();
         assert!(
             rows.next()
-                .is_some_and(|row| row.starts_with("# tsc-rs lane profile 1:")),
+                .is_some_and(|row| row.starts_with("# ts-sabi lane profile 1:")),
             "{record}"
         );
         let entries: Vec<(u64, usize, &str)> = rows
@@ -1693,7 +1693,7 @@ fn a_lane_profile_is_recorded_once_and_kept() {
         system.fs.create_dir_all("/work/profiles").unwrap();
         system
             .env
-            .insert("TSRS_LANE_PROFILE".into(), "profiles".into());
+            .insert("TS_SABI_LANE_PROFILE".into(), "profiles".into());
         assert_eq!(run(&system), reference, "no_emit={no_emit}");
         let kept = system.fs.read_dir("/work/profiles").unwrap();
         assert_eq!(kept.len(), 1);

@@ -7,7 +7,7 @@ The reports come from scripts/conformance_ts71.py: the reference is the
 one-checker run (target/conformance-ts71/<profile>/report.json) and the other a
 sharded control (`--checkers <n>`, target/conformance-ts71/<profile>/checkers-<n>/
 report.json) or a run at another source revision. Every lane-A configuration is
-compared on its outcome, its tier, the digest of tsc-rs's rendered error
+compared on its outcome, its tier, the digest of ts-sabi's rendered error
 baseline (`rendered_sha256`) and the emit agreement and digest (`emit`,
 `emit_sha256`), and the `.contentmapper` agreement (`content_mapper`, when
 both reports have it): two configurations with the same digests produced the

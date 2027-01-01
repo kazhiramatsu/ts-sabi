@@ -81,7 +81,7 @@ class Project(unittest.TestCase):
             return json.loads((root / "out/measurement.json").read_text())
 
     def sample(self, command, prefix, directory, env, count=False, timeout=0):
-        self.commands.append((compiler(command), command[5:], {name for name in env if name.startswith("TSRS_")}))
+        self.commands.append((compiler(command), command[5:], {name for name in env if name.startswith(compare.PREFIXES)}))
         self.files.append((prefix.name, command[0], Path(command[0]).read_bytes()))
         if "--outDir" in command:
             (Path(command[-1]) / "a.js").touch()
@@ -120,7 +120,7 @@ class Project(unittest.TestCase):
     def test_a_compiler_that_is_not_there_is_not_measured(self):
         found = self.measure("time", 1, built=("base", "head", "tsrs"))
         self.assertEqual({row["side"] for row in found["rows"]}, {*measure.SIDES, "tsrs"})
-        self.assertIn("| Project | tsrs | tsc-rs |", measure.report([found]))
+        self.assertIn("| Project | tsrs | ts-sabi |", measure.report([found]))
         found = self.measure("time", 1, built=("base", "head"))
         self.assertEqual({row["side"] for row in found["rows"]}, {*measure.SIDES})
         self.assertNotIn("Wall against tsrs", measure.report([found]))
@@ -139,7 +139,8 @@ class Project(unittest.TestCase):
         self.measure("time", 1)
         settings = {(side, tuple(argument for argument in arguments if argument in ("--singleThreaded", "--fast")),
                      tuple(sorted(variables))) for side, arguments, variables in self.commands}
-        ours = {((), ("TSRS_CHECKERS", "TSRS_WORKERS")), ((), ()), ((), ("TSRS_FAST",))}
+        ours = {((), ("TSRS_CHECKERS", "TSRS_WORKERS", "TS_SABI_CHECKERS", "TS_SABI_WORKERS")), ((), ()),
+                ((), ("TSRS_FAST", "TS_SABI_FAST"))}
         self.assertEqual(settings, {("base", *way) for way in ours} | {("head", *way) for way in ours}
                          | {("tsgo", (), ()), ("tsrs", (), ()), ("tsrs", ("--singleThreaded",), ()),
                             ("tsrs", ("--fast",), ())})
@@ -150,11 +151,11 @@ class Project(unittest.TestCase):
         text = measure.report([time, count])
         self.assertIn("Base `base-revision`, change `head-revision`", text)
         self.assertIn("| hono | 1,000 ms | -50.00 % (+0.00 %, 6/6)", text)
-        self.assertIn("| Project | tsgo | tsrs | tsc-rs |", text)
+        self.assertIn("| Project | tsgo | tsrs | ts-sabi |", text)
         self.assertIn("| hono | 2,000 ms · 2 MiB | 625 ms · 2 MiB | 500 ms · 2 MiB | -20.00 % (3/3) "
                       "| -20.00 % (3/3) | +0.00 % (0/3) |", text)
         self.assertIn("| mean of 1 | | | | -20.00 % | -20.00 % | +0.00 % |", text)
-        self.assertIn("| Project | tsrs --fast | tsc-rs |", text)
+        self.assertIn("| Project | tsrs --fast | ts-sabi |", text)
         self.assertIn("| hono | emit | 1.000 G | **-50.00 %** | +0.00 %, +0.00 % | 0.625 G | -20.00 % |", text)
         self.assertIn("| hono | time, 3 of 3 |", text)
         # One of the two is enough for a report.
@@ -172,7 +173,7 @@ class Project(unittest.TestCase):
     def test_the_preset_may_print_another_answer(self):
         def sample(command, prefix, directory, env, count=False, timeout=0):
             row, answer = self.sample(command, prefix, directory, env, count)
-            return row, (0, prefix.name.encode(), b"") if "TSRS_FAST" in env else answer
+            return row, (0, prefix.name.encode(), b"") if "TS_SABI_FAST" in env else answer
         self.assertEqual(len(self.measure("time", 1, sample)["rows"]), 2 * (4 + 5 + 4))
 
     def test_two_comparisons_are_not_put_in_one_report(self):

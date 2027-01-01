@@ -8,7 +8,7 @@
 //! candidate binaries carry no trace of it. Counters never change results:
 //! they observe cache lookups, hits, sentinel returns, publications and key
 //! construction, and are written once at process exit by the CLI to the
-//! sidecar file named by `TSRS_PERF_COUNTERS` (stdout/stderr stay byte-exact).
+//! sidecar file named by `TS_SABI_PERF_COUNTERS` (stdout/stderr stay byte-exact).
 //! Aggregate process-wide totals only — never per-lookup logging, and never a
 //! per-checker or per-epoch attribution: a repeated publication counted here
 //! is a candidate for review, not proof of duplicate work.

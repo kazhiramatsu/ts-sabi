@@ -3,12 +3,12 @@
 //!
 //! tsgo builds its nodes bottom-up with its factory: positions as they are
 //! (the client's UTF-16 offsets, used as tsgo uses them), its node flags,
-//! and no parents. tsc-rs builds the same nodes in tsc's shapes, reading the
+//! and no parents. ts-sabi builds the same nodes in tsc's shapes, reading the
 //! encoder's views the other way: a type heritage element's TypeReference
 //! is an ExpressionWithTypeArguments, the implicit `export` of a nested
 //! namespace is the NestedNamespace flag, a childless BindingElement is an
 //! array binding hole. The facts tsgo's printer reads from a literal go
-//! where tsc-rs's printer reads them. A node of no source file keeps its
+//! where ts-sabi's printer reads them. A node of no source file keeps its
 //! positions, but they index no text (tsgo's printer has no source file
 //! for it).
 
@@ -39,7 +39,7 @@ use crate::encoder::{
     SYNTAX_KIND_NODE_LIST, TSGO_NESTED_NAMESPACE, UNTERMINATED,
 };
 
-/// A decoded tree, in tsc-rs's nodes.
+/// A decoded tree, in ts-sabi's nodes.
 pub struct DecodedTree {
     /// The decoded source file, or, for a node of none, an empty file
     /// holding the node.
@@ -50,7 +50,7 @@ pub struct DecodedTree {
     /// The decoded source file's script kind (`Unknown` for a node of
     /// none).
     pub script_kind: ScriptKind,
-    /// The string literals tsgo flags `SingleQuote` (tsc-rs's printer reads
+    /// The string literals tsgo flags `SingleQuote` (ts-sabi's printer reads
     /// a literal's quote from its emit properties).
     pub single_quoted: Vec<NodeId>,
 }
@@ -304,7 +304,7 @@ impl<'a> Decoder<'a> {
         children: &[usize],
     ) -> Result<NodeId, String> {
         let syntax_kind =
-            port_kind(kind).ok_or_else(|| format!("tsc-rs has no {} node", kind_name(kind)))?;
+            port_kind(kind).ok_or_else(|| format!("ts-sabi has no {} node", kind_name(kind)))?;
         let data = self.field(index, NODE_OFFSET_DATA);
         let common = (data >> 24) & 0x3f;
         let flags = port_node_flags(syntax_kind, self.field(index, NODE_OFFSET_FLAGS));
@@ -782,7 +782,7 @@ impl Children<'_> {
         ))
     }
 
-    /// A property tsc-rs's tree has no place for.
+    /// A property ts-sabi's tree has no place for.
     pub(crate) fn skip(&mut self, bit: u32) {
         self.next_if(bit);
     }

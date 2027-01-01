@@ -98,7 +98,7 @@ fn pprof_dir_writes_the_runs_cpu_profile() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let directory = std::env::temp_dir()
-        .join(format!("tsc-rs-pprof-dir-test-{}", std::process::id()))
+        .join(format!("ts-sabi-pprof-dir-test-{}", std::process::id()))
         .to_string_lossy()
         .into_owned();
     let output = run(&["--pprofDir", &directory, "--version"]);

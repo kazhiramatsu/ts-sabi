@@ -1,16 +1,16 @@
 [package]
-name = "tsc-rs-cli"
+name = "ts-sabi-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-[package.metadata.tsc-rs]
+[package.metadata.ts-sabi]
 role = "cli"
 
 # The command (tsgo cmd/tsc): the compiler's command line, `--lsp` for the
 # language server and `--api` for the API server.
 [[bin]]
-name = "tsc-rs"
+name = "ts-sabi"
 path = "src/main.rs"
 
 [features]

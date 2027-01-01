@@ -5,7 +5,7 @@
 //! A file-owned symbol and its parent, export symbol, members and exports are
 //! answered from the file's binder data, without a snapshot or a checker.
 //!
-//! tsgo numbers a symbol with a global counter (`ast.GetSymbolId`). tsc-rs
+//! tsgo numbers a symbol with a global counter (`ast.GetSymbolId`). ts-sabi
 //! numbers a binder symbol by its place in its file's identities, which every
 //! program sharing the file shares, so the number of a file-owned symbol is
 //! that place (one more, so it is never 0).
@@ -77,7 +77,7 @@ pub(crate) fn source_file_descriptor(
     }
 }
 
-/// tsgo's `SymbolFlags` of a symbol record: tsc-rs's first 28 flags are
+/// tsgo's `SymbolFlags` of a symbol record: ts-sabi's first 28 flags are
 /// tsgo's, then `ConstEnumOnlyModule` and `ReplaceableByMethod`.
 pub(crate) fn record_flags(data: &Symbol) -> u32 {
     let mut flags = data.flags.bits() as u32 & ((1 << 28) - 1);
@@ -90,7 +90,7 @@ pub(crate) fn record_flags(data: &Symbol) -> u32 {
     flags
 }
 
-/// tsgo `ast.EscapeSymbolName` of a symbol's name: tsc-rs's names are
+/// tsgo `ast.EscapeSymbolName` of a symbol's name: ts-sabi's names are
 /// escaped as tsgo writes them, but a late-bound name starts with tsgo's
 /// internal prefix (U+FFFD here), which tsgo writes as `__`.
 pub(crate) fn escape_symbol_name(name: &str) -> String {
@@ -101,7 +101,7 @@ pub(crate) fn escape_symbol_name(name: &str) -> String {
 }
 
 /// A symbol's name as tsgo holds it (`Symbol.Name()`), for tsgo's byte
-/// order: tsc-rs keeps the escaped name, where tsgo's internal names start
+/// order: ts-sabi keeps the escaped name, where tsgo's internal names start
 /// with `\xFE` (written `__`, or U+FFFD here for a late-bound name) and a
 /// name of the source starting with `__` gains an underscore.
 fn tsgo_name(data: &Symbol) -> Vec<u8> {

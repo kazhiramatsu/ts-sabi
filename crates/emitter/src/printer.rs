@@ -21338,7 +21338,7 @@ impl Printer {
     /// tsgo's `emitExpression(node, precedence)` parentheses around a
     /// printed `as`, `satisfies`, non-null or type assertion expression in a
     /// position that needs more (an access, call, `new` or update operand).
-    /// tsgo's parent writes them, outside the node's print handlers; tsc-rs
+    /// tsgo's parent writes them, outside the node's print handlers; ts-sabi
     /// reads the position from the node's grammar context.
     fn writes_own_parentheses(
         &self,

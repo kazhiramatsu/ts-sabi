@@ -2917,7 +2917,7 @@ impl ProgramSession {
                 std::thread::scope(|scope| {
                     if prelude_candidates.len() > 1 {
                         let _ = std::thread::Builder::new()
-                            .name("tsc-rs-emit-prelude".to_owned())
+                            .name("ts-sabi-emit-prelude".to_owned())
                             .stack_size(tsc_program::WORKER_STACK_BYTES)
                             .spawn_scoped(scope, || {
                                 tsc_program::run_thread_start_hook();

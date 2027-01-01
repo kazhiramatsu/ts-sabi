@@ -1855,7 +1855,7 @@ pub struct CheckerState<'a> {
     /// inside — related-info anchor for depth-limiter diagnostics
     /// (instantiateTypeWithAlias's 2589).
     pub(crate) current_node: Option<NodeId>,
-    /// `TSRS_LINE_PROFILE`: per-source-line time and work of every
+    /// `TS_SABI_LINE_PROFILE`: per-source-line time and work of every
     /// statement-level check (see `line_profile`).
     pub(crate) line_profile: crate::line_profile::LineProfiler<'a>,
     /// Operation counters the line profile snapshots around each element
@@ -2466,7 +2466,7 @@ impl<'a> CheckerState<'a> {
         self.tables.release_scalar_lookup_buffers();
     }
 
-    /// With `TSRS_MEMORY_REPORT` set, print what this checker allocates, by
+    /// With `TS_SABI_MEMORY_REPORT` set, print what this checker allocates, by
     /// structure, to stderr under `label`. The arenas reserved from the
     /// program's size count the records they hold: their untouched room is
     /// address space, not memory.
@@ -2484,7 +2484,7 @@ impl<'a> CheckerState<'a> {
         self.union_front_cache.report();
         #[cfg(feature = "infer-memo-shadow")]
         self.infer_memo.report(label);
-        if std::env::var_os("TSRS_MEMORY_REPORT").is_none() {
+        if std::env::var_os("TS_SABI_MEMORY_REPORT").is_none() {
             return;
         }
         fn map_bytes<K, V>(map: &rustc_hash::FxHashMap<K, V>) -> usize {

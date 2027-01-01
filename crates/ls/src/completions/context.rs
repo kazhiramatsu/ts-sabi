@@ -419,7 +419,7 @@ impl<'r, 's, 'a> Completions<'r, 's, 'a> {
         position == end && self.is_unterminated_literal(previous)
     }
 
-    /// tsgo `ast.IsUnterminatedLiteral`: the token read again, as tsc-rs's
+    /// tsgo `ast.IsUnterminatedLiteral`: the token read again, as ts-sabi's
     /// tree keeps no unterminated flag on a string or template literal.
     pub(crate) fn is_unterminated_literal(&self, token: Touching) -> bool {
         let kind = self.kind(token);
@@ -1370,7 +1370,7 @@ impl Completions<'_, '_, '_> {
             // tsgo gives a class's construct signatures (declared,
             // default or inherited) the class's local type parameters,
             // an empty list when it has none, never nil as tsc's (and
-            // tsc-rs's) undefined is.
+            // ts-sabi's) undefined is.
             let class_signature = data.declaration.is_some_and(|declaration| {
                 state.binder.node_record(declaration).kind == SyntaxKind::Constructor
             }) || data.flags.intersects(tsc_types::SignatureFlags::CONSTRUCT)

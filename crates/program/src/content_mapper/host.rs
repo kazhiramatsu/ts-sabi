@@ -584,7 +584,7 @@ impl Host {
         {
             let connection = Arc::clone(&connection);
             let _ = std::thread::Builder::new()
-                .name("tsc-rs-content-mapper".to_owned())
+                .name("ts-sabi-content-mapper".to_owned())
                 .spawn(move || {
                     let _ = connection.conn.run(&mut MessageReader::new(stdout));
                     connection.control.close();

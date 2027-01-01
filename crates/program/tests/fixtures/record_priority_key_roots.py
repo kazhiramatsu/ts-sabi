@@ -10,7 +10,7 @@ import hashlib,json,os,subprocess,sys,tempfile
 fixture=Path(__file__).with_name('priority-key-native-cases.json')
 manifest=json.loads(fixture.read_text());binary=Path(sys.argv[1]).resolve()
 assert hashlib.sha256(binary.read_bytes()).hexdigest()==manifest['binary_sha256']
-env={k:v for k,v in os.environ.items() if not k.startswith(('TSRS_','SERIAL_')) and k not in ['LLVM_PROFILE_FILE','DYLD_INSERT_LIBRARIES','GOMAXPROCS']}
+env={k:v for k,v in os.environ.items() if not k.startswith(('TS_SABI_','SERIAL_')) and k not in ['LLVM_PROFILE_FILE','DYLD_INSERT_LIBRARIES','GOMAXPROCS']}
 with tempfile.TemporaryDirectory(prefix='priority-native-roots-') as temporary:
  for case in manifest['cases']:
   root=(Path(temporary)/case['name']).resolve();root.mkdir()

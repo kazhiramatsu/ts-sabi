@@ -154,7 +154,7 @@ def spread(items, count):
 
 class Server:
     def __init__(self, command, directory, errors):
-        environment = {name: value for name, value in os.environ.items() if not name.startswith(("TSRS_", "MIMALLOC_"))}
+        environment = {name: value for name, value in os.environ.items() if not name.startswith((*compare.PREFIXES, "MIMALLOC_"))}
         self.started = time.perf_counter()
         self.process = subprocess.Popen(command, cwd=directory, env=environment, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=errors)

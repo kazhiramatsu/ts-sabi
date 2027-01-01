@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Encode source files with TypeScript 7.1's API encoder, for tsc-rs's tests.
+"""Encode source files with TypeScript 7.1's API encoder, for ts-sabi's tests.
 
 usage: api_encoder_dump.py fixtures [--check]
        api_encoder_dump.py corpus <out dir> [--profile <name>]
 
 fixtures: encodes each source of crates/api/tests/fixtures/tsgo/ under the
 name `/<file name>` and writes tsgo's bytes as `<file name>.hex` beside it
-(crates/api/tests/tsgo_fixtures.rs compares tsc-rs's encoding with them);
+(crates/api/tests/tsgo_fixtures.rs compares ts-sabi's encoding with them);
 --check encodes again and compares instead of writing.
 
 corpus: encodes every compiler and conformance case file of the vendored

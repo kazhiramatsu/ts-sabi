@@ -26,13 +26,13 @@ class PerfTools(unittest.TestCase):
     def test_roots_come_from_the_environment(self):
         text = {name: open(os.path.join(HERE, name)).read() for name in ['binprov.py', 'serial.py', 'diffout.py',
                                                                            'build-patches.sh', 'measure-patches.sh']}
-        self.assertIn("os.environ.get('TSRS_REPO')", text['binprov.py'])
-        self.assertIn("os.environ.get('TSRS_PERF_ROOT')", text['binprov.py'])
+        self.assertIn("os.environ.get('TS_SABI_REPO')", text['binprov.py'])
+        self.assertIn("os.environ.get('TS_SABI_PERF_ROOT')", text['binprov.py'])
         for name in ['serial.py', 'diffout.py']:
-            self.assertIn("os.environ.get('TSRS_BENCH_ROOT'", text[name])
+            self.assertIn("os.environ.get('TS_SABI_BENCH_ROOT'", text[name])
         for name in ['build-patches.sh', 'measure-patches.sh']:
-            self.assertIn('${TSRS_REPO:-', text[name])
-            self.assertIn('${TSRS_PERF_ROOT:-', text[name])
+            self.assertIn('${TS_SABI_REPO:-', text[name])
+            self.assertIn('${TS_SABI_PERF_ROOT:-', text[name])
         # No machine-specific absolute paths remain in the tools.
         for name, body in text.items():
             self.assertNotRegex(body, re.compile(r'/Users/[a-z]+/'), name)

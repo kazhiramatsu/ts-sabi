@@ -136,7 +136,7 @@ class CensusTests(unittest.TestCase):
             with self.subTest(changed_sources=changed_sources, changed_binary=changed_binary), \
                     tempfile.TemporaryDirectory() as directory:
                 work = Path(directory)
-                binary = work / "instrumented/release/tsc-rs"
+                binary = work / "instrumented/release/ts-sabi"
                 binary.parent.mkdir(parents=True)
                 binary.write_bytes(b"instrumented compiler")
                 census.write_json(work / "build.json", {
@@ -249,7 +249,7 @@ class CensusTests(unittest.TestCase):
 
                 binary = pgo.instrumented_build(directory, 1, entry_counts=True, runner=runner,
                                                 offline=True, prefix=["nice", "-n", "20"])
-                self.assertTrue(binary.endswith("instrumented/release/tsc-rs"))
+                self.assertTrue(binary.endswith("instrumented/release/ts-sabi"))
                 command, env = commands[0]
                 self.assertEqual(command[:8], ["nice", "-n", "20", "cargo", "build", "--release", "-j", "1"])
                 self.assertEqual(command[-2:], ["--offline", "--locked"])
@@ -272,7 +272,7 @@ class CensusTests(unittest.TestCase):
                 project = root / "hono"
                 project.mkdir()
                 (project / "tsconfig.bench-noemit.json").touch()
-                binary = work / "instrumented/release/tsc-rs"
+                binary = work / "instrumented/release/ts-sabi"
                 commands = []
 
                 def recorded(command, cwd, env, stdout, stderr, records, **kwargs):

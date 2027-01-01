@@ -2,7 +2,7 @@
 // tsgo's internal/testutil/lsptestutil package, which a copy of the
 // fourslash harness uses. The tests run as they do upstream; each harness's
 // files and options, the messages both ways and the harness's file
-// operations are recorded in order and written as JSON lines for the tsc-rs
+// operations are recorded in order and written as JSON lines for the ts-sabi
 // runner to replay.
 
 package lsptestutil
@@ -25,7 +25,7 @@ import (
 	"github.com/microsoft/TypeScript/tsc/internal/json"
 )
 
-const tsrsVariable = "TSRS_LSP_TRANSCRIPTS"
+const tsrsVariable = "TS_SABI_LSP_TRANSCRIPTS"
 
 // TsrsRecording is one harness's transcript.
 type TsrsRecording struct {

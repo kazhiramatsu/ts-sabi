@@ -151,7 +151,7 @@ pub(super) fn suite_and_name(scenario: &Scenario) -> (&str, &str) {
         .unwrap_or(("tsc", scenario.baseline.as_str()))
 }
 
-/// The process-wide settings tsc-rs's command line selects for the rest of
+/// The process-wide settings ts-sabi's command line selects for the rest of
 /// its process (the unused-identifier suggestion pass off, tsc's JSDoc
 /// parsing mode), restored when a scenario ends: the suites run the command
 /// line and the language server's transcripts in one process.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run coarse phase ledgers; native measurements belong to a quiet window.
 
-Example: python3 -I scripts/phase_ledger.py /abs/path/tsc-rs hono/full \
+Example: python3 -I scripts/phase_ledger.py /abs/path/ts-sabi hono/full \
     --native-total 1234567890
 Supply the instruction total from /usr/bin/time -l on the feature-off build
 of the same source/configuration. This tool never runs time or scales rows.
@@ -154,7 +154,7 @@ def median_runs(runs):
 def print_table(runs, tsrs=False, wall_only=False, native_total=None):
     med = median_runs(runs)
     print("tsrs: wall only; phase instructions and footprint are unavailable."
-          if tsrs else "tsc-rs: medians of raw disjoint phase intervals; peak is a lifetime gauge.")
+          if tsrs else "ts-sabi: medians of raw disjoint phase intervals; peak is a lifetime gauge.")
     if tsrs:
         print("load shows parse time only; other loading and checker initialization are unavailable.")
     if wall_only and not tsrs:
@@ -226,7 +226,7 @@ def main(argv=None):
     if len(parts) != 2 or parts[0] not in ROOTS or not re.fullmatch(r"[A-Za-z0-9_-]+", parts[1]):
         parser.error("case must be project/variant; project in " + ", ".join(ROOTS))
     env = dict(os.environ)
-    for key in ("TSRS_WORKERS", "TSRS_CHECKERS"):
+    for key in ("TS_SABI_WORKERS", "TS_SABI_CHECKERS"):
         value = env.get(key, "1")
         if not re.fullmatch(r"[1-9][0-9]*", value):
             parser.error(f"{key} must be a positive integer")
@@ -249,9 +249,9 @@ def main(argv=None):
                     else f"round-{index - args.warmup + 1}")
             path = destination / f"{name}.jsonl"
             path.unlink(missing_ok=True)  # never accept a stale run's ledger
-            env.pop("TSRS_PHASE_LEDGER", None)
+            env.pop("TS_SABI_PHASE_LEDGER", None)
             if not args.tsrs:
-                env["TSRS_PHASE_LEDGER"] = str(path)
+                env["TS_SABI_PHASE_LEDGER"] = str(path)
             completed = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
             if args.output_dir:
                 (destination / f"{name}.stdout").write_text(completed.stdout)

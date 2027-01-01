@@ -7,8 +7,8 @@ usage: identity_scatter.py [--seeds 1,2] [--packages <name>,...] [--jobs N]
 No output may depend on the order of identities across files: the loader
 gives the sources it finds through imports their identities in the order
 its workers reach them, which differs from run to run. The cargo feature
-`identity-scatter` of tsc-rs-types (crates/types/src/identity.rs) makes that
-order follow a seed: with TSRS_IDENTITY_SCATTER=<seed> every range of a
+`identity-scatter` of ts-sabi-types (crates/types/src/identity.rs) makes that
+order follow a seed: with TS_SABI_IDENTITY_SCATTER=<seed> every range of a
 tree's or a symbol table's identities lands where the seed puts it, and
 every source has a room of its own.
 
@@ -20,8 +20,8 @@ tests and exits 1. crates/compiler/tests/identity_scatter.rs fails in a run
 that is not in the state the script runs it in, so "passes under the
 scatter" cannot come from a run that did not scatter.
 
-Not for the suites of tsc-rs-types, tsc-rs-syntax, tsc-rs-binder and
-tsc-rs-program: their placement tests assert where ranges land.
+Not for the suites of ts-sabi-types, ts-sabi-syntax, ts-sabi-binder and
+ts-sabi-program: their placement tests assert where ranges land.
 """
 
 import argparse
@@ -32,8 +32,8 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-PACKAGES = ("tsc-rs-compiler", "tsc-rs-incremental", "tsc-rs-project",
-            "tsc-rs-ls", "tsc-rs-lsp", "tsc-rs-cli")
+PACKAGES = ("ts-sabi-compiler", "ts-sabi-incremental", "ts-sabi-project",
+            "ts-sabi-ls", "ts-sabi-lsp", "ts-sabi-cli")
 RESULT = re.compile(r"^test (\S+) \.\.\. (ok|FAILED|ignored)", re.MULTILINE)
 BINARY = re.compile(r"^\s+Running (\S+)", re.MULTILINE)
 
@@ -46,10 +46,10 @@ def run_suites(packages, jobs, test_threads, seed, log):
     command += ["--features", "tsc-types/identity-scatter", "--no-fail-fast",
                 "--", f"--test-threads={test_threads}"]
     environment = {key: value for key, value in os.environ.items()
-                   if not key.startswith("TSRS_IDENTITY_SCATTER")}
-    environment["TSRS_IDENTITY_SCATTER_EXPECTED"] = "off" if seed is None else "on"
+                   if not key.startswith("TS_SABI_IDENTITY_SCATTER")}
+    environment["TS_SABI_IDENTITY_SCATTER_EXPECTED"] = "off" if seed is None else "on"
     if seed is not None:
-        environment["TSRS_IDENTITY_SCATTER"] = str(seed)
+        environment["TS_SABI_IDENTITY_SCATTER"] = str(seed)
     completed = subprocess.run(command, cwd=ROOT, env=environment, text=True,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     log.write_text(completed.stdout)
@@ -96,7 +96,7 @@ def main():
             packages, arguments.jobs, arguments.test_threads, seed, log)
         only = sorted(scattered_failed & passed)
         missing = sorted(passed - scattered - scattered_failed)
-        print(f"TSRS_IDENTITY_SCATTER={seed}: exit {status}, {len(scattered)} passed, "
+        print(f"TS_SABI_IDENTITY_SCATTER={seed}: exit {status}, {len(scattered)} passed, "
               f"{len(scattered_failed)} failed, {len(only)} of them pass without the variable, "
               f"{len(missing)} did not run")
         for binary, test in only:

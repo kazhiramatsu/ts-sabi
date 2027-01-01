@@ -278,7 +278,7 @@ fn positions_of_printed_statements() {
     );
     // tsgo's AssignPositionsToNode lifts the missing `else` into an empty
     // block without a position (liftToBlock of a nil statement), which its
-    // formatter then asserts against; tsc-rs keeps the tree as printed.
+    // formatter then asserts against; ts-sabi keeps the tree as printed.
     assert_positions(
         "function f() { if (a) { b(); } }",
         "function f() { if (a) {\n    b();\n} }",
@@ -294,7 +294,7 @@ fn positions_of_printed_statements() {
 #[test]
 fn formatted_for_insertion() {
     // tsgo fails an assertion on the `else` its positioning adds to an `if`
-    // without one (see `positions_of_printed_statements`); tsc-rs formats
+    // without one (see `positions_of_printed_statements`); ts-sabi formats
     // the statement as it formats one with an `else`.
     assert_insertion(
         "function greet(name: string) {\n    console.log(name);\n}\n",

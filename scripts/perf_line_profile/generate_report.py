@@ -17,7 +17,7 @@ sources = {}
 for path in args.analyses:
     profile = json.loads(path.read_text())
     profile["label"] = path.name.replace(".analysis.json", "")
-    profile["iterations"] = len({x["pid"] for x in profile["threads"] if x["name"] == "tsc-rs-main"}) or 1
+    profile["iterations"] = len({x["pid"] for x in profile["threads"] if x["name"] == "ts-sabi-main"}) or 1
     profiles.append(profile)
     for key in profile["counters_us"]["inclusive_lines"]:
         file = key.split(" | ", 1)[0].rsplit(":", 1)[0]
@@ -34,7 +34,7 @@ payload = json.dumps({"profiles":profiles, "sources":sources,
                      ensure_ascii=False).replace("<", "\\u003c")
 template = r"""<!doctype html>
 <html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>tsc-rs · 行別 CPU プロファイル</title>
+<title>ts-sabi · 行別 CPU プロファイル</title>
 <style>
 :root{color-scheme:light;--ink:#172638;--muted:#607085;--line:#dbe2e9;--accent:#186a68}
 *{box-sizing:border-box}body{margin:0;font:14px/1.5 system-ui,sans-serif;color:var(--ink);background:#f3f5f7}
@@ -58,7 +58,7 @@ nav{display:flex;gap:8px;padding:8px 12px;border-block:1px solid var(--line)}
 footer{padding:0 28px 24px;font-size:12px;color:var(--muted)}details{margin:10px 0}#threadList{white-space:pre-wrap;font:12px ui-monospace,monospace}
 @media(max-width:950px){main{display:block}.panel{margin-bottom:15px}#functions{height:35vh}.controls{padding:12px}.relations{grid-template-columns:1fr}}
 </style>
-<header><h1>tsc-rs · 関数とソース行の CPU プロファイル</h1><p>呼び出し先を含む時間から、データ構造の操作までたどる。</p><p>時間はサンプリングによる推定 CPU 時間です。実行回数・実時間の直接計測とは区別しています。</p></header>
+<header><h1>ts-sabi · 関数とソース行の CPU プロファイル</h1><p>呼び出し先を含む時間から、データ構造の操作までたどる。</p><p>時間はサンプリングによる推定 CPU 時間です。実行回数・実時間の直接計測とは区別しています。</p></header>
 <div class="controls">
 <label>プロファイル<select id="profile"></select></label>
 <label>順位の基準<select id="mode"><option value="inclusive_functions">合計：呼び出し先を含む</option><option value="self_functions">自身：その関数だけ</option><option value="owner_functions">操作の費用：標準ライブラリ等を帰属</option></select></label>

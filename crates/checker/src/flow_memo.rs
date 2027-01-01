@@ -581,7 +581,7 @@ impl FlowMemo {
             self.slots.len(), self.slots.len() * std::mem::size_of::<Slot>(),
             self.shadow_slots.len() * std::mem::size_of::<Option<ShadowOrigin>>(), key_bytes,
         );
-        if let Some(mut path) = std::env::var_os("TSRS_PERF_COUNTERS") {
+        if let Some(mut path) = std::env::var_os("TS_SABI_PERF_COUNTERS") {
             path.push(".flow-memo");
             if let Ok(mut file) = std::fs::OpenOptions::new()
                 .create(true)

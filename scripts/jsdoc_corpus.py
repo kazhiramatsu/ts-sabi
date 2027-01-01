@@ -18,7 +18,7 @@ hand to add the positions a difference was found at; the ids are
 scripts/typescript7.py's pin) on each case — `tsc -p . --pretty false` into
 expected/cli.txt, the requests into expected/lsp.jsonl — and is the only
 step that needs tsgo. `check` runs another server (default
-target/release/tsc-rs) the same way and reports the ids whose answers
+target/release/ts-sabi) the same way and reports the ids whose answers
 differ, honouring <case>/known.txt exactly as the Rust test
 crates/cli/tests/jsdoc_corpus.rs does (that test is the gate; this is the
 same comparison from Python, for a quick look or with --dump).
@@ -360,7 +360,7 @@ def update(args):
 
 
 def check(args):
-    binary = Path(args.server).resolve() if args.server else ROOT / "target" / "release" / "tsc-rs"
+    binary = Path(args.server).resolve() if args.server else ROOT / "target" / "release" / "ts-sabi"
     failures = 0
     for case in cases_of(args.cases):
         expected_cli = (case / "expected" / "cli.txt").read_text()

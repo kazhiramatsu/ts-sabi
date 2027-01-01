@@ -977,7 +977,7 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
                     // A refused thread is not an error: the others read.
                     crew += usize::from(
                         std::thread::Builder::new()
-                            .name("tsc-rs-reader".into())
+                            .name("ts-sabi-reader".into())
                             .stack_size(crate::workers::WORKER_STACK_BYTES)
                             .spawn_scoped(scope, || {
                                 crate::workers::run_thread_start_hook();

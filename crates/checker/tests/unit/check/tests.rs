@@ -10540,7 +10540,7 @@ fn import_type_namespace_errors_print_the_module_s_quoted_name() {
 /// tsgo's reparser gives an `@overload` signature the `@template` type
 /// parameters of its comment (every overload of the comment, all of its
 /// template tags), bound inside the overload's own container.
-/// tsc-rs declared them in the `JSDocSignature`'s locals before binding
+/// ts-sabi declared them in the `JSDocSignature`'s locals before binding
 /// the signature, whose container binding then replaced that table, so a
 /// reference to the parameter in the overload's `@param` found nothing or
 /// the implementation's own parameter (found by the diagnostics comparison
@@ -10613,7 +10613,7 @@ fn jsdoc_overload_signatures_keep_their_template_type_parameters() {
 
 /// tsgo's `structuredTypeRelatedTo` checks a target's optional properties
 /// against an intersection source only for a target that is not an array
-/// or tuple (`isArrayOrTupleType`); tsc-rs excluded tuples alone, so
+/// or tuple (`isArrayOrTupleType`); ts-sabi excluded tuples alone, so
 /// `T & object` was not comparable to `any[]` (found by the diagnostics
 /// comparison on svelte's proxy; tsgo aa814927 reports TS2352 for the
 /// object type only).
@@ -10926,7 +10926,7 @@ fn nested_param_tags_of_an_optional_object_parameter_are_not_checked_as_expressi
 /// the typedef's conditional type makes a new one: the hooks of the three
 /// `any`-keyed rows stay three intersection members that print alike (tsgo
 /// aa814927; webpack's `RecordFactoryFromTuple` kept 17 `SyncBailHook<…>`
-/// where tsc-rs merged them into 12 — 30 hovers and signature helps).
+/// where ts-sabi merged them into 12 — 30 hovers and signature helps).
 #[test]
 fn a_reference_nested_in_a_typedef_s_type_is_a_deferred_type_reference() {
     let text = "/** @typedef {{ js: 1 }} JsParser */\n/** @typedef {{ jpo: 1 }} JsParserOptions */\n/** @typedef {{ p: 1 }} Parser */\n/** @typedef {{ po: 1 }} ParserOptions */\n/**\n * @typedef {[\n * [any, JsParser, JsParserOptions],\n * [any, JsParser, JsParserOptions],\n * [any, JsParser, JsParserOptions],\n * [string, Parser, ParserOptions],\n * ]} Entries\n */\n/**\n * @template {unknown[]} T\n * @template {number[]} I\n * @typedef {{ [K in keyof I]: K extends keyof I ? I[K] extends keyof T ? T[I[K]] : never : never }} ExtractTupleElements\n */\n/**\n * @template {unknown[]} T\n * @template {number[]} A\n * @template [R=void]\n * @typedef {T extends [infer Head extends [string, ...unknown[]], ...infer Tail extends [string, ...unknown[]][]] ? Record<Head[0], SyncBailHook<ExtractTupleElements<Head, A>, R extends number ? Head[R] : R>> & RecordFactoryFromTuple<Tail, A, R> : unknown } RecordFactoryFromTuple\n */\n/** @type {TypedHookMap<RecordFactoryFromTuple<Entries, [2], 1>>} */\nconst map = /** @type {any} */ ({});\n/** @type {number} */\nconst n = map.for(\"c\");\nmodule.exports = { n };\n";
@@ -10962,7 +10962,7 @@ fn a_reference_nested_in_a_typedef_s_type_is_a_deferred_type_reference() {
 /// chain walk (tsgo lookupSymbolChainWorker): a property whose type is a
 /// namespace member prints through the accessible container or alias —
 /// `Local.Seg`, `Rule.CodePathSegment`, `T.Linter.Config<number>` (tsgo
-/// aa814927; ESLint's eight diagnostic texts printed bare names in tsc-rs).
+/// aa814927; ESLint's eight diagnostic texts printed bare names in ts-sabi).
 #[test]
 fn an_object_literal_s_error_display_qualifies_a_namespace_member_through_its_accessible_container()
 {
@@ -11038,7 +11038,7 @@ fn a_union_s_same_name_retry_qualifies_without_module_roots() {
 /// NoTruncation from the option), so a long parameter type still prints its
 /// `... N more ...` member before the last one: the TS6387 deprecation
 /// message (tsgo aa814927; the JSDoc corpus case `ls-tests`, whose tsconfig
-/// sets noErrorTruncation — tsc-rs dropped the marker and kept truncating).
+/// sets noErrorTruncation — ts-sabi dropped the marker and kept truncating).
 #[test]
 fn a_signature_string_under_no_error_truncation_keeps_its_more_members_marker() {
     let messages = with_program_state(
@@ -11188,7 +11188,7 @@ fn object_literal_relation_message(source: &str) -> String {
 /// declarations when the literal is the enclosing declaration
 /// (serializeTypeForDeclaration → pseudoTypeToNode), and those parts charge
 /// nothing toward the 160-character truncation budget — only the member
-/// names do. tsc-rs charged every member's type, so thirty-eight boolean
+/// names do. ts-sabi charged every member's type, so thirty-eight boolean
 /// members hit the budget after ten and printed `... 27 more ...; valueOf:
 /// boolean; }`, where tsgo prints sixteen and cuts the whole string at 320
 /// characters (tsgo aa814927; ESLint's `source-code.js` TS2322).
@@ -11200,7 +11200,7 @@ fn an_object_literal_s_literal_members_charge_nothing_toward_truncation() {
 /// A nested object literal prints through the same pseudo path (no `... N
 /// more ...` marker inside a pseudo literal, no charge), and only the array
 /// initializers the pseudochecker cannot type fall back to the checker's
-/// types, which charge: tsgo truncates at `minItems: nu...`, tsc-rs elided
+/// types, which charge: tsgo truncates at `minItems: nu...`, ts-sabi elided
 /// `message: ...; }; required: ...` earlier (tsgo aa814927; ESLint's
 /// `no-restricted-imports.js` TS2322).
 #[test]
@@ -11209,7 +11209,7 @@ fn a_nested_object_literal_prints_through_the_pseudo_path() {
 }
 
 /// Accessor, method, arrow, `as const` tuple, cast, keyword and literal
-/// members all print from their pseudo types without charging; tsc-rs cut
+/// members all print from their pseudo types without charging; ts-sabi cut
 /// to `seventh: bigint; ... 6 more ...; fourteenth: ...; }` where tsgo
 /// reaches `twelfth: ......` (tsgo aa814927).
 #[test]
@@ -11220,7 +11220,7 @@ fn an_object_literal_s_accessor_method_and_literal_members_print_from_pseudo_typ
 /// A mapped type reached again while it is being printed is the cyclic
 /// placeholder, like any anonymous object type (tsgo typeToTypeNodeWorker
 /// → createAnonymousTypeNode → visitAndTransformType): the recursive
-/// `ExtendNode<A>` prints `parent: ...`. tsc-rs printed mapped types
+/// `ExtendNode<A>` prints `parent: ...`. ts-sabi printed mapped types
 /// without the visited check and nested the same object until the budget
 /// ran out (tsgo aa814927; prettier's `handle-comments.js` TS2339 texts).
 #[test]
@@ -11255,7 +11255,7 @@ fn a_recursive_mapped_type_s_revisit_is_the_cyclic_placeholder() {
 
 /// tsgo's approximate length is Go's `len()`, UTF-8 bytes: a string literal
 /// type of sixty three-byte characters charges 182, so the tuple is over the
-/// 160 budget after it and elides `... 5 more ...`. tsc-rs counted UTF-16
+/// 160 budget after it and elides `... 5 more ...`. ts-sabi counted UTF-16
 /// units (62) and printed every element (tsgo aa814927; excalidraw's
 /// `deburredLetters` hover elides its members the same way).
 #[test]
@@ -11274,7 +11274,7 @@ fn a_non_ascii_literal_charges_its_utf8_bytes_toward_truncation() {
 /// (tsgo typeToTypeNodeHelperWithPossibleReusableTypeNode →
 /// tryReuseExistingNodeHelper): `K extends T` with `T = { ... }` prints the
 /// instantiation, but the recovery boundary discards what that print
-/// charged and the node counts its two-character source span. tsc-rs
+/// charged and the node counts its two-character source span. ts-sabi
 /// compared the constraint with the uninstantiated `T`, printed it
 /// structurally and charged every character, so the first signature's
 /// return type was already over the budget: `Obs<...>; <K>...` where tsgo
@@ -11289,7 +11289,7 @@ fn a_reused_constraint_of_an_instantiated_signature_charges_its_source_span() {
 /// target AND the walker's priority, contravariant and bivariant state
 /// (InferenceKey), so the pair `[A]` → `AsArray<T>` first met through
 /// `promise(...args)` (contravariant) is inferred again through the `tap`
-/// callback's parameters (covariant) and contributes `[A]` and `A`. tsc-rs
+/// callback's parameters (covariant) and contributes `[A]` and `A`. ts-sabi
 /// keyed the pair alone, skipped the second visit and inferred `[C]` (tsgo
 /// aa814927; webpack's `NormalModuleFactory.js` printed
 /// `SyncBailHook<[EmptyParserOptions], …>` where tsgo prints

@@ -47,7 +47,7 @@ impl ProjectLoadingProgress {
     pub fn new(reporter: Arc<dyn ProgressReporter>, delay: Duration) -> Self {
         let (events, receiver) = mpsc::sync_channel::<ProgressEvent>(64);
         std::thread::Builder::new()
-            .name("tsc-rs-progress".to_owned())
+            .name("ts-sabi-progress".to_owned())
             .spawn(move || {
                 let mut state = ProgressState::new(delay);
                 let mut deadline: Option<Instant> = None;

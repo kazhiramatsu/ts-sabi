@@ -1,4 +1,4 @@
-//! tsgo `stack_sanitizer_test.go` for Rust's backtraces: tsc-rs's frames
+//! tsgo `stack_sanitizer_test.go` for Rust's backtraces: ts-sabi's frames
 //! kept with their repository paths, every other frame redacted, and VS
 //! Code's generic secret pattern defeated.
 
@@ -7,22 +7,22 @@ use tsc_lsp::stack_sanitizer::{defeat_generic_secret_regex, sanitize_stack_trace
 /// tsgo `TestSanitizedDebugStackTraceCompletionsRequest`: a debug build's
 /// frames, with the user's checkout path.
 #[test]
-fn a_debug_stack_keeps_only_tsc_rs_frames_and_paths() {
+fn a_debug_stack_keeps_only_ts_sabi_frames_and_paths() {
     let input = "   0: std::backtrace_rs::backtrace::libunwind::trace
              at /rustc/17067e9ac6d7e98f18d4e7f6b0fc4b5ae8aa7d7e/library/std/src/../../backtrace/src/backtrace/libunwind.rs:116:5
    1: std::backtrace::Backtrace::force_capture
              at /rustc/17067e9ac6d7e98f18d4e7f6b0fc4b5ae8aa7d7e/library/std/src/backtrace.rs:312:9
    2: tsc_lsp::stack_sanitizer::capture_panic_stacks::{{closure}}::{{closure}}
-             at /Users/someone/work/tsc-rs/crates/lsp/src/stack_sanitizer.rs:24:43
+             at /Users/someone/work/ts-sabi/crates/lsp/src/stack_sanitizer.rs:24:43
    3: tsc_ls::completions::<impl tsc_ls::LanguageService>::get_completion_data
              at ./crates/ls/src/completions.rs:1303:9
    4: tsc_lsp::server::Server::handle_completion
-             at /home/me/crates/tsc-rs/crates/lsp/src/server.rs:1102
+             at /home/me/crates/ts-sabi/crates/lsp/src/server.rs:1102
    5: core::ops::function::FnOnce::call_once
              at /rustc/17067e9ac6d7e98f18d4e7f6b0fc4b5ae8aa7d7e/library/core/src/ops/function.rs:250:5
    6: <alloc::boxed::Box<F,A> as core::ops::function::FnOnce<Args>>::call_once
    7: <tsc_lsp::queue::DynamicQueue<T>>::get
-             at /Users/someone/work/tsc-rs/crates/lsp/src/queue.rs:40:13";
+             at /Users/someone/work/ts-sabi/crates/lsp/src/queue.rs:40:13";
     assert_eq!(
         sanitize_stack_trace(input),
         "(REDACTED FRAME)

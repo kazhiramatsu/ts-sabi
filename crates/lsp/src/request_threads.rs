@@ -39,7 +39,7 @@ impl RequestThreads {
         }
         let threads = Arc::clone(self);
         thread::Builder::new()
-            .name("tsc-rs-lsp-request".to_owned())
+            .name("ts-sabi-lsp-request".to_owned())
             .stack_size(tsc_program::WORKER_STACK_BYTES)
             .spawn(move || {
                 let (sender, receiver) = channel();

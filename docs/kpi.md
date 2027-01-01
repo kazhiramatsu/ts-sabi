@@ -1,6 +1,6 @@
 # KPIs
 
-What a change to tsc-rs is measured by. The workflow
+What a change to ts-sabi is measured by. The workflow
 [`kpi`](../.github/workflows/kpi.yml) measures these numbers and judges them;
 the limits are constants in [`kpi.py`](../.github/ci/kpi.py), the measurements
 are [`measure.py`](../.github/ci/measure.py) (the compiler) and
@@ -27,7 +27,7 @@ of [compare.yml](../.github/workflows/compare.yml).
 
 | | default settings | one thread | fast preset |
 | --- | --- | --- | --- |
-| tsc-rs, base and change | | `TSRS_WORKERS=1 TSRS_CHECKERS=1` | `TSRS_FAST=1` |
+| ts-sabi, base and change | | `TS_SABI_WORKERS=1 TS_SABI_CHECKERS=1` | `TS_SABI_FAST=1` |
 | tsrs | | `--singleThreaded` | `--fast` |
 | `tsgo` (on request) | | not measured | not measured |
 
@@ -40,7 +40,7 @@ of [compare.yml](../.github/workflows/compare.yml).
 | all at once | after a character: the six requests an editor sends together, until all are answered (the median) |
 | browsing | 24 files across the project: diagnostics, symbols, tokens, folding, formatting, hovers, definitions, highlights, references, completions, signatures and workspace symbols (the geometric mean over these kinds of their mean times, so that every kind counts alike) |
 
-A cell is *won* when tsc-rs takes less time than tsrs by at least 1 % (editor:
+A cell is *won* when ts-sabi takes less time than tsrs by at least 1 % (editor:
 3 %), *lost* when it takes as much more, and *tied* in between. The peak of an
 editor cell is the server's largest resident set until then.
 

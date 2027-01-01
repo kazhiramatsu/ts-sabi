@@ -658,7 +658,7 @@ use crate::DirectoryListingKind;
 #[cfg(unix)]
 #[test]
 fn os_writes_report_go_path_errors() {
-    let root = std::env::temp_dir().join(format!("tsc-rs-osfs-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("ts-sabi-osfs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("out.js")).unwrap();
     std::fs::write(root.join("file"), b"").unwrap();
@@ -691,7 +691,7 @@ fn os_writes_report_go_path_errors() {
 /// a byte order mark, or not UTF-8, is still the bytes to decode.
 #[test]
 fn os_reads_share_the_text_that_needs_no_decoding() {
-    let root = std::env::temp_dir().join(format!("tsc-rs-osfs-read-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("ts-sabi-osfs-read-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let fs = OsFs::new(true);
@@ -726,7 +726,7 @@ fn os_reads_share_the_text_that_needs_no_decoding() {
 fn os_writes_leave_exactly_the_new_contents() {
     use std::os::unix::fs::MetadataExt;
 
-    let root = std::env::temp_dir().join(format!("tsc-rs-osfs-rewrite-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("ts-sabi-osfs-rewrite-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let root_path = std::fs::canonicalize(&root).unwrap();

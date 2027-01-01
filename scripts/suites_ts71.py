@@ -5,7 +5,7 @@ usage: suites_ts71.py [--profile <name>] [--filter <path substring>]
                       [--dump <directory>] [--check | --update]
 
 Runs target/release/suites-ts71 (build it first: cargo build --release -p
-tsc-rs-conformance --bin suites-ts71), which renders every baseline of the
+ts-sabi-conformance --bin suites-ts71), which renders every baseline of the
 transpile suite (testrunner/transpile_runner.go) and of the command-line and
 tsconfig parsing tests (tsoptions/commandlineparser_test.go,
 tsoptions/tsconfigparsing_test.go), compares it with the vendored reference
@@ -13,13 +13,13 @@ byte for byte and writes target/suites-ts71/<profile>/report.json. --dump writes
 baselines that differ under <directory>/<suite>/.
 
 The lsp suite replays tsgo's language server transcripts
-(scripts/lsp_transcripts.py) against tsc-rs's server: a scenario is `full`
+(scripts/lsp_transcripts.py) against ts-sabi's server: a scenario is `full`
 when every response has the digest of tsgo's, and the run prints, per
 request method, how many responses have it. --dump writes the requests and
-tsc-rs's responses of a differing scenario under <directory>/lsp/.
+ts-sabi's responses of a differing scenario under <directory>/lsp/.
 
 The ratchet ratchets/ts71/suites-<profile>.tsv lists every baseline of the
-suites as `<suite>/<baseline>` with its tier: `full` when tsc-rs's baseline
+suites as `<suite>/<baseline>` with its tier: `full` when ts-sabi's baseline
 matches the reference byte for byte, `none` otherwise. `--check` fails when
 a listed baseline the run produced is now below its tier and, in a run
 without --filter, when a `full` baseline is missing from the run; `--update`
@@ -36,7 +36,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 BINARY = ROOT / "target/release/suites-ts71"
 TIERS = ("none", "full")
 RATCHET_HEADER = (
-    "# TypeScript 7.1 suites outside the compiler runner: every baseline and its tier, `full` when tsc-rs's\n"
+    "# TypeScript 7.1 suites outside the compiler runner: every baseline and its tier, `full` when ts-sabi's\n"
     "# baseline matches the reference byte for byte (scripts/suites_ts71.py --update). A tier is lowered only by a reviewed edit.\n"
 )
 
@@ -109,7 +109,7 @@ def main():
     ratchet_mode.add_argument("--update", action="store_true")
     args = parser.parse_args()
     if not BINARY.exists():
-        sys.exit("build first: cargo build --release -p tsc-rs-conformance --bin suites-ts71")
+        sys.exit("build first: cargo build --release -p ts-sabi-conformance --bin suites-ts71")
     if args.update and args.filter:
         sys.exit("--update records a run without --filter only")
     command = [str(BINARY), "--profile", args.profile]

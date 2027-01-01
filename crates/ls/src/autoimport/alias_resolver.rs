@@ -7,7 +7,7 @@
 //!
 //! tsgo reads a module's file when the checker first resolves it, a
 //! JavaScript one included (`GetSourceFileForResolvedModule` parses any
-//! file, and an alias resolution reports no resolution diagnostic); tsc-rs's
+//! file, and an alias resolution reports no resolution diagnostic); ts-sabi's
 //! checker takes its files up front, so it is built again with the files it
 //! resolved modules to until it resolved none it lacked. [`AliasFiles`] keeps
 //! the files between these checkers: each is read, parsed and its modules

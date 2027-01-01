@@ -3,21 +3,21 @@
 **The Rust API is experimental and still under development. Its interfaces
 may change incompatibly.**
 
-tsc-rs is a set of Rust crates, and the `tsc-rs` command is built on them.
+ts-sabi is a set of Rust crates, and the `ts-sabi` command is built on them.
 A Rust project can depend on the same crates to load a TypeScript project,
 check it, and produce JavaScript, declaration files and source maps inside
 its own process, with no Node.js and no separate compiler executable.
 
 The API has five parts:
 
-- `tsc-rs-host` (`tsc_host`): the read-only `CompilerHost` trait.
+- `ts-sabi-host` (`tsc_host`): the read-only `CompilerHost` trait.
   `FsCompilerHost` implements it over the real filesystem and
   `MemoryCompilerHost` over files supplied in memory. `tsc_host::vfs` is the
   file-system layer the command line runs on: the `FileSystem` trait, `OsFs`
   for the process's file system, `MemFs` (an in-memory file system with
   case folding, symbolic links and modification times from a `Clock`) and
   `VfsCompilerHost`, a `CompilerHost` over any `FileSystem`.
-- `tsc-rs-program` (`tsc_program`): `parse_config_root_plan` parses a
+- `ts-sabi-program` (`tsc_program`): `parse_config_root_plan` parses a
   `tsconfig.json`, including `extends` chains. `load_config_program`,
   `load_config_program_with_no_emit_override` and
   `load_emitting_config_program` turn the plan into a `PreparedProgram`,
@@ -25,7 +25,7 @@ The API has five parts:
   `load_program` and `load_emitting_program` do the same for explicit root
   files without a configuration file. `LibraryCatalog` locates the standard
   library declarations and `ProgramLoadLimits` bounds the program size.
-- `tsc-rs-compiler` (`tsc_compiler`): `ProgramSession` owns one prepared
+- `ts-sabi-compiler` (`tsc_compiler`): `ProgramSession` owns one prepared
   program and runs it once. `run` and `run_no_emit_command` type-check it
   and return the diagnostics, the latter including the declaration
   diagnostics that `tsc --noEmit` reports. `emit` type-checks and compiles
@@ -39,10 +39,10 @@ The API has five parts:
   diagnostics are produced when they are asked for (each file is checked
   on its first request), the program-wide and global diagnostics follow
   tsgo's program getters, and `with_checker` runs a query over the checker.
-- `tsc-rs-diagnostics` (`tsc_diagnostics`): `Diagnostic`, with its code,
+- `ts-sabi-diagnostics` (`tsc_diagnostics`): `Diagnostic`, with its code,
   category, message chain and UTF-16 location, and `TextSnapshot` for line
   and column lookup.
-- `tsc-rs-api` (`tsc_api`): the binary syntax tree format of TypeScript
+- `ts-sabi-api` (`tsc_api`): the binary syntax tree format of TypeScript
   7.1's API (protocol 9), which `tsgo`'s API server sends its clients.
   `parse_source_file` parses a file as that server does,
   `references::collect_external_module_references` finds its imports,
@@ -51,7 +51,7 @@ The API has five parts:
   write the encoding and its node index table. `session::Session` answers
   the API's requests over the project system, `ipc::Conn` serves it over
   the MessagePack (`msgpack`) or JSON-RPC (`ipc::jsonrpc`) protocol, and
-  `server::run_server` is [`tsc-rs --api`](usage.md#api-server-experimental).
+  `server::run_server` is [`ts-sabi --api`](usage.md#api-server-experimental).
 
 Memory: whatever global allocator your process uses, a program's source
 texts (`tsc_diagnostics::SharedText`) are allocated in a dedicated mimalloc
@@ -70,7 +70,7 @@ depth, run the session on a thread built with
 The API reads the standard library declarations from the directory given to
 `LibraryCatalog::typescript_7_1`; the checked-in
 `vendor/typescript-native/7.1.0-dev-aa814927/upstream/tsc/internal/bundled/libs`
-supplies the matching files. The copy embedded in the `tsc-rs` executable
+supplies the matching files. The copy embedded in the `ts-sabi` executable
 is not exposed through the API.
 
 ## Check a project
@@ -103,7 +103,7 @@ path depends on your checkout):
       "code": 2322,
       "category": "error",
       "message": "Type 'string' is not assignable to type 'number'.",
-      "file": "/path/to/tsc-rs/examples/type-check/main.ts",
+      "file": "/path/to/ts-sabi/examples/type-check/main.ts",
       "start": 6,
       "length": 5,
       "line": 1,
@@ -170,13 +170,13 @@ next.
 ## Run the command line over your own system
 
 `tsc_compiler::execute_command_line(system, args, testing)` runs a command
-line exactly as the `tsc-rs` command does (including `-b`), over any
+line exactly as the `ts-sabi` command does (including `-b`), over any
 implementation of `tsc_compiler::system::System`: the file system it reads
 and writes (a `tsc_host::vfs::FileSystem`), the current directory, the
 directory of the standard library files, the clock, the environment
 variables, whether the output is a terminal, and where the output goes. It
 returns the exit status. `NativeSystem` is the process; a system over
-`MemFs` compiles a project held entirely in memory, with no disk, as tsc-rs's
+`MemFs` compiles a project held entirely in memory, with no disk, as ts-sabi's
 own tests of the native `tsc` and `tsc -b` baselines do and as an embedding
 without a file system (such as a WebAssembly host) would. The optional
 `CommandLineTesting` observes the run: the files each emit wrote, the
@@ -184,15 +184,15 @@ status lines, the resolution trace and each incremental program's state.
 
 ## Add the crates to your application
 
-For a Rust application located alongside the `tsc-rs` checkout, add these
+For a Rust application located alongside the `ts-sabi` checkout, add these
 path dependencies to its `Cargo.toml`:
 
 ```toml
 [dependencies]
-tsc-compiler = { package = "tsc-rs-compiler", path = "../tsc-rs/crates/compiler" }
-tsc-program = { package = "tsc-rs-program", path = "../tsc-rs/crates/program" }
-tsc-host = { package = "tsc-rs-host", path = "../tsc-rs/crates/host" }
-tsc-diagnostics = { package = "tsc-rs-diagnostics", path = "../tsc-rs/crates/diagnostics" }
+tsc-compiler = { package = "ts-sabi-compiler", path = "../ts-sabi/crates/compiler" }
+tsc-program = { package = "ts-sabi-program", path = "../ts-sabi/crates/program" }
+tsc-host = { package = "ts-sabi-host", path = "../ts-sabi/crates/host" }
+tsc-diagnostics = { package = "ts-sabi-diagnostics", path = "../ts-sabi/crates/diagnostics" }
 serde_json = "1.0"
 ```
 
@@ -200,8 +200,8 @@ Copy the [example](../crates/compiler/examples/type_check.rs) to your
 application's `src/main.rs`, then run it from that application's directory:
 
 ```sh
-cargo run -- ../tsc-rs/examples/type-check/tsconfig.json \
-  ../tsc-rs/vendor/typescript-native/7.1.0-dev-aa814927/upstream/tsc/internal/bundled/libs
+cargo run -- ../ts-sabi/examples/type-check/tsconfig.json \
+  ../ts-sabi/vendor/typescript-native/7.1.0-dev-aa814927/upstream/tsc/internal/bundled/libs
 ```
 
 To integrate it into your own code, reuse the example's `check_project`

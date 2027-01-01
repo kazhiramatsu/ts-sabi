@@ -1,6 +1,6 @@
 //! Mapped-type member materialization (phase 9.5b).
 //!
-//! The immutable mapped payload lives in `tsc-rs-types`; this module
+//! The immutable mapped payload lives in `ts-sabi-types`; this module
 //! owns the checker-side lazy modifier source, finite key expansion,
 //! synthesized mapped properties/index infos, and property-type
 //! instantiation.

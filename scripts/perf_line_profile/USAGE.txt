@@ -1,4 +1,4 @@
-tsc-rs source-line CPU report (macOS arm64)
+ts-sabi source-line CPU report (macOS arm64)
 =========================================
 
 This tool turns a samply recording into a standalone, local HTML report.
@@ -21,18 +21,18 @@ Build the symbol filter:
   cargo build --release --manifest-path scripts/perf_line_profile/demangler/Cargo.toml
 
 For a profiling build, preserve release optimizations and add line information:
-  cargo --config 'profile.release.debug="line-tables-only"' build --release -j 2 -p tsc-rs-cli --bin tsc-rs --target-dir target/line-profile-build
+  cargo --config 'profile.release.debug="line-tables-only"' build --release -j 2 -p ts-sabi-cli --bin ts-sabi --target-dir target/line-profile-build
 
 Record:
-  samply record --save-only --unstable-presymbolicate --rate 1000 -o target/workload.json.gz -- target/line-profile-build/release/tsc-rs -p /absolute/path/to/tsconfig.json --singleThreaded --pretty false --noEmit --incremental false
+  samply record --save-only --unstable-presymbolicate --rate 1000 -o target/workload.json.gz -- target/line-profile-build/release/ts-sabi -p /absolute/path/to/tsconfig.json --singleThreaded --pretty false --noEmit --incremental false
 
 Use a dedicated measurement window. The --iteration-count option stops after
 a nonzero target exit code: a compiler corpus with diagnostics may therefore
-produce only one run. The report counts observed tsc-rs-main process IDs.
+produce only one run. The report counts observed ts-sabi-main process IDs.
 Do not turn diagnostic failures into successful runs just to force iteration.
 
 Analyze each recording:
-  python3 scripts/perf_line_profile/analyze_lines.py target/workload.json.gz target/workload.analysis.json --binary target/line-profile-build/release/tsc-rs --demangler scripts/perf_line_profile/demangler/target/release/perf-line-demangle
+  python3 scripts/perf_line_profile/analyze_lines.py target/workload.json.gz target/workload.analysis.json --binary target/line-profile-build/release/ts-sabi --demangler scripts/perf_line_profile/demangler/target/release/perf-line-demangle
 
 Create HTML from one or more analyses:
   python3 scripts/perf_line_profile/generate_report.py --source-root . --output target/profile-report.html target/workload.analysis.json

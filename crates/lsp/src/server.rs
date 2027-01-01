@@ -339,7 +339,7 @@ impl Server {
         let writer = {
             let server = Arc::clone(self);
             std::thread::Builder::new()
-                .name("tsc-rs-lsp-write".to_owned())
+                .name("ts-sabi-lsp-write".to_owned())
                 .spawn(move || {
                     if let Err(error) = server.write_loop(output) {
                         server.stop_with(StopReason::Error(error));
@@ -351,7 +351,7 @@ impl Server {
         // input and cannot be cancelled.
         let reader = Arc::clone(self);
         std::thread::Builder::new()
-            .name("tsc-rs-lsp-read".to_owned())
+            .name("ts-sabi-lsp-read".to_owned())
             .spawn(move || {
                 let result = reader.read_loop(input);
                 let (end, ready) = &reader.input_end;
@@ -2128,7 +2128,7 @@ impl Server {
         let server = Arc::downgrade(self);
         let thread_state = Arc::clone(&state);
         let done = std::thread::Builder::new()
-            .name("tsc-rs-api-session".to_owned())
+            .name("ts-sabi-api-session".to_owned())
             .spawn(move || {
                 serve_api_session(&server, &thread_state, &api_session, transport);
                 api_session.close();
@@ -2144,7 +2144,7 @@ impl Server {
         })
     }
 
-    /// tsgo `handleRunGC`: tsc-rs has no garbage collector; the allocator
+    /// tsgo `handleRunGC`: ts-sabi has no garbage collector; the allocator
     /// returns the memory the process no longer uses.
     fn handle_run_gc(
         self: &Arc<Self>,
@@ -2157,7 +2157,7 @@ impl Server {
         Ok(lsproto::Null)
     }
 
-    /// tsgo `handleSaveHeapProfile`: tsc-rs takes no heap profiles.
+    /// tsgo `handleSaveHeapProfile`: ts-sabi takes no heap profiles.
     fn handle_save_heap_profile(
         self: &Arc<Self>,
         _context: &RequestContext,
@@ -2171,7 +2171,7 @@ impl Server {
         Ok(lsproto::ProfileResult { file })
     }
 
-    /// tsgo `handleSaveAllocProfile`: tsc-rs takes no allocation profiles.
+    /// tsgo `handleSaveAllocProfile`: ts-sabi takes no allocation profiles.
     fn handle_save_alloc_profile(
         self: &Arc<Self>,
         _context: &RequestContext,

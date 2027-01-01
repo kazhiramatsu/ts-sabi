@@ -34,7 +34,7 @@ impl Spawner for NativeSpawner {
         let stdout = child.stdout.take().expect("stdout is piped");
         let mut child_stderr = child.stderr.take().expect("stderr is piped");
         let _ = std::thread::Builder::new()
-            .name("tsc-rs-content-mapper-stderr".to_owned())
+            .name("ts-sabi-content-mapper-stderr".to_owned())
             .spawn(move || {
                 let mut buffer = [0u8; 4096];
                 while let Ok(count) = child_stderr.read(&mut buffer) {

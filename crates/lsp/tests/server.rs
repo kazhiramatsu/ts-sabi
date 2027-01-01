@@ -1318,7 +1318,7 @@ fn api_session_over_the_language_server() {
     open_document(&mut client, &mut session, uri, "export const x = 1;");
     let pipe = std::env::temp_dir()
         .join(format!(
-            "tsc-rs-api-session-test-{}.sock",
+            "ts-sabi-api-session-test-{}.sock",
             std::process::id()
         ))
         .to_string_lossy()
@@ -1390,7 +1390,7 @@ fn api_session_over_the_language_server() {
 }
 
 /// tsgo's profile commands: a CPU profile at a time, written where the
-/// client asked when it stops; tsc-rs takes no heap or allocation profiles,
+/// client asked when it stops; ts-sabi takes no heap or allocation profiles,
 /// and `runGC` answers as tsgo's.
 #[cfg(unix)]
 #[test]
@@ -1398,7 +1398,7 @@ fn profile_commands() {
     let (mut session, mut client) = project_info_session(&[]);
     client.initialize(&mut session, serde_json::json!({}));
     let directory = std::env::temp_dir()
-        .join(format!("tsc-rs-lsp-profile-test-{}", std::process::id()))
+        .join(format!("ts-sabi-lsp-profile-test-{}", std::process::id()))
         .to_string_lossy()
         .into_owned();
     let params = serde_json::json!({"dir": directory});
@@ -1413,11 +1413,11 @@ fn profile_commands() {
     let again = client.request(&mut session, 3, "custom/startCPUProfile", params.clone());
     assert_eq!(error(&again), "CPU profiling already in progress");
     let heap = client.request(&mut session, 4, "custom/saveHeapProfile", params.clone());
-    assert_eq!(error(&heap), "heap profiles are not supported by tsc-rs");
+    assert_eq!(error(&heap), "heap profiles are not supported by ts-sabi");
     let allocations = client.request(&mut session, 5, "custom/saveAllocProfile", params);
     assert_eq!(
         error(&allocations),
-        "allocation profiles are not supported by tsc-rs"
+        "allocation profiles are not supported by ts-sabi"
     );
     session.send(r#"{"jsonrpc":"2.0","id":6,"method":"custom/runGC"}"#);
     session.send(r#"{"jsonrpc":"2.0","id":7,"method":"custom/stopCPUProfile"}"#);
@@ -1510,8 +1510,10 @@ fn flaky_diagnostic_tracking_parallel_emit() {
 #[test]
 fn the_builtin_watcher_reports_changes_on_disk() {
     use tsc_host::vfs::OsFs;
-    let directory =
-        std::env::temp_dir().join(format!("tsc-rs-lsp-builtin-watcher-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!(
+        "ts-sabi-lsp-builtin-watcher-{}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(
         directory.join("tsconfig.json"),
@@ -1977,7 +1979,7 @@ fn a_referenced_project_s_output_resolves_to_its_source_after_another_output_of_
 /// re-exported interface finds the unmerged export-star target. tsgo's
 /// definitions of `ComponentInternalInstance` imported from 'vue' are the
 /// interface and the project's augmentation (aa814927; nuxt's
-/// `server-prefetch.ts`, where tsc-rs gave the interface only and found
+/// `server-prefetch.ts`, where ts-sabi gave the interface only and found
 /// references in that file only).
 #[test]
 fn an_import_s_definitions_include_an_augmentation_merged_after_another() {
@@ -2190,7 +2192,7 @@ fn auto_import_items_in(
 /// reports no resolution diagnostic), so `export { createRef } from 'jsdep'`
 /// of a JavaScript-only package resolves to its CommonJS export, and the
 /// package's other aliases still resolve: `hrtime` groups with its
-/// declaration (found by the LSP test on next.js). tsc-rs's checker had
+/// declaration (found by the LSP test on next.js). ts-sabi's checker had
 /// dropped the JavaScript file without `allowJs`, failing every later module
 /// lookup of that checker. Pinned to tsgo's answers at aa814927.
 #[test]
@@ -2265,7 +2267,7 @@ fn auto_imports_resolve_a_package_s_javascript_re_export() {
 /// tsgo's alias resolver reads a module's file when its checker resolves
 /// the module, so an export reached through a chain of re-exports
 /// (`export *` twice, then `export { deepValue } from "dep"`) is found, and a
-/// file only imported (`dep/unused`) is not read. tsc-rs's checker has its
+/// file only imported (`dep/unused`) is not read. ts-sabi's checker has its
 /// files up front and is built again with the files it resolved modules to
 /// until it resolved none it lacked. Pinned to tsgo's answer at aa814927.
 #[test]
@@ -2326,7 +2328,7 @@ fn auto_imports_follow_a_chain_of_re_exports() {
 /// files merge into one export whose path is the last file's and whose
 /// module file is `src/index.ts`, so that file's own exports are named `..`
 /// when the merged export asks before them: one of tsgo's orders in four
-/// (2 of 8 runs at aa814927). tsc-rs asked in the order found, which was
+/// (2 of 8 runs at aa814927). ts-sabi asked in the order found, which was
 /// that order every time; a file several groups reach is now filled from
 /// the module file most of them give (found by the LSP test on hono).
 #[test]
@@ -2387,7 +2389,7 @@ fn auto_imports_name_a_file_from_its_own_exports_despite_an_augmentation() {
 /// tsgo's index (Go's map order): the addon in 14 of 16 runs at aa814927,
 /// which `import { on } from "cm/addon/mode/overlay"` then rejects (TS2305:
 /// the addon exports nothing itself). The user decided (2026-10-16) that
-/// where tsgo's random answers include an invalid import, tsc-rs gives the
+/// where tsgo's random answers include an invalid import, ts-sabi gives the
 /// valid one: the module file's own export keeps its path (found by the LSP
 /// test on playwright's `@types/codemirror`).
 #[test]
@@ -2487,7 +2489,7 @@ fn auto_imports_name_an_augmented_namespace_by_its_declaring_file() {
 /// first ranks them in a cycle with the penalized index re-export (`.`) and
 /// the longer relative ones. That group is random in tsgo's map order, and
 /// `version` (declared first in `core`'s index, re-exported by six files)
-/// gets the three packages in 7 of 8 runs at aa814927; tsc-rs computed them
+/// gets the three packages in 7 of 8 runs at aa814927; ts-sabi computed them
 /// first for `version` every time and kept one (found by the LSP test on
 /// vue).
 #[test]

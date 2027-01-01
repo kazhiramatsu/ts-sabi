@@ -146,7 +146,7 @@ def record(raw, run):
     copy, known_failing = copy_packages(upstream)
     try:
         env = typescript7.environment()
-        env["TSRS_LSP_TRANSCRIPTS"] = str(raw)
+        env["TS_SABI_LSP_TRANSCRIPTS"] = str(raw)
         command = ["go", "-C", str(upstream / "tsc"), "test", f"./internal/{COPY}/tests",
                    "-count=1", "-json", "-timeout", "120m", "-parallel", "2"]
         if run:

@@ -290,7 +290,7 @@ impl<'a> CheckerState<'a> {
     ) -> CheckResult<SymbolId> {
         if !self.symbol_flags(prop).intersects(SymbolFlags::PROPERTY) {
             // Since get_type_of_symbol is a lazily attached full-face
-            // accessor in tsc-rs too, methods and accessors pass
+            // accessor in ts-sabi too, methods and accessors pass
             // through unwidened exactly like tsc's early return.
             return Ok(prop);
         }

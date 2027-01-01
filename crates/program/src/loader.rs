@@ -4286,7 +4286,7 @@ impl<'host: 'options, 'options, 'resolver> StagedGraph<'host, 'options, 'resolve
                     .chunks(chunk_size)
                     .map(|chunk| {
                         std::thread::Builder::new()
-                            .name("tsc-rs-worker".to_owned())
+                            .name("ts-sabi-worker".to_owned())
                             .stack_size(crate::workers::WORKER_STACK_BYTES)
                             .spawn_scoped(scope, || resolve_chunk(chunk))
                     })

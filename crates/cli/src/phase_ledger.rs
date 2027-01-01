@@ -49,7 +49,7 @@ pub struct Session {
 }
 
 pub fn install() -> Option<Session> {
-    let path = PathBuf::from(std::env::var_os("TSRS_PHASE_LEDGER")?);
+    let path = PathBuf::from(std::env::var_os("TS_SABI_PHASE_LEDGER")?);
     ledger::install(sample);
     ledger::switch(Phase::Config);
     Some(Session {
@@ -60,7 +60,7 @@ pub fn install() -> Option<Session> {
 
 pub fn calibrate(session: Option<&mut Session>) {
     let Some(session) = session else { return };
-    if let Some(count) = std::env::var("TSRS_PHASE_LEDGER_CALIBRATE")
+    if let Some(count) = std::env::var("TS_SABI_PHASE_LEDGER_CALIBRATE")
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
         .filter(|&count| count > 0)

@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 ///
 /// The loader parses the sources it finds through imports into rooms its
 /// workers lease as they reach them, so which identities such a source gets
-/// differs from run to run. With `TSRS_IDENTITY_SCATTER=<seed>` in the
+/// differs from run to run. With `TS_SABI_IDENTITY_SCATTER=<seed>` in the
 /// environment of a build with the feature, the place of every range of a
 /// tree's or a symbol table's identities follows the seed instead of the
 /// order of the requests: half of the ranges taken at a space's end leave a
@@ -35,7 +35,7 @@ mod scatter {
     pub(super) fn seed() -> Option<u64> {
         static SEED: OnceLock<Option<u64>> = OnceLock::new();
         *SEED.get_or_init(|| {
-            std::env::var("TSRS_IDENTITY_SCATTER")
+            std::env::var("TS_SABI_IDENTITY_SCATTER")
                 .ok()
                 .and_then(|seed| seed.parse().ok())
         })

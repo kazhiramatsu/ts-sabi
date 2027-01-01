@@ -1,5 +1,5 @@
 //! tsgo's `tspath` helpers on the request file system's file names, over
-//! tsc-rs's port of them (`tsc_program`).
+//! ts-sabi's port of them (`tsc_program`).
 
 use tsc_diagnostics::JsStr;
 

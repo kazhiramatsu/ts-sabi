@@ -825,7 +825,7 @@ impl<'a> CheckerState<'a> {
         // alone) caching No for `Iterable<T> | AsyncIterable<T>` therefore
         // never reaches a `yield*` or `for await` over it (AllowsSync |
         // AllowsAsync); strada's one "async iterable" slot per type did, and
-        // tsc-rs reported TS2504 there.
+        // ts-sabi reported TS2504 there.
         let key = (ty, use_ & IterationUse::CACHE_FLAGS);
         let mut no_cache = false;
         if let Some(cached) = self.get_cached_iteration_types(key) {

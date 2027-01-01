@@ -663,7 +663,7 @@ impl System for TestSystem {
             Some(value) => Some(value.clone()),
             // tsgo's reference runs single-threaded: one worker and one
             // checker.
-            None if name == "TSRS_WORKERS" || name == "TSRS_CHECKERS" => Some("1".to_owned()),
+            None if name == "TS_SABI_WORKERS" || name == "TS_SABI_CHECKERS" => Some("1".to_owned()),
             None => None,
         }
     }

@@ -1,5 +1,5 @@
 //! Scan-only benchmark. Build with `cargo build --release -j 1 -p
-//! tsc-rs-syntax --example scan_bench`, then run under `/usr/bin/time -l`.
+//! ts-sabi-syntax --example scan_bench`, then run under `/usr/bin/time -l`.
 //! Usage: scan_bench [--rounds N] DIR [DIR ...]. The default is ten rounds;
 //! divide process instructions by the printed total token count. Input loading
 //! is outside the reported scan time, but included in process instructions.

@@ -288,7 +288,7 @@ fn trigger_reason(context: Option<&SignatureHelpContext>) -> TriggerReason {
     }
 }
 
-/// tsgo's internal symbol names (`InternalSymbolNamePrefix`), which tsc-rs
+/// tsgo's internal symbol names (`InternalSymbolNamePrefix`), which ts-sabi
 /// writes with two leading underscores (a user's name has a third).
 fn is_internal_symbol_name(name: &str) -> bool {
     name.starts_with("__") && !name.starts_with("___")

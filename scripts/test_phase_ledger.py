@@ -78,7 +78,7 @@ class PhaseLedgerTests(unittest.TestCase):
         self.assertIn("Unavailable phases (skipped by this run): semantic", output.getvalue())
 
     def test_runner_refuses_parallel_environment_before_running(self):
-        with unittest.mock.patch.dict(ledger.os.environ, {"TSRS_CHECKERS": "4"}), \
+        with unittest.mock.patch.dict(ledger.os.environ, {"TS_SABI_CHECKERS": "4"}), \
                 redirect_stdout(io.StringIO()), unittest.mock.patch("sys.stderr", io.StringIO()):
             with self.assertRaises(SystemExit) as error:
                 ledger.main(["/not/run", "hono/full"])
@@ -116,12 +116,12 @@ class PhaseLedgerTests(unittest.TestCase):
             (project / "tsconfig.bench-test.json").write_text("{}")
             binary = root / "fake-compiler"
             binary.write_text("#!/usr/bin/env python3\nimport os\nfrom pathlib import Path\n"
-                              "assert os.environ['TSRS_WORKERS'] == '1'\n"
-                              "assert os.environ['TSRS_CHECKERS'] == '1'\n"
-                              f"Path(os.environ['TSRS_PHASE_LEDGER']).write_text({encode(fixture())!r})\n")
+                              "assert os.environ['TS_SABI_WORKERS'] == '1'\n"
+                              "assert os.environ['TS_SABI_CHECKERS'] == '1'\n"
+                              f"Path(os.environ['TS_SABI_PHASE_LEDGER']).write_text({encode(fixture())!r})\n")
             binary.chmod(0o755)
             output = io.StringIO()
-            with unittest.mock.patch.dict(ledger.os.environ, {"TSRS_WORKERS": "1", "TSRS_CHECKERS": "1"}), redirect_stdout(output):
+            with unittest.mock.patch.dict(ledger.os.environ, {"TS_SABI_WORKERS": "1", "TS_SABI_CHECKERS": "1"}), redirect_stdout(output):
                 ledger.main([str(binary), "hono/test", "--bench", tmp, "--warmup", "1", "--rounds", "2", "--native-total", "120"])
             self.assertIn("2 rounds after 1 warm-up", output.getvalue())
             self.assertIn("reconciliation gate: PASS", output.getvalue())

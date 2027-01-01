@@ -146,7 +146,7 @@ impl SourceBinds {
         let count = (self.workers.max_workers() - 1).min(pending.count);
         let stopped = Arc::clone(&self.stopped);
         let owner = std::thread::Builder::new()
-            .name("tsc-rs-bind".into())
+            .name("ts-sabi-bind".into())
             .stack_size(crate::workers::WORKER_STACK_BYTES)
             .spawn(move || {
                 crate::workers::run_yielding_thread_start_hook();
@@ -179,7 +179,7 @@ impl SourceBinds {
                 std::thread::scope(|scope| {
                     for _ in 1..count {
                         let _ = std::thread::Builder::new()
-                            .name("tsc-rs-bind".into())
+                            .name("ts-sabi-bind".into())
                             .stack_size(crate::workers::WORKER_STACK_BYTES)
                             .spawn_scoped(scope, || {
                                 crate::workers::run_yielding_thread_start_hook();

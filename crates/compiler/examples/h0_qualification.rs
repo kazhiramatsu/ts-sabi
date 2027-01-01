@@ -1,6 +1,6 @@
 //! Allocation-observed H0 command runner used only by L0/H1 qualification.
 //!
-//! The production `tsc-rs` binary keeps the system allocator directly and
+//! The production `ts-sabi` binary keeps the system allocator directly and
 //! contains no measurement branch. This example links the same `run_cli`
 //! entry under `stats_alloc`, takes one region snapshot around the command,
 //! and emits one machine-readable observation after the command is complete.

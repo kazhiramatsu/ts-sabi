@@ -1,6 +1,6 @@
 //! Failure order and continuation of the printer pipeline.
 //!
-//! The fixtures' recorded kinds are tsc-rs's SyntaxKind values: TypeScript
+//! The fixtures' recorded kinds are ts-sabi's SyntaxKind values: TypeScript
 //! 6.0.3's from 167 on are one higher since SourceKeyword (tsgo #63915).
 //!
 //! Replays `fixtures/printer-failure-hooks.json`, recorded from the fixed
@@ -627,7 +627,7 @@ fn printer_failure_hooks_match_typescript() {
     }
     // Complete Rust-side captures for the record: every op of every case,
     // written next to the upstream fixture when the caller asks for them.
-    if let Ok(path) = std::env::var("TSC_RS_PRINTER_FAILURE_ACTUAL") {
+    if let Ok(path) = std::env::var("TS_SABI_PRINTER_FAILURE_ACTUAL") {
         let captured = serde_json::json!({
             "route": "rust-replay",
             "cases": actual_observations.iter().map(|(id, actual)| {
@@ -915,7 +915,7 @@ fn review_entry_carry_controls() {
         }
         captures.push(serde_json::json!({"case_id":id,"rust_observation":first}));
     }
-    if let Ok(path) = std::env::var("TSC_RS_PRINTER_FAILURE_REVIEW_ACTUAL") {
+    if let Ok(path) = std::env::var("TS_SABI_PRINTER_FAILURE_REVIEW_ACTUAL") {
         std::fs::write(
             path,
             serde_json::to_string_pretty(&captures).unwrap() + "\n",
@@ -947,7 +947,7 @@ fn comment_containers_match_across_sources() {
         exact += usize::from(assert_comment_carry(cases, case, &actual));
         captures.push(serde_json::json!({"case_id":id,"rust_observation":actual}));
     }
-    if let Ok(path) = std::env::var("TSC_RS_COMMENT_CARRY_ACTUAL") {
+    if let Ok(path) = std::env::var("TS_SABI_COMMENT_CARRY_ACTUAL") {
         std::fs::write(
             path,
             serde_json::to_string_pretty(&captures).unwrap() + "\n",
@@ -1117,7 +1117,7 @@ fn declaration_hook_hints_match_typescript_twice() {
         }
         captures.push(serde_json::json!({"case_id":id,"rust_observation":actual}));
     }
-    if let Ok(path) = std::env::var("TSC_RS_HOOK_HINT_ACTUAL") {
+    if let Ok(path) = std::env::var("TS_SABI_HOOK_HINT_ACTUAL") {
         std::fs::write(
             path,
             serde_json::to_string_pretty(&captures).unwrap() + "\n",

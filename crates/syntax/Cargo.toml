@@ -1,10 +1,10 @@
 [package]
-name = "tsc-rs-syntax"
+name = "ts-sabi-syntax"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-[package.metadata.tsc-rs]
+[package.metadata.ts-sabi]
 role = "syntax"
 dev-profile-opt-level = 3
 

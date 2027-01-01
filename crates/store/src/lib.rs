@@ -1,7 +1,7 @@
 //! Fixed-address stores of a program's records.
 //!
 //! tsgo's checker reads `node.Parent` and `symbol.Flags` by following a
-//! pointer. tsc-rs names nodes and symbols with `u32` identities, and an
+//! pointer. ts-sabi names nodes and symbols with `u32` identities, and an
 //! identity used to reach its record through a per-file route: the owning
 //! file's interval, its slice, a bounds check. Those routes were a tenth of
 //! the instructions of a check, and the identities are process-unique, so an

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the API encoder's and decoder's kind and child tables for tsc-rs.
+"""Generate the API encoder's and decoder's kind and child tables for ts-sabi.
 
 usage: generate_api_encoder.py [--profile <name>] [--check]
 
@@ -8,16 +8,16 @@ children in tsgo's visitor order (internal/api/encoder). This script reads
 the vendored copies of tsgo's kind enum (internal/ast/kind_generated.go) and
 of the encoder's generated tables (internal/api/encoder/encoder_generated.go:
 getNodeDataType and getChildrenPropertyMask, whose bits list each kind's
-child properties in visitor order), maps them onto tsc-rs's syntax tree
+child properties in visitor order), maps them onto ts-sabi's syntax tree
 (crates/syntax/src/kind.rs and nodes.rs) and writes
-crates/ls/src/tree/generated.rs (tsgo's tree as tsc-rs presents it, shared by
+crates/ls/src/tree/generated.rs (tsgo's tree as ts-sabi presents it, shared by
 the API's encoder and the language service) and crates/api/src/decoder/generated.rs
 (the same tables read the other way); --check compares instead of writing.
 
-A tsgo property maps to the tsc-rs field of the same name in snake case
-unless FIELD_RENAMES says otherwise. A property tsc-rs's tree does not have
+A tsgo property maps to the ts-sabi field of the same name in snake case
+unless FIELD_RENAMES says otherwise. A property ts-sabi's tree does not have
 must be listed in ABSENT (tsgo's JavaScript reparser or 6.0.3-era shapes
-produce it), and a child field of a tsc-rs node that tsgo's node does not
+produce it), and a child field of a ts-sabi node that tsgo's node does not
 have must be listed in PORT_ONLY; anything else is an error, so a change on
 either side is noticed.
 """
@@ -32,10 +32,10 @@ DEFAULT_PROFILE = "7.1.0-dev-aa814927"
 OUTPUT = ROOT / "crates/ls/src/tree/generated.rs"
 DECODER_OUTPUT = ROOT / "crates/api/src/decoder/generated.rs"
 
-# tsc-rs kinds whose tsgo kind has another name.
+# ts-sabi kinds whose tsgo kind has another name.
 KIND_RENAMES = {"EndOfFileToken": "EndOfFile", "JSDocTag": "JSDocUnknownTag"}
 
-# (tsgo kind, tsgo property) -> tsc-rs field, where the names differ.
+# (tsgo kind, tsgo property) -> ts-sabi field, where the names differ.
 FIELD_RENAMES = {
     ("TypeParameter", "DefaultType"): "r#default",
     ("ImportAttributes", "Attributes"): "elements",
@@ -59,7 +59,7 @@ POSTFIX_KINDS = {
     "ShorthandPropertyAssignment": ("question_token", "exclamation_token"),
 }
 
-# tsgo properties tsc-rs's tree does not have: tsgo's JavaScript reparser
+# tsgo properties ts-sabi's tree does not have: tsgo's JavaScript reparser
 # fills them (a reparsed type or modifiers), or tsgo merged two node types.
 ABSENT = {
     ("BinaryExpression", "Modifiers"),
@@ -73,7 +73,7 @@ ABSENT = {
     ("SyntaxList", "Children"),
 }
 
-# Child fields of tsc-rs nodes that tsgo's node does not have (6.0.3-era
+# Child fields of ts-sabi nodes that tsgo's node does not have (6.0.3-era
 # grammar-error carriers); they are not encoded.
 PORT_ONLY = {
     ("Constructor", "name"),
@@ -93,7 +93,7 @@ SLICES = {("JSDocTypeLiteral", "JSDocPropertyTags"): "js_doc_property_tags"}
 # whose children its hand-written VisitEachChild visits (ast.go).
 EXTRA_PROPERTIES = {"SourceFile": ["Statements", "EndOfFileToken"]}
 
-# tsgo kinds whose node tsc-rs never produces (tsgo's reparser and checker).
+# tsgo kinds whose node ts-sabi never produces (tsgo's reparser and checker).
 TSGO_ONLY_KINDS = {"JSImportDeclaration", "JSTypeAliasDeclaration", "SyntheticExpression",
                    "SyntheticReferenceExpression"}
 
@@ -204,7 +204,7 @@ def property_expr(kind, prop, fields, used):
         if (kind, prop) in ABSENT:
             # Never present, but it keeps its mask bit.
             return "Property::Node(None)"
-        raise SystemExit(f"{kind}: tsgo property {prop} has no tsc-rs field ({field})")
+        raise SystemExit(f"{kind}: tsgo property {prop} has no ts-sabi field ({field})")
     used.add(field)
     if prop == "Modifiers":
         if form != "list":
@@ -243,7 +243,7 @@ def generate(profile):
         *[f'    "Kind{name}",' for name in kinds],
         "];",
         "",
-        "/// tsgo's kind number of a tsc-rs kind (`None`: tsgo has no such kind).",
+        "/// tsgo's kind number of a ts-sabi kind (`None`: tsgo has no such kind).",
         "pub fn tsgo_kind(kind: SyntaxKind) -> Option<u32> {",
         "    Some(match kind {",
     ]
@@ -281,7 +281,7 @@ def generate(profile):
         calls = [property_expr(name, prop, fields, used) for prop in properties[name]]
         for field, form in fields.items():
             if form in ("node", "list", "comment") and field not in used and (name, field) not in PORT_ONLY:
-                raise SystemExit(f"{kind}: tsc-rs field {field} is not a tsgo property")
+                raise SystemExit(f"{kind}: ts-sabi field {field} is not a tsgo property")
         if calls:
             binding = "d" if any("d." in call for call in calls) else "_"
             out.append(f"        NodeData::{kind}({binding}) => {{")
@@ -293,12 +293,12 @@ def generate(profile):
                and not any(KIND_RENAMES.get(port_kind, port_kind) == kind and port_kind in variants
                            for port_kind in port)]
     if missing:
-        raise SystemExit(f"tsgo kinds with children and no tsc-rs node: {missing}")
+        raise SystemExit(f"tsgo kinds with children and no ts-sabi node: {missing}")
     return "\n".join(out)
 
 
 def decode_statement(kind, prop, bit, fields, used):
-    """The statement filling the tsc-rs field of tsgo property `prop` (mask bit `bit`)."""
+    """The statement filling the ts-sabi field of tsgo property `prop` (mask bit `bit`)."""
     if prop == "PostfixToken":
         tokens = POSTFIX_KINDS[kind]
         used.update(tokens)
@@ -321,9 +321,9 @@ def decode_statement(kind, prop, bit, fields, used):
     form = fields.get(field)
     if form is None:
         if (kind, prop) in ABSENT:
-            # tsc-rs's tree has no place for it.
+            # ts-sabi's tree has no place for it.
             return [f"c.skip({bit});"]
-        raise SystemExit(f"{kind}: tsgo property {prop} has no tsc-rs field ({field})")
+        raise SystemExit(f"{kind}: tsgo property {prop} has no ts-sabi field ({field})")
     used.add(field)
     if form == "node":
         return [f"d.{field} = c.node({bit});"]
@@ -350,7 +350,7 @@ def generate_decoder(profile):
         "",
         "use super::Children;",
         "",
-        "/// The tsc-rs kind of a tsgo kind number (`None`: tsc-rs has no such kind).",
+        "/// The ts-sabi kind of a tsgo kind number (`None`: ts-sabi has no such kind).",
         "pub(crate) fn port_kind(kind: u32) -> Option<SyntaxKind> {",
         "    Some(match kind {",
     ]

@@ -1,4 +1,4 @@
-// The recorded kinds are tsc-rs's SyntaxKind values: TypeScript 6.0.3's from
+// The recorded kinds are ts-sabi's SyntaxKind values: TypeScript 6.0.3's from
 // 167 on are one higher since SourceKeyword (tsgo #63915).
 
 use serde_json::{json, Value};
@@ -96,7 +96,7 @@ fn original_emit_recovery_rows_preserve_typescript_syntax_and_committed_facts() 
         }
         facts.push(json!({"case_id": case["case_id"], "files": file_facts}));
     }
-    if let Some(path) = std::env::var_os("TSC_RS_RECOVERY_FACTS_OUTPUT") {
+    if let Some(path) = std::env::var_os("TS_SABI_RECOVERY_FACTS_OUTPUT") {
         std::fs::write(path, serde_json::to_vec_pretty(&json!({
             "schema": 1, "purpose": "syntax-provenance-only-not-emit-compatibility", "cases": facts,
         })).unwrap()).unwrap();

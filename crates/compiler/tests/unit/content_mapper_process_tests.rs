@@ -22,7 +22,7 @@ fn mapper(exec: Vec<String>) -> Arc<Mapper> {
 fn a_command_not_on_the_path_fails_to_start_as_go_reports_it() {
     let error = NativeSpawner
         .spawn(
-            &["tsc-rs-no-such-mapper".to_owned()],
+            &["ts-sabi-no-such-mapper".to_owned()],
             &std::env::temp_dir().to_string_lossy(),
             Box::new(std::io::sink()),
         )
@@ -30,7 +30,7 @@ fn a_command_not_on_the_path_fails_to_start_as_go_reports_it() {
         .expect("the command does not exist");
     assert_eq!(
         error,
-        r#"exec: "tsc-rs-no-such-mapper": executable file not found in $PATH"#
+        r#"exec: "ts-sabi-no-such-mapper": executable file not found in $PATH"#
     );
 }
 

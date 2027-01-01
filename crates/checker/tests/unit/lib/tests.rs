@@ -1041,7 +1041,7 @@ fn lib_bundle_key_reads_no_options() {
 
 #[test]
 fn library_bundles_and_registries_share_one_identity_domain() {
-    // tsgo's parse cache hands a parse to any Program; tsc-rs's shared
+    // tsgo's parse cache hands a parse to any Program; ts-sabi's shared
     // documents all live in one domain, so Programs with different library
     // sets (and a registry's documents) can share sources.
     let first = InputFile::new(
@@ -5664,7 +5664,7 @@ fn checked_js_publishes_jsdoc_chained_static_assignment_this_reads() {
     // TypeScript 7.1 (tsgo, tsc-19dadef8): `this` in the plain function is
     // TS2683, and the static-side read is TS2339. tsgo prints the expando
     // function's type as `{ (): void; s: (n: number) => any; t: (n: number)
-    // => any; }` where tsc-rs still prints `typeof A` (the expando binding
+    // => any; }` where ts-sabi still prints `typeof A` (the expando binding
     // of the JavaScript declarations port, phase 2), so the message is not
     // pinned.
     assert_eq!(

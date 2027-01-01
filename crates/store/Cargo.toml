@@ -1,10 +1,10 @@
 [package]
-name = "tsc-rs-store"
+name = "ts-sabi-store"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-[package.metadata.tsc-rs]
+[package.metadata.ts-sabi]
 role = "store"
 dev-profile-opt-level = 3
 

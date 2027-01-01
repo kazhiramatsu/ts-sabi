@@ -291,7 +291,7 @@ impl<'a> CompilerConfigHost<'a> {
             for _ in 1..threads {
                 // A refused thread is not an error: the others list.
                 let _ = std::thread::Builder::new()
-                    .name("tsc-rs-worker".to_owned())
+                    .name("ts-sabi-worker".to_owned())
                     .spawn_scoped(scope, || {
                         crate::run_thread_start_hook();
                         run();

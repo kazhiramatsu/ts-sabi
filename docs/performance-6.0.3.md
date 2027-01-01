@@ -1,7 +1,8 @@
 # Performance of the tsc 6.0.3 compatible build
 
 > **Note:** these measurements were taken on October 1, 2026 with the
-> tsc 6.0.3 compatible build of tsc-rs, before the switch to TypeScript 7.1.
+> tsc 6.0.3 compatible build of ts-sabi, then called tsc-rs, before the switch
+> to TypeScript 7.1.
 > The TypeScript 7.1 build's measurements are in
 > [performance.md](performance.md).
 

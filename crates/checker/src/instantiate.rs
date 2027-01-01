@@ -2561,7 +2561,7 @@ impl<'a> CheckerState<'a> {
         let mut names: Vec<tsc_types::JsString> = Vec::new();
         let mut result = Ok(());
         for symbol in symbols {
-            // tsgo's internal names start with "\xFE"; tsc-rs spells them
+            // tsgo's internal names start with "\xFE"; ts-sabi spells them
             // with "__", user names with a leading "__" escape to "___".
             let escaped = self.binder.symbol(symbol).escaped_name;
             let text = escaped.as_js();

@@ -30,7 +30,7 @@ builds and verifies with no bootstrap step.
   the pin; `build` runs `go -C tsc build ./cmd/tsc` there with the Go
   toolchain the script pins, which Go downloads on first use) when a
   behavior question needs the reference's answer. Neither Go nor Node.js is
-  needed to build, test or run tsc-rs.
+  needed to build, test or run ts-sabi.
 
 ## CI
 
@@ -80,11 +80,11 @@ Run the TypeScript 7.1 conformance comparison (about twenty minutes with
 four workers):
 
 ```sh
-cargo build --release -p tsc-rs-conformance --bin conformance-ts71
+cargo build --release -p ts-sabi-conformance --bin conformance-ts71
 python3 scripts/conformance_ts71.py --workers 4 --check
 ```
 
-To compare one case and keep tsc-rs's rendering of the differing baselines:
+To compare one case and keep ts-sabi's rendering of the differing baselines:
 
 ```sh
 ./target/release/conformance-ts71 --case compiler/2dArrays.ts --no-report --dump target/conformance-dump
@@ -98,19 +98,19 @@ Run the comparison of the other suites (transpile, command-line and
 tsconfig parsing, tsc and tsc -b; a few seconds):
 
 ```sh
-cargo build --release -p tsc-rs-conformance --bin suites-ts71
+cargo build --release -p ts-sabi-conformance --bin suites-ts71
 python3 scripts/suites_ts71.py --check
 ```
 
 Its report is `target/suites-ts71/<profile>/report.json`; `--dump
-<directory>` keeps tsc-rs's rendering of the differing baselines, and
+<directory>` keeps ts-sabi's rendering of the differing baselines, and
 `--update` records the new tiers without lowering any.
 
 The JSDoc corpus (`tests/jsdoc-corpus/`, its README) keeps small JavaScript
 projects with the answers tsgo gives on them — the command line's
 diagnostics and a replayed language-server session per case — because
 tsgo's own test suite barely covers the JSDoc shapes real projects use. It
-runs with the command-line crate's tests (`cargo test -p tsc-rs-cli --test
+runs with the command-line crate's tests (`cargo test -p ts-sabi-cli --test
 jsdoc_corpus`, so also in the hosted `rust` job) and needs no tsgo; a
 difference its `known.txt` does not list fails, and a listed difference
 that disappears must be removed from the list. `scripts/jsdoc_corpus.py
@@ -157,7 +157,7 @@ python3 scripts/pgo_build.py --jobs 1 DIR[:TSCONFIG] ...
 
 The script builds an instrumented compiler, runs it on every project given
 (`--noEmit`, one process at a time), merges the profiles and builds
-`target/pgo/tsc-rs` with them; `target/release` is untouched. Train on a
+`target/pgo/ts-sabi` with them; `target/release` is untouched. Train on a
 few real projects (the comparison corpora, for example).
 
 Release tags (`v*`) and manual runs of `.github/workflows/release.yml` publish
@@ -186,8 +186,8 @@ load finds through imports get theirs in the order the loader's workers reach
 them, which differs from run to run. `python3 scripts/identity_scatter.py`
 builds the suites of the compiler, incremental, project, language-service,
 language-server and command-line crates with the cargo feature
-`identity-scatter` of `tsc-rs-types` and runs them without and with
-`TSRS_IDENTITY_SCATTER=<seed>`. Under the variable the place of every file's
+`identity-scatter` of `ts-sabi-types` and runs them without and with
+`TS_SABI_IDENTITY_SCATTER=<seed>`. Under the variable the place of every file's
 identities follows the seed; the script lists the tests that pass only
 without it.
 
@@ -195,7 +195,7 @@ without it.
 from the vendored `diagnosticMessages.json`; the hosted `rust` job verifies
 the generated file with `diagnostics-check`.
 
-The `tsc-rs` executable embeds the vendored TypeScript 7.1 standard-library
+The `ts-sabi` executable embeds the vendored TypeScript 7.1 standard-library
 bytes at build time. After it has been built or installed, running a project
 does not require this repository's `vendor/` directory.
 
@@ -203,24 +203,24 @@ does not require this repository's `vendor/` directory.
 
 `scripts/perf/` holds the integrator's tools for the measured-optimization loop (one release binary per candidate patch on a
 common base with provenance, retired-instruction windows on the eight bench projects with the low-mode summary, output identity,
-profile comparison against a reference port). Their roots are environment variables (`TSRS_REPO`, `TSRS_PERF_ROOT`,
-`TSRS_BENCH_ROOT`); see [scripts/perf/README.md](../scripts/perf/README.md). The procedure, the laws (outputs byte-identical,
+profile comparison against a reference port). Their roots are environment variables (`TS_SABI_REPO`, `TS_SABI_PERF_ROOT`,
+`TS_SABI_BENCH_ROOT`); see [scripts/perf/README.md](../scripts/perf/README.md). The procedure, the laws (outputs byte-identical,
 counters recorded), the lane contract and the lessons are the project skill
 [.claude/skills/measured-port-optimization/SKILL.md](../.claude/skills/measured-port-optimization/SKILL.md).
 
 ## Workspace package roles
 
-Each workspace member declares its role under `package.metadata.tsc-rs`.
+Each workspace member declares its role under `package.metadata.ts-sabi`.
 Internal crates follow one naming convention:
 
 | Layer | Pattern | Checker example |
 | --- | --- | --- |
-| Cargo package | `tsc-rs-<role>` | `tsc-rs-checker` |
+| Cargo package | `ts-sabi-<role>` | `ts-sabi-checker` |
 | Workspace dependency alias | `tsc-<role>` | `tsc-checker` |
 | Rust crate identifier | `tsc_<role>` | `tsc_checker` |
 
 Use the full word `diagnostics` in every layer (`crates/diagnostics`,
-`tsc-rs-diagnostics`, `tsc-diagnostics`, and `tsc_diagnostics`). When
+`ts-sabi-diagnostics`, `tsc-diagnostics`, and `tsc_diagnostics`). When
 changing only a Cargo package name, keep its root workspace-dependency key as
 the stable Rust dependency alias and update that entry's `package` value; the
 dev-profile `opt-level` block in the root `Cargo.toml` lists the compute
@@ -231,7 +231,13 @@ subdirectory.
 Exact `tsrs2` spellings are retained only where changing them would change the
 meaning of existing data: versioned v1 hash-domain separators and historical
 design records. Test names, temporary paths, process labels, and fixture-only
-environment variables use `tsc-rs` / `TSC_RS`.
+environment variables use `ts-sabi` / `TS_SABI`.
+
+The project was called tsc-rs until January 2027, with the prefixes `TSC_RS_`
+and `TSRS_` for its environment variables. Release v0.1.0 and the records under
+`docs/design` keep that name, and so do two spellings that recorded test data
+contains: the `tsc-rs:jsonc-prototype` marker and the `tsc-rs/resolution-cache-*`
+schemas.
 
 ## The tsc 6.0.3 line and the paused v1 codebase
 

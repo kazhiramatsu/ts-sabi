@@ -1,7 +1,7 @@
 //! The native runner's JavaScript emit baseline (`DoJSEmitBaseline` in
 //! `tsc/internal/testutil/tsbaseline/js_emit_baseline.go`) and raw source-map
 //! baseline (`DoSourcemapBaseline` in `sourcemap_baseline.go`) rendered from
-//! tsc-rs's emitted files, so a configuration's output can be compared with
+//! ts-sabi's emitted files, so a configuration's output can be compared with
 //! its `.js` and `.js.map` references byte for byte.
 //!
 //! The `[DtsFileErrors]` section (the diagnostics of compiling the emitted

@@ -310,7 +310,7 @@ impl<'c, 'a> PseudoChecker<'c, 'a> {
     pub(crate) fn get_return_type_of_signature(&self, signature: NodeId) -> PseudoType {
         match self.checker.kind_of(signature) {
             SyntaxKind::GetAccessor => self.get_type_of_accessor(signature),
-            // tsc-rs keeps a JSDoc function type where tsgo's reparser makes a
+            // ts-sabi keeps a JSDoc function type where tsgo's reparser makes a
             // function type.
             SyntaxKind::MethodDeclaration
             | SyntaxKind::FunctionDeclaration
@@ -357,7 +357,7 @@ impl<'c, 'a> PseudoChecker<'c, 'a> {
             }
             // tsgo has no pseudo type for `Object.defineProperty` yet.
             NodeData::CallExpression(_) => PseudoType::NoResult(node),
-            // tsc-rs keeps the parameter tag of a `@callback` or `@overload`
+            // ts-sabi keeps the parameter tag of a `@callback` or `@overload`
             // signature where tsgo's reparser makes a parameter.
             NodeData::JSDocParameterTag(_) => match self.declared_type(node) {
                 Some(r#type) => PseudoType::Direct(r#type),
