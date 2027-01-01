@@ -1,5 +1,5 @@
 {
-  "schema": "ts-sabi/resolution-cache-manifest/v1",
+  "schema": "tsc-rs/resolution-cache-manifest/v1",
   "description": "L2.3 resolution cache change trace. Each family fixes an initial virtual filesystem, a request set, and ordered generations of explicit changes. The native observer replays the same states with the vendored TypeScript 6.0.3 and records fresh results per generation; the Rust contract replays them through the generation cache and compares fresh, reused, and native results.",
   "defaults": {
     "host": {

@@ -1,5 +1,5 @@
 {
-  "schema": "ts-sabi/resolution-cache-expected/v1",
+  "schema": "tsc-rs/resolution-cache-expected/v1",
   "typescript": "6.0.3",
   "typescript_bundle_sha256": "569177652966bd528c319171c7dd22860dbf72bde116cbc4f644f1d02bb12e39",
   "manifest_sha256": "b0d9f46ac67e65c405d286f308496f4e22874bc60109029f532419fa1ed39707",

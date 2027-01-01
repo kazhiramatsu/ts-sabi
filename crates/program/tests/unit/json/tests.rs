@@ -71,11 +71,11 @@ fn duplicate_keys_are_last_wins_and_jsonc_numbers_are_converted() {
 #[test]
 fn jsonc_prototypes_are_inherited_without_colliding_with_strict_user_keys() {
     let path = JsStr::from("package.json");
-    let marker_spelling = "\0ts-sabi:jsonc-prototype\0";
+    let marker_spelling = "\0tsc-rs:jsonc-prototype\0";
     let (_, strict) = parse_json_object(
         path,
         r#"{
-            "\u0000ts-sabi:jsonc-prototype\u0000":"user",
+            "\u0000tsc-rs:jsonc-prototype\u0000":"user",
             "__proto__":{"strict":true}
         }"#
         .to_owned(),

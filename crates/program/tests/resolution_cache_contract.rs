@@ -1828,8 +1828,8 @@ impl<T> ResolutionOutcomeExt<T> for ResolutionOutcome<T> {
 fn resolution_cache_change_trace_matches_fresh_and_native() {
     let manifest: Value = serde_json::from_str(MANIFEST).expect("manifest json");
     let expected: Value = serde_json::from_str(EXPECTED).expect("expected json");
-    assert_eq!(manifest["schema"], "ts-sabi/resolution-cache-manifest/v1");
-    assert_eq!(expected["schema"], "ts-sabi/resolution-cache-expected/v1");
+    assert_eq!(manifest["schema"], "tsc-rs/resolution-cache-manifest/v1");
+    assert_eq!(expected["schema"], "tsc-rs/resolution-cache-expected/v1");
     assert_eq!(expected["typescript"], "6.0.3");
     let manifest_digest = {
         use std::fmt::Write as _;
@@ -1887,7 +1887,7 @@ fn resolution_cache_change_trace_matches_fresh_and_native() {
         }));
     }
     let summary = json!({
-        "schema": "ts-sabi/resolution-cache-summary/v1",
+        "schema": "tsc-rs/resolution-cache-summary/v1",
         "manifest_fnv1a64": manifest_digest,
         "expected_manifest_sha256": expected["manifest_sha256"],
         "families": families.len(),

@@ -15,7 +15,7 @@ use tsc_syntax::{
 /// parser with unbounded structural nesting. Package consumers expose empty
 /// semantics beyond this explicit boundary, just as they do for invalid text.
 const MAX_PACKAGE_JSON_DEPTH: usize = 256;
-pub(crate) const JSONC_PROTOTYPE_MARKER: &str = "\0ts-sabi:jsonc-prototype\0";
+pub(crate) const JSONC_PROTOTYPE_MARKER: &str = "\0tsc-rs:jsonc-prototype\0";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum JsonParserPreflight {

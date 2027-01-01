@@ -233,9 +233,11 @@ meaning of existing data: versioned v1 hash-domain separators and historical
 design records. Test names, temporary paths, process labels, and fixture-only
 environment variables use `ts-sabi` / `TS_SABI`.
 
-The project was called tsc-rs until January 2027, with the prefixes `TSC_RS_`
-and `TSRS_` for its environment variables. Release v0.1.0 and the records under
-`docs/design` keep that name.
+The project was called ts-sabi until January 2027, with the prefixes `TS_SABI_`
+and `TS_SABI_` for its environment variables. Release v0.1.0 and the records under
+`docs/design` keep that name, and so do two spellings that recorded test data
+contains: the `tsc-rs:jsonc-prototype` marker and the `tsc-rs/resolution-cache-*`
+schemas.
 
 ## The tsc 6.0.3 line and the paused v1 codebase
 

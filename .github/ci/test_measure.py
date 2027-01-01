@@ -139,8 +139,8 @@ class Project(unittest.TestCase):
         self.measure("time", 1)
         settings = {(side, tuple(argument for argument in arguments if argument in ("--singleThreaded", "--fast")),
                      tuple(sorted(variables))) for side, arguments, variables in self.commands}
-        ours = {((), ("TSRS_CHECKERS", "TSRS_WORKERS", "TS_SABI_CHECKERS", "TS_SABI_WORKERS")), ((), ()),
-                ((), ("TSRS_FAST", "TS_SABI_FAST"))}
+        ours = {((), ("TS_SABI_CHECKERS", "TS_SABI_WORKERS", "TS_SABI_CHECKERS", "TS_SABI_WORKERS")), ((), ()),
+                ((), ("TS_SABI_FAST", "TS_SABI_FAST"))}
         self.assertEqual(settings, {("base", *way) for way in ours} | {("head", *way) for way in ours}
                          | {("tsgo", (), ()), ("tsrs", (), ()), ("tsrs", ("--singleThreaded",), ()),
                             ("tsrs", ("--fast",), ())})

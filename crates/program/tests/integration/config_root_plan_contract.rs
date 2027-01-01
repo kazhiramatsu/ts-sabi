@@ -1816,7 +1816,7 @@ fn published_compiler_options_strip_jsonc_prototype_state_recursively() {
         .options()
         .entries()
         .iter()
-        .all(|option| !option.name.contains("ts-sabi:jsonc-prototype")));
+        .all(|option| !option.name.contains("tsc-rs:jsonc-prototype")));
 }
 
 /// tsgo applyExtendedConfig reads the extended config's own keys (a JSONC
