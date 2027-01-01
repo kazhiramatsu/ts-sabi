@@ -64,9 +64,9 @@ page records how that is checked, and the differences that remain.
   `umd` and `system` modules, …) are errors.
 
 tsc 6.0.3 compatibility is complete in release
-[`v0.1.0`](https://github.com/kazhiramatsu/tsc-rs/releases/tag/v0.1.0)
+[`v0.1.0`](https://github.com/kazhiramatsu/ts-sabi/releases/tag/v0.1.0)
 (branch `release/6.0.3`), with the limitations listed in
-[its README](https://github.com/kazhiramatsu/tsc-rs/blob/v0.1.0/README.md#current-limitations)
+[its README](https://github.com/kazhiramatsu/ts-sabi/blob/v0.1.0/README.md#current-limitations)
 (for example, no watch mode or `--build`).
 
 ## Limitations
@@ -88,9 +88,9 @@ tsc 6.0.3 compatibility is complete in release
   not needed, the line breaks of two conditional expressions, extra
   source-map segments for classes with legacy decorators, a comment written
   twice after a syntax error — were fixed in pull requests
-  [#1002](https://github.com/kazhiramatsu/tsc-rs/pull/1002),
-  [#1005](https://github.com/kazhiramatsu/tsc-rs/pull/1005) and
-  [#1010](https://github.com/kazhiramatsu/tsc-rs/pull/1010).
+  [#1002](https://github.com/kazhiramatsu/ts-sabi/pull/1002),
+  [#1005](https://github.com/kazhiramatsu/ts-sabi/pull/1005) and
+  [#1010](https://github.com/kazhiramatsu/ts-sabi/pull/1010).
 - Windows is not supported: the storage crate `arena` supports 64-bit Unix and
   wasm32 only, so ts-sabi does not build there (checked on January 1, 2027).
 - The [language server](usage.md#language-server-experimental) is incomplete and

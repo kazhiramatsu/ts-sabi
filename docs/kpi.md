@@ -84,7 +84,7 @@ the records made on macOS in [performance.md](performance.md).
   with the label `kpi-accepted`; run the failed job again after setting it.
   Other pull requests pass it at once.
 - **After a merge** to `main`. The result is appended to the branch
-  [`kpi`](https://github.com/kazhiramatsu/tsc-rs/tree/kpi), whose page shows
+  [`kpi`](https://github.com/kazhiramatsu/ts-sabi/tree/kpi), whose page shows
   the newest scoreboard against tsrs and the last thirty commits.
 - **By hand**, for any two revisions:
 

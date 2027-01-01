@@ -10,8 +10,8 @@ Requires macOS or Linux, [Rust (rustup)](https://www.rust-lang.org/tools/install
 Git and a native linker (on macOS, the Xcode Command Line Tools).
 
 ```sh
-git clone https://github.com/kazhiramatsu/tsc-rs.git
-cd tsc-rs
+git clone https://github.com/kazhiramatsu/ts-sabi.git
+cd ts-sabi
 cargo install --locked --path crates/cli   # installs ts-sabi into ~/.cargo/bin
 ts-sabi --version                           # Version 7.1.0-dev
 ```

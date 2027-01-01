@@ -58,7 +58,7 @@ ts-sabi ([the fast preset](#the-fast-preset)):
 Compilers:
 
 - ts-sabi: main at
-  [`941cc28d5`](https://github.com/kazhiramatsu/tsc-rs/commit/941cc28d5),
+  [`941cc28d5`](https://github.com/kazhiramatsu/ts-sabi/commit/941cc28d5),
   `cargo build --release`.
 - `tsgo`: TypeScript 7.1 built from the commit ts-sabi follows (`aa814927`).
 - [tsrs](https://github.com/oxc-project/tsrs) 7.1.0-beta.tsrs3, built from
@@ -72,10 +72,10 @@ Compilers:
 
 Default settings, on GitHub's hosted Linux machines (four threads, a machine
 for each project), January 1, 2027: main at
-[`ec4e90def`](https://github.com/kazhiramatsu/tsc-rs/commit/ec4e90def) and the
+[`ec4e90def`](https://github.com/kazhiramatsu/ts-sabi/commit/ec4e90def) and the
 same tsrs, both plain release builds; median wall-clock time and peak resident
 memory of 15 rounds (VS Code: 8), from
-[this run](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53047734157) of
+[this run](https://github.com/kazhiramatsu/ts-sabi/actions/runs/53047734157) of
 the workflow described in [kpi.md](kpi.md). `tsgo` was not part of it. The
 machines differ, so a row compares the compilers, not the projects. Writing
 files means JavaScript, declarations and source maps (VS Code: what its own
@@ -93,7 +93,7 @@ configuration asks for), written to a file system in memory.
 | hono | 0.24 s · 121 MiB | 0.21 s · 259 MiB | 0.30 s · 131 MiB | 0.25 s · 282 MiB |
 
 The workflow repeats this after every merge that changes the compiler; the
-branch [`kpi`](https://github.com/kazhiramatsu/tsc-rs/tree/kpi) keeps the
+branch [`kpi`](https://github.com/kazhiramatsu/ts-sabi/tree/kpi) keeps the
 results, with one thread and the fast preset.
 
 ### The language server
@@ -121,7 +121,7 @@ the session. Each cell is tsrs → ts-sabi.
 Compared within each round, ts-sabi was faster in 30 of these 32 times, level in
 one (Playwright, keystroke) and 4 % slower in one (Effect, keystroke). The close
 ones depend on the machine: in
-[the run before the merge](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53040651670)
+[the run before the merge](https://github.com/kazhiramatsu/ts-sabi/actions/runs/53040651670)
 Effect's keystroke was 4 % faster than tsrs and opening VS Code 2 % slower.
 
 ### The projects
@@ -174,7 +174,7 @@ seconds, and peak memory, the maximum resident set size of the compiler
 process, in MiB. Compilers:
 
 - ts-sabi built from commit
-  [`68625b636`](https://github.com/kazhiramatsu/tsc-rs/commit/68625b6360dace0d793ef5df6069e074fd9e46f1)
+  [`68625b636`](https://github.com/kazhiramatsu/ts-sabi/commit/68625b6360dace0d793ef5df6069e074fd9e46f1)
   (October 12, 2026) with `cargo build --release` (Rust 1.93.0), with its
   default checker count.
 - tsgo 7.1.0-dev, an unmodified build of

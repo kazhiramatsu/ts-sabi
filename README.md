@@ -33,7 +33,7 @@ Git and a native linker (on macOS, the Xcode Command Line Tools). There are no
 prebuilt binaries for TypeScript 7.1 yet.
 
 ```sh
-git clone https://github.com/kazhiramatsu/tsc-rs.git && cd tsc-rs
+git clone https://github.com/kazhiramatsu/ts-sabi.git && cd ts-sabi
 cargo install --locked --path crates/cli   # builds for some minutes, installs into ~/.cargo/bin
 ts-sabi --noEmit -p examples/type-check     # check the example project
 ```
@@ -92,7 +92,7 @@ ts-sabi --runExternalCode --noEmit -p .
 
 ```toml
 [dependencies]
-tsc-compiler = { package = "ts-sabi-compiler", git = "https://github.com/kazhiramatsu/tsc-rs" }
+tsc-compiler = { package = "ts-sabi-compiler", git = "https://github.com/kazhiramatsu/ts-sabi" }
 ```
 
 ```rust
@@ -165,7 +165,7 @@ With the opt-in modes that use more cores:
 - On Linux ts-sabi is faster than tsrs on all eight as well, by 7 to 20 %, and
   by 5 to 22 % when it writes the output files. It needs more memory on seven
   of them for the type check, up to 2.3 times as much (default settings,
-  [GitHub's hosted machines](https://github.com/kazhiramatsu/tsc-rs/actions/runs/53047734157),
+  [GitHub's hosted machines](https://github.com/kazhiramatsu/ts-sabi/actions/runs/53047734157),
   January 1, 2027).
 
 In an editor, the experimental language server on the same Linux machines: the
@@ -209,7 +209,7 @@ What to know before you use it:
   The language server has not been tried in editors yet.
 - **TypeScript 7 removed options,** such as `baseUrl`, `outFile` and
   `target: "es5"`; they are errors here too. For TypeScript 6.0 there is
-  [release v0.1.0](https://github.com/kazhiramatsu/tsc-rs/releases/tag/v0.1.0).
+  [release v0.1.0](https://github.com/kazhiramatsu/ts-sabi/releases/tag/v0.1.0).
 - **Windows is not supported yet.** ts-sabi does not build there.
 - `-b` builds one project at a time.
 

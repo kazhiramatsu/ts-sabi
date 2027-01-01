@@ -64,7 +64,7 @@ set size of the compiler process reported by `wait4`, in MiB.
 Compilers:
 
 - tsc-rs built from commit
-  [`8761d2de6`](https://github.com/kazhiramatsu/tsc-rs/commit/8761d2de6dc483b39ed1b519f060b7eefa17616f)
+  [`8761d2de6`](https://github.com/kazhiramatsu/ts-sabi/commit/8761d2de6dc483b39ed1b519f060b7eefa17616f)
   with `cargo build --release --locked` (Rust 1.93.0).
 - tsgo 7.1.0-dev, an unmodified build of
   [TypeScript commit `1f70213d`](https://github.com/microsoft/TypeScript/commit/1f70213d4922b434345f639b441681e470c7cfc1)
